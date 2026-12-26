@@ -1,5 +1,6 @@
 """The shared rules: input, checker, indicators, plans, and every member's interface."""
 
+import time
 from copy import deepcopy
 
 import pytest
@@ -7,10 +8,10 @@ import pytest
 from core import start
 from core.bench import ratio_for
 from core.check import check_marker, validate
-from core.data import DataError, load
+from core.data import FINAL, DataError, load
 from core.metrics import metrics
 from core.nest import MEMBERS, algorithm, run
-from core.plan import candidates, make_plans, split
+from core.plan import SMALL, candidates, make_plans, split
 
 
 def rect(size, w, h, name="R1", quantity=1):
@@ -190,6 +191,49 @@ def test_plans_match_the_order_exactly(order, limits):
         for s, q in order.items():
             assert sum(r.get(s, 0) * n for r, n in plan) == q
         assert all(sum(r.values()) <= limits.get("max_sets", 12) for r, _ in plan)
+
+
+def test_plans_on_the_final_files():
+    """Three different plans of few markers, found quickly. One may use large markers."""
+    for f in sorted(FINAL.glob("*.json")):
+        data = load(f)
+        begin = time.monotonic()
+        plans = candidates(data, {})
+        assert time.monotonic() - begin < 3
+        assert len(plans) == 3 and all(len(p) <= 4 for p in plans)
+        assert any(sum(r.values()) > SMALL for p in plans for r, _ in p)
+
+
+def test_the_best_plan_gets_the_time_left():
+    """Its markers are nested again, each time from the marker they already have."""
+    calls = []
+
+    def nest(data, ratio, mode, start=None, seconds=0, **more):
+        calls.append((tuple(ratio.items()), bool(start)))
+        time.sleep(min(seconds, 0.05))
+        return start or algorithm("start")(data, ratio, mode, seconds=1, **more)
+
+    data = garment()
+    plans = make_plans(data, nest, seconds=8)
+    lead = {tuple(m["ratio"].items()) for m in plans[0]["metrics"]["markers"]}
+    again = {name for name, going_on in calls if going_on}
+    assert len(plans) >= 3 and not any(p["errors"] for p in plans)
+    assert {frozenset(a) for a in again} == {
+        frozenset((s, k) for s, k in m if k) for m in lead
+    }
+
+
+@pytest.mark.parametrize("limits", [{}, dict(max_length=5000)])
+def test_a_marker_without_result_gets_the_time_left(limits):
+    tries = []
+
+    def nest(data, ratio, mode, seconds=0, **more):
+        tries.append(ratio)
+        if tries.count(ratio) > 1:
+            return algorithm("start")(data, ratio, mode, seconds=1, **more)
+
+    plans = make_plans(garment(), nest, limits, seconds=12)
+    assert len(plans) >= 3 and not any(p["errors"] for p in plans)
 
 
 def test_split_and_ratio():

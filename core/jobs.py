@@ -378,16 +378,16 @@ def solve_plan(data, settings, seconds, tell, cancel):
         steps.append(dict(ratio=ratio, state="wait", length=None, efficiency=None))
         return steps[-1]
 
-    def watched(inner, ratio, mode, report=None, **more):
+    def watched(inner, ratio, mode, report=None, start=None, **more):
         """The solver, with its progress shown and a result kept for the next round."""
         key, row = key_of(ratio), step(ratio)
-        if key in done:
+        if key in done and not start:
             return done[key]
         row["state"] = "run"
         tell(steps=steps)
         area = sum(kit_areas(data)[s] * n for s, n in ratio.items())
         low = settings.margin.bottom
-        best = math.inf
+        best = row["length"] * 1000 if row["length"] else math.inf
 
         def show(items):
             nonlocal best
@@ -401,21 +401,20 @@ def solve_plan(data, settings, seconds, tell, cancel):
             length = marker_length(placed)
             if length >= best or check_marker(data, placed, **rules)[0]:
                 return
-            best = length
+            best, done[key] = length, items
             row.update(length=length / 1000, efficiency=100 * area / length / data["W"])
             live = dict(ratio=ratio, length=length, placements=placed)
             tell(steps=steps, live={**live, "efficiency": row["efficiency"]})
 
-        items = nest(inner, ratio, mode, report=show, **more)
-        show(items)
+        show(nest(inner, ratio, mode, report=show, start=start, **more))
         row["state"] = "done" if best < math.inf else "fail"
-        if items:
-            done[key] = items
         tell(steps=steps)
-        return items
+        return done.get(key)
 
     def attempt(asked, budget):
-        for plan in candidates(data, asked, PLANS, rules["margin"]):
+        until = time.monotonic() + budget
+        plans = candidates(data, asked, PLANS, rules["margin"])
+        for plan in plans:
             for ratio, _ in plan:
                 step(ratio)
         tell(steps=steps)
@@ -423,9 +422,10 @@ def solve_plan(data, settings, seconds, tell, cancel):
             data,
             watched,
             asked,
-            seconds=max(1, budget),
+            seconds=max(1, until - time.monotonic()),
             count=PLANS,
             cancel=cancel,
+            plans=plans,
             **rules,
         )
         return [p for p in found if not p["errors"]]

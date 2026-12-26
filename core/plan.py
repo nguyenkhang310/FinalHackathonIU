@@ -1,7 +1,8 @@
 """A simple reference cutting plan: size ratios, layers, spreads, exact to the order.
 
-It searches plans of one or two markers, then falls back to one size per marker. The
-layer limit costs no fabric, because one marker can be spread several times."""
+It searches plans of up to four small markers, and of two large ones, then falls back to
+one size per marker. The layer limit costs no fabric, because one marker can be spread
+several times. All plans are nested for a while, then the best one gets the time left."""
 
 import itertools
 import math
@@ -13,6 +14,9 @@ from .metrics import metrics
 from .nest import run
 
 MAX_SETS = 12  # proposed kits on a marker when the user gives none
+SMALL = 8  # the same for plans of small markers, which nest better in the same time
+LISTING = 0.8  # seconds to look for plans of small markers
+TRIAL = 0.45  # share of the time to compare the plans
 MAX_LAYERS = 80  # proposed layers on a spread when the user gives none
 
 
@@ -60,37 +64,97 @@ def one_size(order, kits):
     return out
 
 
-def estimate(plan, area, width):
-    """Expected fabric. Small markers waste more, so they count for more."""
+def waste(kits, slope=0.0045):
+    """Expected cloth over the area of the pieces. Fitted to 20 s runs on the final files:
+    very small markers leave gaps, large ones are too hard to press in the time."""
+    return 1 + 0.1 / kits + slope * kits
+
+
+def estimate(plan, area, slope=0.0045):
     return sum(
-        n
-        * sum(area[s] * k for s, k in ratio.items())
-        / width
-        * (1 + 0.1 / sum(ratio.values()))
-        for ratio, n in plan
+        n * sum(area[s] * k for s, k in r.items()) * waste(sum(r.values()), slope)
+        for r, n in plan
     )
 
 
-def candidates(data, limits, count=3, margin=None):
-    """The most promising plans, each with a different set of ratios."""
-    area, width = kit_areas(data), data["W"]
-    most = limits.get("max_sets") or MAX_SETS
-    if limits.get("max_length"):
-        # 0.75 is a cautious efficiency for a marker that must fit on the table.
-        free = width - sum((margin or {}).values())  # the margins hold no piece
-        room = 0.75 * limits["max_length"] * free
-        most = max(1, min(most, int(room / max(area.values()))))
+def tidy(plan):
+    """Without empty sizes, and equal markers as one."""
+    layers = {}
+    for ratio, n in plan:
+        key = tuple((s, k) for s, k in ratio.items() if k)
+        layers[key] = layers.get(key, 0) + n
+    return [(dict(key), n) for key, n in layers.items()]
+
+
+def small_markers(order, area, most, count):
+    """Plans with one main marker and at most three others. The mains all differ."""
+    end = time.monotonic() + LISTING
+    total = sum(area[s] * q for s, q in order.items())
+    least = min(waste(k) for k in range(1, most + 1))
+    mains, best = [], {}
+    for kits in itertools.product(*(range(min(most, q) + 1) for q in order.values())):
+        if not 2 <= sum(kits) <= most:
+            continue
+        ratio = {s: k for s, k in zip(order, kits, strict=True) if k}
+        layers = min(order[s] // k for s, k in ratio.items())
+        cloth = layers * sum(area[s] * k for s, k in ratio.items())
+        if cloth >= 0.4 * total:
+            bound = cloth * waste(sum(kits)) + (total - cloth) * least
+            mains.append((bound, -cloth, ratio, layers))
+    for bound, _, ratio, layers in sorted(mains, key=lambda m: m[:2]):
+        ranked = sorted(cost for cost, _ in best.values())
+        if time.monotonic() > end or bound > (ranked[count - 1 :] or [math.inf])[0]:
+            break
+        rest = {s: q - layers * ratio.get(s, 0) for s, q in order.items()}
+        rest = {s: q for s, q in rest.items() if q}
+        others = [[]]
+        if rest:
+            one = one_size(rest, min(most, 4))
+            others = itertools.chain([one], two_markers(rest, most))
+        for other in others:
+            if time.monotonic() > end:
+                break
+            if len(other) > 3:
+                continue
+            plan = tidy([(ratio, layers), *other])
+            # Of two equal plans, the one with fewer markers is less work.
+            cost = estimate(plan, area) * (1 + 0.0005 * len(plan))
+            key = tuple(ratio.items())
+            if key not in best or cost < best[key][0]:
+                best[key] = cost, plan
+    return [p for _, p in sorted(best.values(), key=lambda t: t[0])[:count]]
+
+
+def large_markers(order, area, most):
+    """Plans of one or two markers, then of one size per marker."""
     found = {}
-    for plan in two_markers(data["order"], most):
+    for plan in two_markers(order, most):
         key = frozenset(tuple(r.get(s, 0) for s in SIZES) for r, _ in plan)
-        cost = estimate(plan, area, width)
+        cost = estimate(plan, area, slope=0)
         if key not in found or cost < found[key][0]:
             found[key] = cost, plan
     ranked = [p for _, p in sorted(found.values(), key=lambda t: t[0])]
-    ranked += [one_size(data["order"], k) for k in range(most, 0, -1)]
-    out = []
-    for plan in ranked:
-        if plan not in out:
+    return ranked + [one_size(order, k) for k in range(most, 0, -1)]
+
+
+def candidates(data, limits, count=3, margin=None):
+    """The most promising plans. One of them has large markers when they are allowed:
+    small pieces nest better on those."""
+    order, area = data["order"], kit_areas(data)
+    limit = limits.get("max_sets")
+    fit = math.inf
+    if limits.get("max_length"):
+        # 0.75 is a cautious efficiency for a marker that must fit on the table.
+        free = data["W"] - sum((margin or {}).values())  # the margins hold no piece
+        room = 0.75 * limits["max_length"] * free
+        fit = max(1, int(room / max(area.values())))
+    small = small_markers(order, area, min(limit or SMALL, SMALL, fit), count)
+    large = large_markers(order, area, min(limit or MAX_SETS, fit))
+    out, seen = [], []
+    for plan in map(tidy, small[:1] + large[:1] + small[1:] + large[1:]):
+        key = sorted((sorted(r.items()), n) for r, n in plan)
+        if key not in seen:
+            seen.append(key)
             out.append(plan)
         if len(out) == count:
             break
@@ -112,29 +176,64 @@ def make_plans(
     seconds=60,
     count=3,
     cancel=None,
+    plans=None,
 ):
-    """At least three feasible plans when the limits allow, the best one first."""
+    """At least three feasible plans when the limits allow, the best one first.
+
+    When a marker does not fit on the table, some time is left: the caller can try plans
+    with smaller markers."""
     begin = time.monotonic()
     limits = {k: v for k, v in (limits or {}).items() if v}
-    plans = candidates(data, limits, count, margin)
-    ratios = {tuple(sorted(r.items())): r for plan in plans for r, _ in plan}
-    done = {
-        key: run(
-            nest_marker,
-            data,
-            ratio,
-            mode,
-            angles,
-            margin,
-            limits.get("max_length"),
-            seconds=seconds / len(ratios),
-            cancel=cancel,
-        )
-        for key, ratio in ratios.items()
-    }
+    plans = plans or candidates(data, limits, count, margin)
+    area, done = kit_areas(data), {}
+
+    def name(ratio):
+        return tuple(sorted(ratio.items()))
+
+    def nest(some, end):
+        """Nest the markers of some plans until `end`, the ones with most cloth longest."""
+        cloth = {}
+        for ratio, n in itertools.chain(*some):
+            size = n * sum(area[s] * k for s, k in ratio.items())
+            cloth[name(ratio)] = max(size, cloth.get(name(ratio), 0))
+        todo = [(key, math.sqrt(size)) for key, size in cloth.items()]
+        for i, (key, share) in enumerate(todo):
+            left = (end - time.monotonic()) * share / sum(x for _, x in todo[i:])
+            done[key] = run(
+                nest_marker,
+                data,
+                dict(key),
+                mode,
+                angles,
+                margin,
+                limits.get("max_length"),
+                seconds=max(0.5, left),
+                cancel=cancel,
+                start=done.get(key, {}).get("placements"),
+            )
+
+    def fabric(plan):
+        return sum(n * done[name(r)]["length"] for r, n in plan)
+
+    kinds = len({name(r) for plan in plans for r, _ in plan})
+    left = begin + seconds - time.monotonic()
+    nest(plans, time.monotonic() + max(TRIAL * left, min(left, kinds)))
+    end, table = begin + seconds, limits.get("max_length")
+    for share in (0.3, 1):
+        if time.monotonic() > end - 1 or (cancel and cancel()):
+            break
+        failed = [(r, n) for plan in plans for r, n in plan if not done[name(r)]["ok"]]
+        # Smaller markers are left to the caller, unless there are none.
+        final = not failed or min(sum(r.values()) for r, _ in failed) == 1
+        good = [p for p in plans if all(done[name(r)]["ok"] for r, _ in p)]
+        if failed and (share < 1 or not table):  # it may only need more time
+            nest([failed], time.monotonic() + share * (end - time.monotonic()))
+        elif final and good:
+            nest([min(good, key=fabric)], end)
+            break
     out = []
     for plan in plans:
-        parts = [(done[tuple(sorted(r.items()))], r, n) for r, n in plan]
+        parts = [(done[name(r)], r, n) for r, n in plan]
         if not all(part["ok"] for part, _, _ in parts):
             continue
         layers = limits.get("max_layers") or MAX_LAYERS

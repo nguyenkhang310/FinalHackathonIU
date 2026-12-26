@@ -188,13 +188,16 @@ def flow(browser, url, mode):
         page.get_by_role("button", name="Hoàn tác").click()
         valid(page)
 
-        # Drop a piece on another one, or outside the cloth: red while it moves.
+        # Drop a piece on another one: red while it moves.
         page.locator(SOLID).first.scroll_into_view_if_needed()
         area = page.locator(SOLID).first.bounding_box()
         x, y = area["x"] + area["width"] / 2, area["y"] + area["height"] / 2
         page.mouse.move(x, y)
         page.mouse.down()
-        page.mouse.move(x + 30, y, steps=4)
+        other = page.locator(SOLID).nth(1).bounding_box()
+        page.mouse.move(
+            other["x"] + other["width"] / 2, other["y"] + other["height"] / 2, steps=6
+        )
         expect(page.locator(".cut.bad").first).to_be_visible()
         page.mouse.up()
         page.get_by_role("button", name="Hoàn tác").click()
