@@ -1,4 +1,4 @@
-# ShipCODE | Giác sơ đồ và lập kế hoạch cắt
+# SeamNest | Giác sơ đồ và lập kế hoạch cắt
 
 Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc tế. Từ đơn hàng và bộ rập, phần mềm lập kế hoạch cắt đúng số lượng từng cỡ và giác các sơ đồ sao cho tốn ít vải nhất.
 

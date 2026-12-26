@@ -1,4 +1,4 @@
-# ShipCODE | Giác sơ đồ và lập kế hoạch cắt
+# SeamNest | Giác sơ đồ và lập kế hoạch cắt
 
 Hướng dẫn cho trợ lý AI và thành viên trong repo Vòng Chung kết IT Hackathon 2026. Trao đổi bằng tiếng Việt. **Đề chính thức ngày 26/12/2026 là căn cứ cao nhất.** Bắt đầu từ [docs/PHAN-CONG.md](docs/PHAN-CONG.md) và [algorithms/README.md](algorithms/README.md).
 

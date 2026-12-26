@@ -43,7 +43,7 @@ export default function Home() {
   const stats = [
     ["Sơ đồ", number(s.markers.length)],
     ["Bàn trải", number(all)],
-    ["Hiệu suất", number(s.efficiency, 2) + "%"],
+    ["Tận dụng", number(s.efficiency, 2) + "%"],
   ];
   return (
     <Page title={Brand}>

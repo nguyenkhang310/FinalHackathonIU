@@ -166,14 +166,14 @@ if (action === "--solve") {
         const r = await fetch(url + "/api/info", {
           signal: AbortSignal.timeout(1000),
         });
-        if (r.ok && (await r.json()).name === "ShipCODE") {
-          console.log("\nShipCODE    " + url + "    Ctrl+C để dừng\n");
+        if (r.ok && (await r.json()).name === "SeamNest") {
+          console.log("\nSeamNest    " + url + "    Ctrl+C để dừng\n");
           break;
         }
       } catch {}
       await new Promise((r) => setTimeout(r, 200));
       if (i === 149) {
-        console.error("ShipCODE chưa sẵn sàng");
+        console.error("SeamNest chưa sẵn sàng");
         stop(1);
       }
     }

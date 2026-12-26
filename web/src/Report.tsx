@@ -117,7 +117,7 @@ export function Report({
           </section>
         ))}
         <footer>
-          Kế hoạch và sơ đồ do phần mềm ShipCODE đề xuất, đã qua kiểm tra hình
+          Kế hoạch và sơ đồ do phần mềm SeamNest đề xuất, đã qua kiểm tra hình
           học và số lượng. Người phụ trách xem lại trước khi cắt. Mũi tên và số
           độ trên mảnh là chiều đặt so với tệp rập.
         </footer>

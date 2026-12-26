@@ -42,7 +42,7 @@ def web(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "jobs", {})
     monkeypatch.setattr(api, "live", {})
     with TestClient(api.app) as a, TestClient(api.app) as b:
-        assert a.get("/api/info").json()["name"] == "ShipCODE"
+        assert a.get("/api/info").json()["name"] == "SeamNest"
         b.get("/api/info")
         assert a.cookies[api.COOKIE] != b.cookies[api.COOKIE]
         yield a, b

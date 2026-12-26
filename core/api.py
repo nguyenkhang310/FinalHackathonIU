@@ -165,7 +165,7 @@ def samples():
 @app.get("/api/info")
 def about(request: Request):
     return dict(
-        name="ShipCODE",
+        name="SeamNest",
         algorithm=work.ALGORITHM,
         layers=work.MAX_LAYERS,
         samples=list(samples()),

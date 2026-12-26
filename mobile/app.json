@@ -1,18 +1,18 @@
 {
   "expo": {
-    "name": "ShipCODE",
-    "slug": "shipcode",
+    "name": "SeamNest",
+    "slug": "seamnest",
     "version": "1.0.0",
-    "scheme": "shipcode",
+    "scheme": "seamnest",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "vn.shipcode.cutting",
+      "bundleIdentifier": "vn.shipcode.seamnest",
       "infoPlist": { "CADisableMinimumFrameDurationOnPhone": true }
     },
     "android": {
-      "package": "vn.shipcode.cutting",
+      "package": "vn.shipcode.seamnest",
       "softwareKeyboardLayoutMode": "resize",
       "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
@@ -28,7 +28,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Cho phép ShipCODE quét mã trên phiếu cắt.",
+          "cameraPermission": "Cho phép SeamNest quét mã trên phiếu cắt.",
           "recordAudioAndroid": false,
           "microphonePermission": false
         }

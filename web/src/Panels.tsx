@@ -85,7 +85,7 @@ export function Metrics({ desk }: { desk: Desk }) {
     desk.kind === "plan" && !live
       ? [
           [
-            "Hiệu suất",
+            "Tận dụng vải",
             m ? fmt(m.efficiency, 2) : "—",
             "%",
             "Toàn đơn hàng, chia cho cả khổ vải",
@@ -98,7 +98,7 @@ export function Metrics({ desk }: { desk: Desk }) {
           ],
           ["Vải thừa", m ? fmt(m.waste, 2) : "—", "m", ""],
           [
-            "Thời gian xử lý",
+            "Thời gian chạy",
             fmt(desk.doc?.minutes ?? 0, 2),
             "phút",
             desk.docs.length + " phương án",
@@ -106,7 +106,7 @@ export function Metrics({ desk }: { desk: Desk }) {
         ]
       : [
           [
-            "Hiệu suất",
+            "Tận dụng vải",
             live ? fmt(live.efficiency, 2) : m ? fmt(m.efficiency, 2) : "—",
             "%",
             "Chia cho cả khổ vải",
@@ -118,13 +118,13 @@ export function Metrics({ desk }: { desk: Desk }) {
             "",
           ],
           [
-            "Số bộ trên sơ đồ",
+            "Bộ hoàn chỉnh",
             fmt(total(live?.ratio ?? desk.marker?.ratio ?? {})),
             "bộ",
             ratioText(live?.ratio ?? desk.marker?.ratio ?? {}),
           ],
           [
-            "Thời gian xử lý",
+            "Thời gian chạy",
             fmt(live ? desk.job!.elapsed / 60 : (desk.doc?.minutes ?? 0), 2),
             "phút",
             "",
@@ -170,7 +170,7 @@ export function Compare({
     saved = best?.m ? most - best.m.fabric : 0;
   const exportTable = () =>
     download(
-      "shipcode-phuong-an.csv",
+      "seamnest.csv",
       "\uFEFFPhương án,Hiệu suất (%),Vải sử dụng (m),Vải thừa (m),Số sơ đồ,Số bàn trải\n" +
         rows
           .filter((r) => r.m)
@@ -293,7 +293,7 @@ export function Compare({
 
 export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
   const [price, setPrice] = useState(
-    () => localStorage.getItem("ship-price") || "",
+    () => localStorage.getItem("seam-price") || "",
   );
   const m = desk.metrics;
   const rest = desk.docs.flatMap((d) => d.report?.metrics?.fabric ?? []),
@@ -327,7 +327,7 @@ export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
             placeholder="Nhập đơn giá"
             onChange={(e) => {
               setPrice(e.target.value);
-              localStorage.setItem("ship-price", e.target.value);
+              localStorage.setItem("seam-price", e.target.value);
             }}
           />
         </label>
@@ -910,7 +910,7 @@ export function History({
               <th>Thời điểm</th>
               <th>Cần tính</th>
               <th>Chế độ quay</th>
-              <th>Hiệu suất</th>
+              <th>Tận dụng</th>
               <th>Thời gian</th>
               <th>Trạng thái</th>
               <th />

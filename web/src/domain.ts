@@ -240,7 +240,7 @@ export function vectorFile(W: number, length: number, items: Item[]) {
   );
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${length}mm" height="${W}mm" ` +
-    `viewBox="0 0 ${length} ${W}"><title>ShipCODE</title>` +
+    `viewBox="0 0 ${length} ${W}"><title>SeamNest · ShipCODE</title>` +
     `<g transform="translate(0 ${W}) scale(1 -1)" stroke="#12203a">${parts.join("")}</g></svg>`
   );
 }

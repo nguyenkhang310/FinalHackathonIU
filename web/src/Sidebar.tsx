@@ -126,10 +126,10 @@ export function Sidebar({
         {menu ? <X /> : <ChevronDown />}
       </button>
       <div className="side-content" id="sidebar-content">
-        <button className="brand" aria-label="ShipCODE" onClick={() => go(0)}>
-          <img alt="" src="/shipcode.png" />
+        <button className="brand" aria-label="SeamNest" onClick={() => go(0)}>
+          <img alt="ShipCODE" src="/shipcode.png" />
           <span>
-            Ship<b>CODE</b>
+            Seam<b>Nest</b>
           </span>
         </button>
         <nav aria-label="Điều hướng chính">

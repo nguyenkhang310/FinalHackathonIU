@@ -34,7 +34,7 @@ function Welcome() {
   }, []);
   return (
     <Txt size={14} tone={c.muted} style={{ letterSpacing: -0.18 }}>
-      {text}
+      {text}, <Text style={{ color: c.ink, fontWeight: "600" }}>ShipCODE</Text>
     </Txt>
   );
 }
@@ -135,7 +135,7 @@ export function Brand({ progress }: { progress: SharedValue<number> }) {
                 adjustsFontSizeToFit
                 minimumFontScale={0.72}
               >
-                Ship<Text style={{ color: c.accent }}>CODE</Text>
+                Seam<Text style={{ color: c.accent }}>Nest</Text>
               </Text>
             </Animated.View>
             {!stacked && (
