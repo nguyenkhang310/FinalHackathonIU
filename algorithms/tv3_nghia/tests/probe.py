@@ -162,9 +162,10 @@ def nest(data, ratio, mode, seconds=1.5, **rules):
     bad = []
     if (data, ratio, given) != before:
         bad.append("dữ liệu đầu vào bị sửa")
+    asked = {k: v for k, v in given.items() if k != "start"}
     shown = [(f"report {i + 1}", m) for i, (_, m) in enumerate(seen)]
     for name, marker in shown + [("kết quả", items)] * (items is not None):
-        bad += [f"{name}: {e}" for e in faults(data, ratio, mode, marker, **given)]
+        bad += [f"{name}: {e}" for e in faults(data, ratio, mode, marker, **asked)]
         bad += [
             f"{name}, core.check: {e}"
             for e in check_marker(data, marker, mode, given.get("angles"))[0]

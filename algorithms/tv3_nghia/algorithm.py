@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 import shapely as sh
 
-from core import start
+from core import start as reference
 from core.check import TOL, check_marker, marker_length, overlaps, pose
 from core.data import sets_of
 
@@ -152,9 +152,9 @@ def start_is_built():
     """core.start compiles its own programs first, which can take minutes."""
     for name in ("one_way", "two_way"):
         for source, out in (("nest.cpp", "nest"), ("lane/nest.cpp", "nest-lane")):
-            folder = (start.ROOT / name / "engine" / source).parent
+            folder = (reference.ROOT / name / "engine" / source).parent
             last = max(map(dated, folder.glob("*.[hc]pp")))
-            if dated(start.ROOT / name / ".cache" / out) < last:
+            if dated(reference.ROOT / name / ".cache" / out) < last:
                 return False
     return True
 
@@ -221,6 +221,33 @@ class Way:
         for poses in layouts:
             lines += [row(len(poses)), *(row(*p) for p in poses)]
         return "\n".join(lines) + "\n"
+
+    def read(self, items):
+        """The poses of a finished marker of the same kits, locks first. None when it is
+        not a marker of this way. The kits may have other names here."""
+        held, rest = [], list(items)
+        for pin, lock in zip(self.pins, self.locks, strict=True):
+            same = lambda p: all(p[k] == lock[k] for k in ("set_id", "size", "piece_id"))
+            i = next((i for i, p in enumerate(rest) if same(p)), None)
+            if i is None:
+                return None
+            rest.pop(i)
+            held.append(pin)
+        index = defaultdict(list)
+        for t, (name, size, v, turn) in enumerate(self.types):
+            index[name, size].append((t, v, turn))
+        poses = []
+        for p in rest:
+            for t, v, turn in index[p["piece_id"], p["size"]]:
+                angle = pose(v, p["vertices"])
+                if angle == 0 or (angle == 180 and turn):
+                    move = np.array(p["vertices"], float) - (-1 if angle else 1) * v
+                    x, y = (move.max(0) + move.min(0)) / 2
+                    poses.append((t, int(angle == 180), float(x), float(y)))
+                    break
+            else:
+                return None
+        return held + poses
 
     def layout(self, poses):
         """(placements, poses) moved to x = 0, or None when pieces are missing."""
@@ -295,9 +322,10 @@ def kit_choices(sets, held):
     return [t for i, t in enumerate(out) if t not in out[:i]]
 
 
-def make_ways(data, sets, mode, angles, locks):
+def make_ways(data, sets, mode, angles, locks, start=()):
     """The problems worth trying, the most promising first. ValueError or KeyError when
-    the locked pieces fit none of them."""
+    the locked pieces fit none of them. The kits of `start`, a finished marker, keep
+    their direction."""
     if mode == "one_way":
         return [Way(data, sets, locks, lambda sid, name: 0)]
     if mode == "free":
@@ -308,9 +336,14 @@ def make_ways(data, sets, mode, angles, locks):
         angle = pose(shape[p["piece_id"], p["size"]], p["vertices"])
         if held.setdefault(p["set_id"], angle) != angle:
             raise ValueError("Một bộ có mảnh khóa ngược chiều nhau.")
+    choices = kit_choices(sets, held)
+    if start:
+        angle = {p["set_id"]: p for p in start}
+        angle = {s: pose(shape[p["piece_id"], p["size"]], p["vertices"]) for s, p in angle.items()}
+        choices = [{s for s, a in angle.items() if a == 180}]
     return [
         Way(data, sets, locks, lambda sid, name, turned=turned: 180 * (sid in turned))
-        for turned in kit_choices(sets, held)
+        for turned in choices
     ]
 
 
@@ -581,7 +614,9 @@ def nest_marker(
     seconds=30,
     report=None,
     cancel=None,
+    start=None,
 ):
+    """`start`: a valid marker of the same kits to go on from, instead of a new one."""
     begin = time.monotonic()
     compiler = build_behind()
     cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)
@@ -626,7 +661,7 @@ def nest_marker(
     if overlaps([sh.Polygon(p["vertices"]) for p in locks]):
         return None
     try:
-        ways = make_ways(data, sets, mode, angles, locks)
+        ways = make_ways(data, sets, mode, angles, locks, start)
     except (KeyError, ValueError):
         return None
     bound = ways[0].bound()
@@ -642,11 +677,15 @@ def nest_marker(
         if left > 0 and not cancel() and not race.done() and start_is_built():
             # start returns the locks first, in the order given, but rounded.
             whole = lambda items: keep([*locks, *items[len(locks) :]])
-            start.nest_marker(
+            reference.nest_marker(
                 data, ratio, mode, angles, max_length, locks, left, whole, stop
             )
 
+    given = ways[0].read(start) if start else None
+    going = bool(given and judge(ways[0], given))
     race = Race(compiler, ways, worker_count(), max_length, begin, seconds, judge)
+    if going:  # nothing to open
+        race.opened.update(range(race.workers))
     hopeless = not race.tools and not compiler
     if not race.tools:  # start helps out until there is something to run
         fall_back(lambda: cancel() or bool(programs()))
