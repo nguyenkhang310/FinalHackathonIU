@@ -12,7 +12,7 @@ const auto born = Clock::now();
 #include "apart.hpp"
 struct Search {
   Solver &z;
-  Solver::Race race;
+  Solver::Race &race;
   Apart search;
   mt19937 rng;
   struct Try {
@@ -22,10 +22,7 @@ struct Search {
   vector<Try> pool;
   double cut = KNOB(CUT, .003), pressing = 0;
   int presses = 0;
-  Search(Solver &solver, double limit, unsigned seed, const vector<Pose> &start)
-      : z(solver), race(solver, limit, seed), search(solver.shapes, start, solver.locked.size(), seed), rng(seed) {
-    race.keep(start, false);
-  }
+  Search(Solver::Race &r, unsigned seed) : z(r.z), race(r), search(z.shapes, r.top, z.locked.size(), seed), rng(seed) {}
   // Move everything behind a random line to the left, so that it fits into the new length.
   void shorten(double from) {
     auto &s = search.s;
@@ -125,22 +122,22 @@ struct Search {
     race.keep(Solver::Race::poses(f), true);
     return race.best < old;
   }
-  void run() {
+  void run(Clock::time_point until) {
     int fails = 0;
     auto aim = [&] {
       pool.clear();
       for (;;) {
         L = max(race.floor, race.best * (1 - cut));
-        if (expired() || race.best <= race.floor + .01 || !restart())
+        if (Clock::now() >= until || race.done() || !restart())
           return;
         cut = min(.01, cut * KNOB(GROW, 1.3));
       }
     };
     aim();
-    while (!expired() && race.best > race.floor + .01) {
+    while (Clock::now() < until && !race.done()) {
       const auto began = Clock::now();
       bool good = false;
-      const double loss = search.separate(int(KNOB(PATIENCE, 100)), deadline, [&] { return good = press(); });
+      const double loss = search.separate(int(KNOB(PATIENCE, 100)), until, [&] { return good = press(); });
       good = good || (loss <= 0 && press());
       TRACE(cerr << "t " << since(born) << " L " << L << " loss " << loss << " took " << since(began) << " best " << race.best << " rounds "
                  << search.rounds << " scans " << search.scans << " tries " << search.tries << " tables " << search.tables.count << " presses "
@@ -225,17 +222,21 @@ int main() {
   for (auto &v : starts)
     if (!pieces(v))
       return 1;
-  s.prepare();
-  if (!starts.empty()) {
-    auto length = [&](const vector<Pose> &v) {
-      double far = 0;
-      for (auto &p : v)
-        far = max(far, p.x + s.shapes[p.id].w / 2);
-      return far;
-    };
-    L = 1;
-    const auto &v = *min_element(starts.begin(), starts.end(), [&](auto &a, auto &b) { return length(a) < length(b); });
-    Search(s, limit, seed, v).run();
+  for (auto &p : s.shapes)
+    if (p.count && p.h > W + .002)
+      starts.clear(), seconds = 0; // no cloth is long enough
+  if (seconds > 0) {
+    s.prepare();
+    Solver::Race race(s, limit, seed);
+    for (auto &v : starts)
+      race.keep(v, false);
+    if (race.top.empty())
+      race.begin();
+    if (!race.top.empty()) {
+      const double left = chrono::duration<double>(deadline - Clock::now()).count();
+      Search(race, seed).run(Clock::now() + chrono::microseconds(int64_t(1e6 * KNOB(PART, 1) * left)));
+      race.run();
+    }
   }
   cout << "E" << endl;
 }
