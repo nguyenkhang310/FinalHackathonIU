@@ -39,7 +39,8 @@ export function Dispatch({
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [show, setShow] = useState(false),
-    [sent, setSent] = useState<Result>();
+    [sent, setSent] = useState("");
+  const current = JSON.stringify(result);
   const link = location.origin + "/mobile/#ticket=" + token;
   useEffect(() => {
     if (!token || !show) return;
@@ -84,7 +85,7 @@ export function Dispatch({
         result,
       });
       setStatus(made);
-      setSent(result);
+      setSent(current);
       setToken(made.token);
     } catch (e) {
       setMessage(errorText(e));
@@ -172,7 +173,7 @@ export function Dispatch({
                   )}
                 </div>
               )}
-              {sent !== result && (
+              {sent !== current && (
                 <p className="hint">
                   Kế hoạch đã đổi sau khi giao. Thu hồi phiếu rồi tạo mã mới để
                   xưởng nhận bản mới.

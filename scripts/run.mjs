@@ -121,6 +121,11 @@ if (action === "--solve") {
     run(".venv/bin/ruff", ["check", "core", "algorithms", "engine", "tests"]);
     // test_lanes covers the old free-rotation engine and takes over a minute.
     const only = args.slice(1);
+    // The phone app has its own packages. "npm run app" installs them.
+    if (!only.length && existsSync("mobile/node_modules")) {
+      run("npm", ["--prefix", "mobile", "run", "typecheck"]);
+      run("npm", ["--prefix", "mobile", "test"]);
+    }
     run(py, [
       "-m",
       "pytest",

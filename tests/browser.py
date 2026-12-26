@@ -337,12 +337,49 @@ def phone(browser, url):
             fits(page)
 
 
+def ticket(browser, url):
+    """The plan goes to the phone app with a code, and the progress comes back."""
+    if not (Path(__file__).parents[1] / "mobile/dist/index.html").exists():
+        print("  bỏ qua: chưa đóng gói app, chạy npm run app trước")
+        return
+    options = {"viewport": {"width": 390, "height": 844}}
+    with visit(browser, url) as page:
+        put(page, DATA, "ao.json")
+        page.get_by_label("Thời gian tính").select_option("10")
+        page.get_by_role("button", name="Tính kế hoạch").click()
+        valid(page)
+        page.get_by_role("button", name="Giao xuống xưởng").click()
+        page.get_by_role("button", name="Tạo mã QR").click()
+        link = page.get_by_role("link", name="Mở phiếu").get_attribute("href")
+        assert not page.get_by_text("Kế hoạch đã đổi").count()
+        context = browser.new_context(is_mobile=True, has_touch=True, **options)
+        phone = context.new_page()
+        phone.set_default_timeout(15_000)
+        phone.goto(link)
+        expect(phone.get_by_text("ao", exact=True)).to_be_visible(timeout=15_000)
+        fits(phone)
+        phone.get_by_label("Đã cắt bàn 1").first.click()
+        expect(phone.get_by_text(re.compile("Đã cắt 1 / "))).to_be_visible()
+        expect(page.get_by_text(re.compile(r"^1 / \d+ bàn trải$"))).to_be_visible()
+
+        phone.get_by_role("tab", name="Tiến độ").click()
+        phone.get_by_label("Báo lỗi").click()
+        phone.get_by_label("Mô tả lỗi").fill("Rách vải ở mép")
+        phone.get_by_label("Gửi báo lỗi").click()
+        expect(page.get_by_text("Rách vải ở mép")).to_be_visible()
+        page.get_by_role("button", name="Thu hồi phiếu").click()
+        phone.reload()
+        expect(phone.get_by_text(re.compile("thu hồi|hết hạn")).first).to_be_visible()
+        context.close()
+
+
 PARTS = {
     **{m: lambda b, u, m=m: flow(b, u, m) for m in MODES},
     "single": single,
     "odd": odd,
     "big": big,
     "phone": phone,
+    "ticket": ticket,
 }
 
 if __name__ == "__main__":
