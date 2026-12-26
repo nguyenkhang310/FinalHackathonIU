@@ -179,8 +179,8 @@ def make_plans(
 ):
     """At least three feasible plans when the limits allow, the best one first.
 
-    When a marker does not fit on the table, the time left is not used: the caller can
-    try other plans."""
+    When a marker does not fit on the table, some time is left: the caller can try plans
+    with smaller markers."""
     begin = time.monotonic()
     limits = {k: v for k, v in (limits or {}).items() if v}
     plans = plans or candidates(data, limits, count)
@@ -217,12 +217,19 @@ def make_plans(
     kinds = len({name(r) for plan in plans for r, _ in plan})
     left = begin + seconds - time.monotonic()
     nest(plans, time.monotonic() + max(TRIAL * left, min(left, kinds)))
-    failed = [(r, n) for plan in plans for r, n in plan if not done[name(r)]["ok"]]
-    if time.monotonic() < begin + seconds - 1 and not (cancel and cancel()):
-        if not failed:
-            nest([min(plans, key=fabric)], begin + seconds)
-        elif not limits.get("max_length"):  # it only needed more time
-            nest([failed], begin + seconds)
+    end, table = begin + seconds, limits.get("max_length")
+    for share in (0.3, 1):
+        if time.monotonic() > end - 1 or (cancel and cancel()):
+            break
+        failed = [(r, n) for plan in plans for r, n in plan if not done[name(r)]["ok"]]
+        # Smaller markers are left to the caller, unless there are none.
+        final = not failed or min(sum(r.values()) for r, _ in failed) == 1
+        good = [p for p in plans if all(done[name(r)]["ok"] for r, _ in p)]
+        if failed and (share < 1 or not table):  # it may only need more time
+            nest([failed], time.monotonic() + share * (end - time.monotonic()))
+        elif final and good:
+            nest([min(good, key=fabric)], end)
+            break
     out = []
     for plan in plans:
         parts = [(done[name(r)], r, n) for r, n in plan]
