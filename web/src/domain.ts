@@ -9,7 +9,15 @@ export type Piece = {
   vertices: XY[];
 };
 export type Input = { W: number; order: Ratio; pieces: Piece[] };
-export type Source = { name: string; data: Input; note: string };
+export type Source = {
+  name: string;
+  data: Input;
+  note: string;
+  /** The file as it came, when another cloth width is being tried on it. */
+  file?: { name: string; W: number };
+};
+/** The exam fixes W. Only a page opened with ?thu lets the user try another one. */
+export const tryWidth = new URLSearchParams(location.search).has("thu");
 export type Mode = "one_way" | "kit_one_way" | "free";
 export type Settings = {
   mode: Mode;

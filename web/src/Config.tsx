@@ -19,6 +19,7 @@ import {
   type Settings,
   type Source,
   type Suggested,
+  tryWidth,
 } from "./domain";
 import { Tag } from "./Panels";
 
@@ -97,6 +98,48 @@ export function NumberField({
   );
 }
 
+/** Another cloth width to test with. It starts over, so it waits for Enter or for the
+ * field to be left. An empty field goes back to the width in the file. */
+function WidthField(p: {
+  source: Source;
+  disabled: boolean;
+  onChange: (W: number) => void;
+}) {
+  const { W } = p.source.data,
+    own = p.source.file?.W ?? W;
+  const write = (n: number) => String(n).replace(".", ",");
+  const [text, setText] = useState(write(W));
+  const n = text.trim() === "" ? own : read(text),
+    good = n >= 1 && n <= 1e5;
+  const done = () => {
+    if (!good) return;
+    setText(write(W)); // until the new width is accepted
+    if (n !== W) p.onChange(n);
+  };
+  return (
+    <label title={`Khổ trong tệp: ${fmt(own, own % 1 ? 1 : 0)} mm`}>
+      <span>Khổ vải thử (mm)</span>
+      <input
+        aria-label="Khổ vải"
+        inputMode="decimal"
+        autoComplete="off"
+        value={text}
+        disabled={p.disabled}
+        placeholder={fmt(own, own % 1 ? 1 : 0)}
+        aria-invalid={!good}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={done}
+        onKeyDown={(e) => e.key === "Enter" && done()}
+      />
+      {!good && (
+        <small className="wrong" role="alert">
+          Nhập một con số lớn hơn 0
+        </small>
+      )}
+    </label>
+  );
+}
+
 export const times = {
   plan: [10, 30, 60, 120, 300],
   marker: [5, 10, 20, 60, 120],
@@ -128,6 +171,7 @@ type Props = {
   samples: string[];
   pick: (name: string) => void;
   setMode: (m: Mode) => void;
+  setWidth: (W: number) => void;
 };
 /** The setup strip: pattern, scope, rotation and time, then the limits. */
 export function Config(p: Props) {
@@ -239,15 +283,24 @@ export function Config(p: Props) {
         </button>
       )}
       <div className={`control-row limits ${p.kind}${fold}`}>
-        <label title="Khổ vải cố định theo tệp mẫu, không sửa được">
-          <span>Khổ vải (mm)</span>
-          <input
-            aria-label="Khổ vải"
-            readOnly
-            value={W ? fmt(W, W % 1 ? 1 : 0) : ""}
-            placeholder="—"
+        {tryWidth && source ? (
+          <WidthField
+            key={source.name + W}
+            source={source}
+            disabled={busy || p.loading}
+            onChange={p.setWidth}
           />
-        </label>
+        ) : (
+          <label title="Khổ vải cố định theo tệp mẫu, không sửa được">
+            <span>Khổ vải (mm)</span>
+            <input
+              aria-label="Khổ vải"
+              readOnly
+              value={W ? fmt(W, W % 1 ? 1 : 0) : ""}
+              placeholder="—"
+            />
+          </label>
+        )}
         {plan ? (
           <>
             <NumberField

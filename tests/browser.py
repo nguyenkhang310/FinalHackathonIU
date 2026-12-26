@@ -923,6 +923,36 @@ def shot(page, name):
         page.screenshot(path=f"{folder}/{name}.png", full_page=True)
 
 
+def width(browser, url):
+    """W is fixed by the exam. Only the address for tests lets it change."""
+    with visit(browser, url) as page:
+        put(page, DATA)
+        expect(page.get_by_label("Khổ vải", exact=True)).not_to_be_editable()
+    with visit(browser, url + "/?thu") as page:
+        put(page, DATA)
+        field = page.get_by_label("Khổ vải", exact=True)
+        expect(field).to_have_value(str(DATA["W"]))
+        # A width that no piece fits on is refused and nothing changes.
+        field.fill("50")
+        field.press("Enter")
+        expect(page.get_by_role("alert").first).to_contain_text("rộng hơn khổ")
+        expect(field).to_have_value(str(DATA["W"]))
+        wide = DATA["W"] + 150.5
+        field.fill(str(wide).replace(".", ","))
+        field.press("Enter")
+        expect(field).to_have_value(str(wide).replace(".", ","))
+        expect(page.get_by_label("Mẫu cắt", exact=True)).to_contain_text("khổ thử")
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu").click()
+        valid(page)
+        saved(page, {**DATA, "W": wide}, "free", True)
+        # An empty field goes back to the file.
+        field.fill("")
+        field.press("Enter")
+        expect(field).to_have_value(str(DATA["W"]))
+        expect(page.get_by_label("Mẫu cắt", exact=True)).not_to_contain_text("khổ thử")
+
+
 PARTS = {
     **{m: lambda b, u, m=m: flow(b, u, m) for m in MODES},
     "single": single,
@@ -936,6 +966,7 @@ PARTS = {
     "modes": modes,
     "overview": overview,
     "press": press,
+    "width": width,
 }
 
 if __name__ == "__main__":

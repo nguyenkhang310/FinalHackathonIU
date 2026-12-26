@@ -167,7 +167,7 @@ function App() {
   latest.current = settings;
 
   // --- Input files
-  async function read(name: string, text: string) {
+  async function read(name: string, text: string, file?: Source["file"]) {
     setLoading(true);
     setFailed("");
     try {
@@ -181,7 +181,7 @@ function App() {
       // Keep what was typed in the strip while the file was opening.
       const next = { ...latest.current, angles: {} };
       setSettings(next);
-      setSource({ name, data: out.data, note: out.note });
+      setSource({ name, data: out.data, note: out.note, file });
       setWrong([]);
       if (page > 1) go(0);
       await suggest(out.data, next);
@@ -190,6 +190,15 @@ function App() {
     } finally {
       setLoading(false);
     }
+  }
+  /** The same pieces and order on another cloth. The name says so, also on what is
+   * exported, because such a result does not answer the file any more. */
+  function changeWidth(W: number) {
+    if (!source) return;
+    const file = source.file ?? { name: source.name, W: source.data.W };
+    const text = JSON.stringify({ ...source.data, W });
+    if (W === file.W) return void read(file.name, text);
+    void read(`${bare(file.name)} khổ thử ${W}.json`, text, file);
   }
   // --- Rotation modes. Each keeps its own result.
   const [tour, setTour] = useState<{ now: Mode | null; left: Mode[] } | null>(
@@ -629,6 +638,7 @@ function App() {
             samples={info.samples}
             pick={(name) => void pick(name)}
             setMode={changeMode}
+            setWidth={changeWidth}
             seconds={seconds[kind]}
             setSeconds={(n) => setSeconds({ ...seconds, [kind]: n })}
             busy={running}
