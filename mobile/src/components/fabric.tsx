@@ -6,6 +6,8 @@ import { heart, tint, type View, type XY } from "@/lib/model";
 // Without a family the browser falls back to a serif font inside a drawing.
 const family = Platform.OS === "web" ? "system-ui, sans-serif" : undefined;
 
+const none: number[] = [];
+
 /** One marker, coloured by size. `small` leaves out the names for previews. */
 export function Fabric({
   view,
@@ -13,6 +15,7 @@ export function Fabric({
   vertical = false,
   selected = null,
   picked = null,
+  spoilt = none,
   small = false,
 }: {
   view: View;
@@ -20,9 +23,12 @@ export function Fabric({
   vertical?: boolean;
   selected?: number | null;
   picked?: number | null;
+  /** Pieces on a flaw of the cloth. */
+  spoilt?: number[];
   small?: boolean;
 }) {
   const { L, W, items } = view;
+  const red = (index: number) => index === picked || spoilt.includes(index);
   const paths = useMemo(() => {
     // Few large paths are much faster on a phone than hundreds of small ones.
     const groups = new Map<
@@ -33,14 +39,14 @@ export function Fabric({
       (vertical ? [y, x] : [x, W - y]).map((v) => +v.toFixed(2)).join(" ");
     for (const { piece, index } of items) {
       const focus = selected === null || piece.set_id === selected,
-        fill = index === picked ? "#ff5260" : tint(piece.size)[0];
+        fill = red(index) ? "#ff5260" : tint(piece.size)[0];
       const key = fill + focus;
       const group = groups.get(key) ?? { fill, focus, path: "" };
       group.path += "M" + piece.vertices.map(point).join("L") + "Z";
       groups.set(key, group);
     }
     return [...groups.values()];
-  }, [items, vertical, W, selected, picked]);
+  }, [items, vertical, W, selected, picked, spoilt]);
   const names = useMemo(() => {
     if (small) return [];
     return items.flatMap(({ piece, index }) => {
@@ -99,7 +105,7 @@ export function Fabric({
             fontWeight="700"
             fontFamily={family}
             textAnchor="middle"
-            fill={index === picked ? "#fff" : tint(piece.size)[1]}
+            fill={red(index) ? "#fff" : tint(piece.size)[1]}
           >
             {piece.piece_id}
           </Text>
@@ -109,7 +115,7 @@ export function Fabric({
             fontSize={size * 0.86}
             fontFamily={family}
             textAnchor="middle"
-            fill={index === picked ? "#fff" : tint(piece.size)[1]}
+            fill={red(index) ? "#fff" : tint(piece.size)[1]}
           >
             {kit}
           </Text>

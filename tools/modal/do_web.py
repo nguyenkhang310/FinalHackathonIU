@@ -25,6 +25,8 @@ from core.check import validate  # noqa: E402
 from core.data import MODES, load  # noqa: E402
 from core.metrics import metrics  # noqa: E402
 
+WAIT = 1800  # giây chờ máy chủ bận hoặc mạng rớt
+
 
 class Browser:
     """Một trình duyệt: có cookie riêng, vì mỗi trình duyệt chỉ tính một lượt một lúc."""
@@ -38,7 +40,8 @@ class Browser:
     def ask(self, path, body=None, text=False):
         data = None if body is None else json.dumps(body).encode()
         head = {"Content-Type": "application/json"}
-        for again in range(6):
+        until = time.monotonic() + WAIT
+        while time.monotonic() < until:
             try:
                 req = urllib.request.Request(f"{self.url}/api/{path}", data, head)
                 with self.open(req, timeout=60) as r:
@@ -47,11 +50,10 @@ class Browser:
             except urllib.error.HTTPError as e:
                 if e.code != 429:  # 429: máy đang bận, chờ rồi gửi lại
                     raise RuntimeError(f"{e.code} {e.read().decode()[:300]}") from e
-            except OSError as e:
-                if again == 5:
-                    raise RuntimeError(repr(e)) from e
+            except OSError as e:  # mạng ở nhà rớt: lượt tính trên máy chủ vẫn chạy
+                print("mất mạng, thử lại:", repr(e)[:90], file=sys.stderr)
             time.sleep(5)
-        raise RuntimeError("máy chủ bận quá lâu")
+        raise RuntimeError("máy chủ bận hoặc mất mạng quá lâu")
 
 
 def cell(url, name, text, mode, seconds, limits):

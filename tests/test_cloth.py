@@ -113,7 +113,8 @@ def test_ticket_carries_the_width(web, tmp_path):  # noqa: F811
     from core import tickets
     from core.jobs import Settings
 
-    metrics = dict(efficiency=0.8, fabric=1, markers=[])
+    metrics = dict(efficiency=0.8, fabric=1, markers=[], waste=0.2, minutes=1)
+    metrics |= dict(consumption=0.5, consumption_by_size={"S": 0.5})
     plan = dict(markers=[dict(marker_id=1, spreads=[2])], placements=[{}])
     data = dict(W=WIDE, order={"S": 2}, pieces=[])
     made = tickets.issue("x", "a", data, Settings(), plan, metrics)

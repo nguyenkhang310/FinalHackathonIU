@@ -7,8 +7,8 @@ import pytest
 
 from algorithms.tv3_nghia import plan
 from algorithms.tv3_nghia.algorithm import nest_marker
-from core.check import marker_length, validate
-from core.data import load
+from core.check import check_marker, marker_length, validate
+from core.data import key_of, load
 
 from . import probe
 from .strange import garment
@@ -92,6 +92,85 @@ def test_stopped_by_the_user():
     begin = plan.time.monotonic()
     plan.make_plans(order(S=20), nest_marker, seconds=60, cancel=lambda: True)
     assert plan.time.monotonic() - begin < 10
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_two_markers_end_to_end(mode):
+    """However two markers lie behind each other, they are a valid marker of all kits."""
+    data, margin = order(S=20, M=31, L=7), {"bottom": 15, "top": 25}
+    pool = plan.Pool(data, {}, margin)
+    for kits in ([1, 0, 1], [1, 1, 0]):
+        i = pool.row(kits)
+        more = dict(mode=mode, margin=margin, seconds=1)
+        out = plan.run(nest_marker, data, pool.named(i), **more)
+        pool.busy.append(i)
+        pool.learn(i, out)
+    first, ways = pool.row([1, 0, 1]), 1 if mode == "one_way" else 3
+    # Each with itself, then one behind the other in both orders.
+    for layers in ({first: 26, i: 7}, {first: 7, i: 7}):
+        pool.joins.clear()
+        pool.plans = lambda *_, now=layers, **__: [(0, now)]
+        for _ in range(2 * ways):
+            row, items = pool.join(turns=mode != "one_way")
+            errors, kits = check_marker(data, items, mode, {}, margin)
+            assert errors == [] and kits == pool.named(row)
+        assert len(pool.joins) == 2 * ways
+    assert (pool.kits.sum(1) <= pool.most).all()
+
+
+def test_joined_markers_make_the_order(monkeypatch):
+    monkeypatch.setattr(plan, "SEAM", 1)
+    monkeypatch.setenv("TV3_WORKERS", "4")
+    data = order(S=20, M=31, L=7)
+    plans = plan.make_plans(data, nest_marker, seconds=12)
+    right(data, plans)
+    longest = max(m["length"] for m in plans[0]["metrics"]["markers"])
+    limits = dict(max_sets=4, max_length=1000 * longest)
+    plans = plan.make_plans(data, nest_marker, limits=limits, seconds=12)
+    right(data, plans, **limits)
+
+
+def test_another_machine_goes_on_from_the_known_markers():
+    data, known = order(S=20, M=31, L=7), {}
+
+    def noted(inner, ratio, mode, **more):
+        items = nest_marker(inner, ratio, mode, **more)
+        key = key_of(ratio)
+        if items and marker_length(items) <= marker_length(known.get(key, items)):
+            known[key] = items
+        return items
+
+    def nothing(*_, **__):
+        return None
+
+    first = plan.make_plans(data, noted, seconds=6)
+    again = plan.make_plans(data, nothing, seconds=2, known=known)
+    right(data, again)
+    fabric = [plans[0]["metrics"]["fabric"] for plans in (first, again)]
+    assert len(again) >= 3 and fabric[1] <= fabric[0] + 1e-6
+
+
+def test_many_cores_take_every_order(monkeypatch):
+    monkeypatch.setenv("TV3_WORKERS", str(plan.CROWD))
+    assert plan.takes(order(S=20, M=31, L=7), {})
+
+
+def test_an_order_of_many_sizes():
+    """Too many ratios to try, so the plans listed by core.plan are nested."""
+    one = [p for p in garment(2)["pieces"] if p["size"] == "S"]
+    sizes, pieces = [str(n) for n in range(30, 38)], []
+    for n, s in enumerate(sizes):
+        grow = 1 + 0.02 * n
+        for p in one:
+            more = [[x * grow, y * grow] for x, y in p["vertices"]]
+            pieces.append({**p, "size": s, "vertices": more})
+    wanted = {s: 11 + 37 * (n + 1) % 60 for n, s in enumerate(sizes)}
+    data = load(dict(W=1500, order=wanted, pieces=pieces))
+    pool = plan.Pool(data, {}, NO_MARGIN)
+    assert len(pool.kits) < plan.COLUMNS and (pool.kits.sum(1) == 1).sum() == len(sizes)
+    plans = solve(data, seconds=10)
+    right(data, plans)
+    assert len(plans) >= 3
 
 
 def test_only_tight_limits_and_one_size_are_taken():

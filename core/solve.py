@@ -7,10 +7,10 @@ Both go through `solve`, so the answers do not depend on where the web runs."""
 from . import jobs, replanning
 
 
-def solve(kind, args, tell, cancel):
+def solve(kind, args, tell, cancel, known=None):
     if kind == "plan":
         data, settings, seconds = args
-        return jobs.solve_plan(data, settings, seconds, tell, cancel)
+        return jobs.solve_plan(data, settings, seconds, tell, cancel, known)
     if kind == "replan":
         return replanning.solve(*args, tell, cancel)
     data, settings, ratio, locks, seconds, start = args

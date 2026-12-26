@@ -286,14 +286,30 @@ export function Compare({
   );
 }
 
-export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
+/** The price of a metre as it was typed, kept for the next visit, and as a number. */
+export function usePrice() {
   const [price, setPrice] = useState(
     () => localStorage.getItem("seam-price") || "",
   );
+  const paid = price && +price >= 0 && +price < 1e12 ? +price : null;
+  const type = (text: string) => {
+    setPrice(text);
+    localStorage.setItem("seam-price", text);
+  };
+  return { price, paid, type };
+}
+export function Economics({
+  desk,
+  order,
+  cost: { price, paid, type },
+}: {
+  desk: Desk;
+  order: Ratio;
+  cost: ReturnType<typeof usePrice>;
+}) {
   const m = desk.metrics;
   const rest = desk.docs.flatMap((d) => d.report?.metrics?.fabric ?? []),
     gain = m ? Math.max(m.fabric, ...rest) - m.fabric : 0;
-  const paid = price && +price >= 0 && +price < 1e12 ? +price : null;
   return (
     <section className="glass panel">
       <div className="title">
@@ -317,10 +333,7 @@ export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
             value={price}
             min={0}
             placeholder="Nhập đơn giá"
-            onChange={(e) => {
-              setPrice(e.target.value);
-              localStorage.setItem("seam-price", e.target.value);
-            }}
+            onChange={(e) => type(e.target.value)}
           />
         </label>
       </div>
@@ -861,7 +874,7 @@ export function History({
         <h2>Các lượt chạy</h2>
         <span className="chip">{rows.length} lượt</span>
       </div>
-      <p className="note">Giữ 10 lượt gần nhất, chỉ trình duyệt này xem được</p>
+      <p className="note">Giữ 30 lượt gần nhất, chỉ trình duyệt này xem được</p>
       <div className="tablebox">
         <table>
           <thead>

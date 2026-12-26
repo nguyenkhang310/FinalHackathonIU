@@ -15,7 +15,7 @@ import {
   Kits,
 } from "@/components/ui";
 import { Segments } from "@/components/segments";
-import { label, layersOf, number, stateOf } from "@/lib/model";
+import { label, layersOf, number, openFlaws, stateOf } from "@/lib/model";
 export default function Work() {
   const {
     sheet: s,
@@ -69,6 +69,8 @@ export default function Work() {
   };
   const cut = layersOf(s, true),
     layers = cut + layersOf(s, false);
+  const spoilt = openFlaws(s),
+    small = s.recuts?.find((r) => !r.done);
   return (
     <Page title="Tiến độ" key={at ?? "general"}>
       <View style={{ gap: 12 }}>
@@ -182,6 +184,28 @@ export default function Work() {
             />
           </View>
         )}
+      </Card>
+      <Card style={{ paddingVertical: 6 }}>
+        <Press
+          label="Mở cắt bù"
+          style={{ ...apart, minHeight: 46 }}
+          onPress={() => router.navigate("/recut")}
+        >
+          <Icon
+            name="bandage-outline"
+            color={spoilt.length ? c.red : c.accent}
+          />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Txt size={17}>Cắt bù</Txt>
+            {spoilt.length > 0 && (
+              <Txt size={14} tone={c.muted} lines={2}>
+                {number(spoilt.length)} mảnh cần cắt lại
+                {small && ` · Sơ đồ dài ${number(small.length, 3)} m`}
+              </Txt>
+            )}
+          </View>
+          <Icon name="chevron-forward" color={c.muted} size={16} />
+        </Press>
       </Card>
       <Segments
         value={filter}

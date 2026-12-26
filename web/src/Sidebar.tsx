@@ -15,6 +15,7 @@ import {
   Scan,
   Clapperboard,
   Route,
+  Bandage,
   ListRestart,
 } from "lucide-react";
 import { useSidebarMotion } from "./useSidebarMotion";
@@ -31,6 +32,7 @@ export const pages = [
   ["Cắt 3D", Clapperboard],
   ["Tối ưu đường cắt", Route],
   ["Điều chỉnh kế hoạch", ListRestart],
+  ["Cắt bù", Bandage],
 ] as const;
 
 export function Sidebar({
@@ -143,7 +145,7 @@ export function Sidebar({
         <nav aria-label="Điều hướng chính">
           {[0, 1, 9, 8, 7, 2].map(nav)}
           <hr />
-          {[10, 3, 4, 5, 6].map(nav)}
+          {[10, 11, 3, 4, 5, 6].map(nav)}
         </nav>
         <div className="side-end">
           <button

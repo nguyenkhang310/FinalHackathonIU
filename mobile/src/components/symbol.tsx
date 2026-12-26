@@ -14,6 +14,8 @@ const sf = {
   "cube-outline": "cube",
   "image-outline": "photo",
   "flag-outline": "flag",
+  "bandage-outline": "bandage",
+  "stats-chart-outline": "chart.bar",
   "qr-code-outline": "qrcode",
   scan: "qrcode.viewfinder",
   "checkmark-circle-outline": "checkmark.circle",

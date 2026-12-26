@@ -30,6 +30,7 @@ import {
   download,
   errorText,
   fmt,
+  MODES,
   modes,
   ratioText,
   toResult,
@@ -50,11 +51,13 @@ import { Cloth } from "./Cloth";
 import { Config, type Kind } from "./Config";
 import { Studio } from "./Studio";
 import { CutPath, PathTable } from "./CutPath";
-import { Dispatch, issue, type Pass } from "./Dispatch";
+import { Dispatch, issue, type Pass, type Told } from "./Dispatch";
 import { paces, routesOf, sumOf, useWays, type Work } from "./path";
 import { markersOf, Replan } from "./Replan";
 import { useReplan } from "./useReplan";
-import { Layouts, Modes, PlanSelect } from "./Overview";
+import { RecutPage } from "./Recut";
+import { useFlaws } from "./useFlaws";
+import { AllModes, Layouts, PlanSelect } from "./Overview";
 import {
   Compare,
   Economics,
@@ -65,6 +68,7 @@ import {
   Pieces,
   PlanTable,
   Proposed,
+  usePrice,
   Verify,
 } from "./Panels";
 import { Report } from "./Report";
@@ -124,6 +128,7 @@ function App() {
       jobs: [],
       mobile: false,
       layers: 80,
+      together: false,
     }),
     [rows, setRows] = useState<Row[]>([]),
     [source, setSource] = useState<Source>(),
@@ -146,6 +151,7 @@ function App() {
       go: () => void;
     }>(),
     [focus, setFocus] = useState<{ key: number } | null>(null);
+  const cost = usePrice();
   const input = useRef<HTMLInputElement>(null),
     menuButton = useRef<HTMLButtonElement>(null),
     toast = useRef(0);
@@ -158,7 +164,7 @@ function App() {
     single = useDesk("marker", source, settings, ratio, info.layers, notify);
   // Comparing plans and the report always speak about the whole order.
   const desk =
-    kind === "marker" && ![3, 5, 7, 10].includes(page) ? single : plan;
+    kind === "marker" && ![3, 5, 7, 10, 11].includes(page) ? single : plan;
 
   function go(i: number) {
     setPage(i);
@@ -256,50 +262,33 @@ function App() {
     if (done && run) setNarrowed(true);
   }
   // --- Rotation modes. Each keeps its own result.
-  const [tour, setTour] = useState<{ now: Mode | null; left: Mode[] } | null>(
-    null,
-  );
-  const running = plan.busy || single.busy || !!tour;
+  const [all, setAll] = useState(false), // the fourth choice: all of them at once
+    [over, setOver] = useState(false);
+  const running = !!plan.working.length || !!single.working.length;
   function changeMode(mode: Mode) {
-    if (mode === settings.mode) return;
-    plan.swap(mode);
-    single.swap(mode);
-    setSettings({ ...settings, mode });
+    if (mode !== settings.mode) setSettings({ ...settings, mode });
   }
   /** All three modes on the same order, then the one that needs least cloth. */
   function runAll() {
     setKind("plan");
-    setTour({ now: null, left: Object.keys(modes) as Mode[] });
+    setAll(true);
+    void plan.launchAll(seconds.plan).then((done) => done && setOver(true));
   }
   useEffect(() => {
-    if (!tour || plan.busy || !plan.settled) return;
-    if (tour.now) {
-      if (plan.job?.status === "stopped") return setTour(null);
-      // Not started yet: the settings of this mode have just arrived.
-      if (!plan.job) return void plan.launch(seconds.plan);
-    }
-    const [next, ...left] = tour.left;
-    if (next) {
-      setTour({ now: next, left });
-      if (next !== settings.mode) changeMode(next);
-      else void plan.launch(seconds.plan);
-      return;
-    }
-    setTour(null);
-    const list = (Object.keys(modes) as Mode[]).filter((m) => plan.reached[m]);
+    if (!over || running) return;
+    setOver(false);
+    const list = MODES.filter((m) => plan.reached[m]);
     if (!list.length) return;
+    const numbers = (m: Mode) => plan.reached[m]!.metrics;
     const best = list.reduce((a, b) =>
-      plan.reached[b]!.fabric < plan.reached[a]!.fabric ? b : a,
+      numbers(b).fabric < numbers(a).fabric ? b : a,
     );
     changeMode(best);
     notify(
-      `Chế độ ${modes[best][0]} ít tốn vải nhất, hiệu suất ${fmt(plan.reached[best]!.efficiency, 2)}%.`,
+      `Chế độ ${modes[best][0]} ít tốn vải nhất, hiệu suất ${fmt(numbers(best).efficiency, 2)}%.`,
     );
   });
-  const halt = () => {
-    setTour(null);
-    void desk.stop();
-  };
+  const halt = () => void (single.working.length ? single : plan).stop();
   async function upload(f: File) {
     if (running) {
       notify("Hãy dừng lượt hiện tại trước khi mở tệp khác.");
@@ -325,10 +314,18 @@ function App() {
 
   // --- Jobs
   const list = useCallback(async () => setRows(await api<Row[]>("jobs")), []);
-  async function reopen(id: string) {
+  async function reopen(id: string, all: Row[]) {
     setLoading(true);
     try {
-      const job = await api<Job>("jobs/" + id);
+      const { group } = all.find((r) => r.id === id) ?? {},
+        mates = all.filter((r) => group && r.group === group && r.id !== id);
+      const found = await Promise.all(
+        [id, ...mates.map((r) => r.id)].map((id) => api<Job>("jobs/" + id)),
+      );
+      // Of the three modes, the one that needs least cloth is on the screen.
+      const cloth = (j: Job) =>
+        j.result?.plans?.[0]?.metrics.fabric ?? Infinity;
+      const job = found.reduce((a, b) => (cloth(b) < cloth(a) ? b : a));
       const saved = job.settings!;
       plan.clear();
       single.clear();
@@ -340,9 +337,11 @@ function App() {
       if (job.ratio) setRatio(job.ratio);
       else void suggest(job.data!, saved);
       setKind(job.kind);
+      setAll(found.length > 1);
       go(0);
       const at = job.kind === "plan" ? plan : single;
-      void at.open(job, { name: job.name, data: job.data!, note: "" });
+      for (const one of found)
+        void at.open(one, { name: job.name, data: job.data!, note: "" });
     } catch (e) {
       notify(errorText(e));
     } finally {
@@ -367,7 +366,8 @@ function App() {
           go(2);
           notify("Không tìm thấy mẫu trong thư viện.");
         }
-      } else if (out.jobs.length && !source) await reopen(out.jobs[0].id);
+      } else if (out.jobs.length && !source)
+        await reopen(out.jobs[0].id, out.jobs);
     } catch {
       setOffline(true);
     } finally {
@@ -399,6 +399,7 @@ function App() {
   function run(fresh = false) {
     const { doc } = desk,
       time = seconds[desk.kind];
+    if (all && desk.kind === "plan" && (fresh || !locked)) return runAll();
     if (desk.kind === "marker")
       return void desk.launch(time, doc ? { doc: doc.id, markers: [0] } : null);
     if (doc && locked && !fresh)
@@ -410,6 +411,7 @@ function App() {
   }
   const locked = !!desk.doc?.markers.some((m) => m.items.some((p) => p.lock));
   function start() {
+    if (all && desk.kind === "plan" && !locked) return askAll();
     const edited = !locked && plan.docs.some((d) => d.past.length);
     if (desk.kind === "plan" && edited)
       setAsk({
@@ -423,7 +425,7 @@ function App() {
     else run();
   }
   function askAll() {
-    if (!plan.docs.some((d) => d.past.length)) return runAll();
+    if (!plan.edited) return runAll();
     setAsk({
       title: "Tính cả 3 chế độ?",
       text: "Các sơ đồ đang chỉnh tay sẽ được thay bằng kết quả mới.",
@@ -440,7 +442,7 @@ function App() {
   // Settings changed and the user asked for automatic nesting.
   const go_ = useRef(run);
   go_.current = run;
-  const waits = auto && !tour && desk.stale && !wrong.length;
+  const waits = auto && !running && desk.stale && !wrong.length;
   useEffect(() => {
     if (!waits) return;
     const timer = setTimeout(() => go_.current(), 900);
@@ -501,6 +503,15 @@ function App() {
     page === 10 && ours,
     dropPass,
     notify,
+  );
+  // Flaws belong to the ticket when the plan has one, so the table sees them too.
+  const flaws = useFlaws(
+    ours ? pass.token : "",
+    source,
+    settings,
+    plan.busy ? undefined : plan.doc?.markers,
+    page === 11 || page === 7,
+    dropPass,
   );
   const own =
     settings.margin.top - (settings.margin.top === trim.top ? trim.by : 0);
@@ -621,6 +632,16 @@ function App() {
       notify(errorText(e));
     }
   }
+  // The table sees the same comparison and the same indicators as this page.
+  const told: Told = {
+    minutes: plan.doc?.minutes ?? 0,
+    modes: MODES.flatMap((mode) => {
+      const r = plan.reached[mode];
+      if (!r || r.old) return [];
+      const { efficiency, fabric } = r.metrics;
+      return [{ mode, efficiency, fabric }];
+    }),
+  };
   const [making, setMaking] = useState(false);
   async function makeTicket(instead?: string) {
     if (!source || !plan.doc) return;
@@ -632,6 +653,7 @@ function App() {
         effective(settings, "plan"),
         result,
         head,
+        told,
       );
       setPass({ token: made.token, sent: JSON.stringify(result) });
       if (instead) {
@@ -709,6 +731,17 @@ function App() {
       Nhập JSON
     </button>
   );
+  const trio = (
+    <AllModes
+      desk={plan}
+      current={settings.mode}
+      choose={changeMode}
+      all={askAll}
+      busy={running || !!wrong.length}
+      stop={page === 3 && running ? halt : undefined}
+      price={cost.paid}
+    />
+  );
   const handoff = source &&
     desk.kind === "plan" &&
     info.mobile &&
@@ -722,7 +755,9 @@ function App() {
         own={own}
         refit={narrow}
         head={head}
+        told={told}
         adjust={() => go(10)}
+        recut={() => go(11)}
         source={source}
         settings={effective(settings, "plan")}
         result={toResult(desk.doc.markers)}
@@ -858,7 +893,6 @@ function App() {
           <Config
             {...{
               kind,
-              setKind,
               source,
               settings,
               setSettings,
@@ -871,6 +905,15 @@ function App() {
               loading,
               locked,
             }}
+            setKind={(k) => {
+              setKind(k);
+              if (k === "marker") setAll(false);
+            }}
+            all={all}
+            setAll={() => {
+              setKind("plan");
+              setAll(true);
+            }}
             setRatio={(r) => {
               asked.current++;
               setRatio(r);
@@ -879,18 +922,22 @@ function App() {
             suggest={() => source && void suggest(source.data, settings)}
             suggested={plan.doc?.suggested ?? null}
             samples={info.samples}
+            together={info.together}
             pick={(name) => void pick(name)}
-            setMode={changeMode}
+            setMode={(m) => {
+              setAll(false);
+              changeMode(m);
+            }}
             setWidth={changeWidth}
             seconds={seconds[kind]}
             setSeconds={(n) => setSeconds({ ...seconds, [kind]: n })}
             busy={running}
-            stopping={desk.stopping}
+            stopping={plan.stopping || single.stopping}
             run={start}
             stop={halt}
           />
         )}
-        {(page < 2 || page === 7 || (page === 3 && running)) && source && (
+        {(page < 2 ? page || !all || !running : page === 7) && source && (
           <Notices
             desk={desk}
             source={source}
@@ -908,6 +955,7 @@ function App() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
+          {page === 0 && source && all && trio}
           {page === 0 && source && shown && (
             <>
               <Metrics desk={desk} />
@@ -943,7 +991,11 @@ function App() {
                       choose={plan.setIndex}
                       open={() => go(3)}
                     />
-                    <Economics desk={plan} order={source.data.order} />
+                    <Economics
+                      desk={plan}
+                      order={source.data.order}
+                      cost={cost}
+                    />
                   </div>
                   {plan.metrics && (
                     <>
@@ -989,13 +1041,7 @@ function App() {
           )}
           {page === 3 && source && (
             <>
-              <Modes
-                current={settings.mode}
-                reached={plan.reached}
-                busy={running || !!wrong.length}
-                choose={changeMode}
-                all={askAll}
-              />
+              {trio}
               {plan.doc && (
                 <>
                   <Compare
@@ -1007,7 +1053,11 @@ function App() {
                     }}
                     wide
                   />
-                  <Economics desk={plan} order={source.data.order} />
+                  <Economics
+                    desk={plan}
+                    order={source.data.order}
+                    cost={cost}
+                  />
                 </>
               )}
             </>
@@ -1072,6 +1122,7 @@ function App() {
               mobile={info.mobile}
               blocked={running}
               watch={(to) => void watchSlip(to)}
+              recut={() => go(11)}
               desk={
                 source && plan.metrics && !plan.checking && !running && !making
                   ? renew
@@ -1113,6 +1164,13 @@ function App() {
               {otherTickets}
             </section>
           )}
+          {page === 11 && (flaws.shared || (plan.doc && !plan.busy)) && (
+            <RecutPage
+              key={flaws.shared ? token : "desk"}
+              flaws={flaws}
+              name={bare((flaws.shared && pass?.name) || source?.name || "")}
+            />
+          )}
           {page === 7 && source && plan.doc && (
             <Cloth
               key={source.name}
@@ -1121,6 +1179,8 @@ function App() {
               settings={settings}
               own={own}
               refit={narrow}
+              flaws={flaws}
+              recut={() => go(11)}
             />
           )}
           {page === 8 && (useSlip || (source && desk.doc && !desk.busy)) && (
@@ -1172,7 +1232,7 @@ function App() {
               open={(id) => {
                 if (running)
                   notify("Hãy dừng lượt hiện tại trước khi đổi sơ đồ.");
-                else void reopen(id);
+                else void reopen(id, rows);
               }}
               remove={(id) =>
                 setAsk({
@@ -1197,7 +1257,7 @@ function App() {
                   ? !useSlip && (!desk.doc || desk.busy)
                   : page === 9
                     ? !work
-                    : page === 10
+                    : page > 9
                       ? !ours && (!plan.doc || plan.busy)
                       : page === 5 && !plan.metrics) && (
             <section className="glass panel blank">

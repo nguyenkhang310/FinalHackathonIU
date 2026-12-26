@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   ChevronUp,
   LockKeyhole,
+  LockKeyholeOpen,
   Scissors,
   SlidersHorizontal,
   Square,
@@ -11,6 +12,7 @@ import {
   AUTO,
   bare,
   fmt,
+  MODES,
   modes,
   sizesOf,
   usual,
@@ -98,8 +100,9 @@ export function NumberField({
   );
 }
 
-/** A cloth narrower than the file says, never a wider one. It starts over, so it waits
- * for Enter or for the field to be left. An empty field goes back to the file. */
+/** The width comes with the order and is locked. Unlocked, it takes a cloth narrower than
+ * the file says, never a wider one. That starts over, so it waits for Enter or for the
+ * field to be left. An empty field goes back to the file. */
 function WidthField(p: {
   source: Source;
   disabled: boolean;
@@ -109,7 +112,9 @@ function WidthField(p: {
   const { W } = p.source.data,
     own = p.source.file?.W ?? W;
   const write = (n: number) => String(n).replace(".", ",");
-  const [text, setText] = useState(write(W));
+  const [text, setText] = useState(write(W)),
+    [open, setOpen] = useState(W < own),
+    field = useRef<HTMLInputElement>(null);
   const most = fmt(own, own % 1 ? 1 : 0);
   const width = (s: string) => (s.trim() === "" ? own : read(s)),
     fault = (n: number) =>
@@ -125,13 +130,21 @@ function WidthField(p: {
     setText(write(W)); // until the new width is accepted
     if (n !== W) p.onChange(n, run);
   };
+  const shut = !open && !p.disabled;
   return (
     <label
-      title={`Khổ trong tệp: ${most} mm. Vải hẹp hơn thì nhập số nhỏ hơn, để trống thì về khổ trong tệp.`}
+      className="width"
+      title={
+        open
+          ? `Khổ trong tệp: ${most} mm. Vải hẹp hơn thì nhập số nhỏ hơn, để trống thì về khổ trong tệp.`
+          : `Khổ vải cố định theo tệp mẫu: ${most} mm. Bấm ổ khóa nếu cây vải thật hẹp hơn.`
+      }
     >
       <span>{W < own ? `Khổ vải (tệp ${most})` : "Khổ vải (mm)"}</span>
       <input
+        ref={field}
         aria-label="Khổ vải"
+        readOnly={!open}
         inputMode="decimal"
         autoComplete="off"
         value={text}
@@ -146,6 +159,24 @@ function WidthField(p: {
         onBlur={(e) => done(!!e.relatedTarget?.closest(".run"))}
         onKeyDown={(e) => e.key === "Enter" && done(false)}
       />
+      {(shut || (open && W === own)) && (
+        <button
+          type="button"
+          className="icon"
+          aria-label={open ? "Khóa khổ vải" : "Mở khóa khổ vải"}
+          aria-pressed={!open}
+          disabled={p.disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setText(write(W));
+            p.onBad("Khổ vải", false);
+            setOpen(!open);
+            if (!open) field.current?.focus();
+          }}
+        >
+          {open ? <LockKeyholeOpen /> : <LockKeyhole />}
+        </button>
+      )}
       {wrong && (
         <small className="wrong" role="alert">
           {wrong}
@@ -156,11 +187,12 @@ function WidthField(p: {
 }
 
 export const times = {
-  // The exam gives ten minutes to a file, for all three modes: 190 seconds each.
-  plan: [10, 30, 60, 120, 190, 300, 585],
+  // The exam gives ten minutes to a file, for all three modes: 190 seconds each when
+  // they run in turn, 570 when each of them has a machine.
+  plan: [10, 30, 60, 120, 190, 300, 570],
   marker: [5, 10, 20, 60, 120],
 };
-/** 585 seconds leave time to read and save the file, so they count as ten minutes. */
+/** 570 seconds leave time to open the machines and save the file: ten minutes in all. */
 export const spell = (t: number) =>
   t < 60 || t === 190 ? t + " giây" : Math.round(t / 60) + " phút";
 export type Kind = "plan" | "marker";
@@ -188,8 +220,12 @@ type Props = {
   run: () => void;
   stop: () => void;
   samples: string[];
+  together: boolean;
   pick: (name: string) => void;
   setMode: (m: Mode) => void;
+  /** All three modes are asked for at once. */
+  all: boolean;
+  setAll: () => void;
   setWidth: (W: number, run: boolean) => void;
 };
 /** The setup strip: pattern, scope, rotation and time, then the limits. */
@@ -254,7 +290,15 @@ export function Config(p: Props) {
             <option value="marker">Một sơ đồ</option>
           </select>
         </label>
-        <label>
+        <label
+          title={
+            !p.all
+              ? undefined
+              : p.together
+                ? "Ba chế độ tính cùng lúc, mỗi chế độ trên một máy"
+                : "Ba chế độ tính lần lượt trên máy này"
+          }
+        >
           <span>Thời gian</span>
           <select
             aria-label="Thời gian"
@@ -264,7 +308,7 @@ export function Config(p: Props) {
           >
             {times[p.kind].map((t) => (
               <option key={t} value={t}>
-                {spell(t)}
+                {spell(t) + (p.all && !p.together ? " × 3" : "")}
               </option>
             ))}
           </select>
@@ -272,18 +316,27 @@ export function Config(p: Props) {
         <div className="modes">
           <span id="modes">Chế độ quay</span>
           <div className="segments" role="radiogroup" aria-labelledby="modes">
-            {(Object.keys(modes) as Mode[]).map((m) => (
+            {MODES.map((m) => (
               <button
                 key={m}
                 role="radio"
-                aria-checked={m === settings.mode}
+                aria-checked={!p.all && m === settings.mode}
                 disabled={busy || p.loading}
                 title={modes[m][1]}
-                onClick={() => m !== settings.mode && p.setMode(m)}
+                onClick={() => (p.all || m !== settings.mode) && p.setMode(m)}
               >
                 {modes[m][0]}
               </button>
             ))}
+            <button
+              role="radio"
+              aria-checked={p.all}
+              disabled={busy || p.loading}
+              title="Tính cả 3 chế độ trên cùng đơn hàng và so sánh chỉ tiêu."
+              onClick={p.setAll}
+            >
+              Cả 3 chế độ
+            </button>
           </div>
         </div>
       </div>

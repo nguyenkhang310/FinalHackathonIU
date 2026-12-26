@@ -4,7 +4,7 @@ import {
   ApiError,
   errorText,
   keepLocks,
-  modes,
+  MODES,
   renumber,
   sizesOf,
   split,
@@ -34,6 +34,8 @@ export type Doc = {
   minutes: number;
   /** The settings that produced it, to tell when they have changed since. */
   made: string;
+  /** What the solver said, until the layout is checked here. */
+  told: Metrics | null;
   checked: { markers: Marker[]; settings: string } | null;
   report: Report | null;
 };
@@ -44,6 +46,16 @@ type Target = {
   replan?: number;
 };
 let ids = 0;
+/** A job as it looks before the server has answered. */
+const asked = (
+  kind: "plan" | "marker",
+  name: string,
+  seconds: number,
+): Job => ({
+  ...{ id: "", kind, name, seconds, status: "queued", rev: 0, elapsed: 0 },
+  ...{ created: Date.now() / 1000, steps: [], ratio: null, group: null },
+  ...{ live: null, result: null, error: "" },
+});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What the solver sees. Angles count in free rotation only. */
@@ -79,25 +91,40 @@ const resplit = (list: Doc[], most: number) =>
           suggested: d.suggested && { ...d.suggested, max_layers: most },
         };
   });
+const metricsOf = (d: Doc | undefined) =>
+  d ? (d.checked ? (d.report?.metrics ?? null) : d.told) : null;
 const bestOf = (docs: Doc[]) =>
   docs.reduce(
     (at, d, i) =>
-      (d.report?.metrics?.efficiency ?? -1) >
-      (docs[at].report?.metrics?.efficiency ?? -1) + 1e-9
+      (metricsOf(d)?.efficiency ?? -1) >
+      (metricsOf(docs[at])?.efficiency ?? -1) + 1e-9
         ? i
         : at,
     0,
   );
-/** What one rotation mode reached, for the switch and the comparison. */
+/** What one rotation mode reached with its best plan, for the comparison. */
 export type Reached = {
-  efficiency: number;
-  fabric: number;
-  markers: number;
-  minutes: number;
+  metrics: Metrics;
   /** Other settings have changed since. */
   old: boolean;
 };
-type Shelf = { docs: Doc[]; index: number; at: number; note: string };
+/** Each rotation mode keeps its own results and its own job, so that a number on the
+ * screen always belongs to the mode that is chosen. */
+type Shelf = {
+  docs: Doc[];
+  index: number;
+  at: number;
+  note: string;
+  job: Job | null;
+  error: string;
+};
+const bare: Shelf = {
+  ...{ docs: [], index: 0, at: 0, note: "", job: null, error: "" },
+};
+const each = <T>(make: (m: Mode) => T) =>
+  Object.fromEntries(MODES.map((m) => [m, make(m)])) as Record<Mode, T>;
+const active = (job: Job | null) =>
+  job?.status === "queued" || job?.status === "running";
 
 export function useDesk(
   kind: "plan" | "marker",
@@ -107,27 +134,55 @@ export function useDesk(
   layers: number,
   notify: (s: string) => void,
 ) {
-  const [docs, setDocs] = useState<Doc[]>([]),
-    [index, setIndex] = useState(0),
-    [at, setAt] = useState(0),
-    [job, setJob] = useState<Job | null>(null),
-    [note, setNote] = useState(""),
-    [error, setError] = useState(""),
+  const { mode } = settings;
+  const [shelves, setShelves] = useState(() => each(() => bare)),
     [stopping, setStopping] = useState(false);
-  const turn = useRef(0);
+  /** Change what one mode holds, the chosen one unless another is named. */
+  const put = useCallback(
+    (
+      next: Partial<Shelf> | ((old: Shelf) => Partial<Shelf>),
+      to: Mode = mode,
+    ) =>
+      setShelves((all) => ({
+        ...all,
+        [to]: {
+          ...all[to],
+          ...(typeof next === "function" ? next(all[to]) : next),
+        },
+      })),
+    [mode],
+  );
+  const { docs, index, at, job, note, error } = shelves[mode];
+  const turn = useRef(each(() => 0));
   const rules = useMemo(() => effective(settings, kind), [settings, kind]);
   const key = JSON.stringify(rules),
     made = signature(rules, kind, ratio);
+  // The layer limit only splits spreads, in all modes at once.
+  const most = rules.limits.max_layers ?? layers;
+  useEffect(() => {
+    if (kind === "plan")
+      setShelves((all) =>
+        each((m) => ({ ...all[m], docs: resplit(all[m].docs, most) })),
+      );
+  }, [most, kind]);
   const doc = docs[index] as Doc | undefined,
-    busy = job?.status === "queued" || job?.status === "running";
+    busy = active(job),
+    working = MODES.filter((m) => active(shelves[m].job));
 
   const change = useCallback(
     (id: number, next: Partial<Doc> | ((d: Doc) => Partial<Doc>)) =>
-      setDocs((list) =>
-        list.map((d) =>
-          d.id === id
-            ? { ...d, ...(typeof next === "function" ? next(d) : next) }
-            : d,
+      setShelves((all) =>
+        each((m) =>
+          all[m].docs.some((d) => d.id === id)
+            ? {
+                ...all[m],
+                docs: all[m].docs.map((d) =>
+                  d.id === id
+                    ? { ...d, ...(typeof next === "function" ? next(d) : next) }
+                    : d,
+                ),
+              }
+            : all[m],
         ),
       ),
     [],
@@ -188,46 +243,20 @@ export function useDesk(
     };
   }, [waiting, source, key, rules, kind, change, notify]);
 
-  const most = rules.limits.max_layers ?? layers;
-  useEffect(() => {
-    if (kind === "plan") setDocs((list) => resplit(list, most));
-  }, [most, kind]);
-
-  // Each rotation mode keeps its own result, so that a number on the screen always
-  // belongs to the mode that is chosen.
-  const shelf = useRef(new Map<Mode, Shelf>());
-  const swap = (to: Mode) => {
-    shelf.current.set(settings.mode, { docs, index, at, note });
-    const kept = shelf.current.get(to);
-    turn.current++;
-    setDocs(
-      kept ? (kind === "plan" ? resplit(kept.docs, most) : kept.docs) : [],
-    );
-    setIndex(kept?.index ?? 0);
-    setAt(kept?.at ?? 0);
-    setNote(kept?.note ?? "");
-    setJob(null);
-    setError("");
-  };
-  const reached = (mode: Mode): Reached | null => {
-    const list =
-      mode === settings.mode ? docs : (shelf.current.get(mode)?.docs ?? []);
+  const reached = (m: Mode): Reached | null => {
+    const list = m === mode ? docs : shelves[m].docs;
     const d = list[bestOf(list)] as Doc | undefined,
-      m = d?.report?.metrics;
-    if (!d || !m) return null;
+      numbers = metricsOf(d);
+    if (!d || !numbers) return null;
+    const now = effective({ ...settings, mode: m }, kind);
     return {
-      efficiency: m.efficiency,
-      fabric: m.fabric,
-      markers: m.marker_count,
-      minutes: d.minutes,
-      old:
-        d.made !==
-        signature(effective({ ...settings, mode }, kind), kind, ratio),
+      metrics: { ...numbers, minutes: d.minutes },
+      old: d.made !== signature(now, kind, ratio),
     };
   };
 
   const finish = useCallback(
-    (done: Job, input: Source, wish: Target | null, from: string) => {
+    (done: Job, input: Source, wish: Target | null, from: string, to: Mode) => {
       const out = done.result;
       if (!out) return;
       if (out.plans) {
@@ -239,13 +268,11 @@ export function useDesk(
           suggested: p.suggested,
           minutes: p.metrics.minutes,
           made: from,
+          told: p.metrics,
           checked: null,
           report: null,
         }));
-        setDocs(list);
-        setIndex(0);
-        setAt(0);
-        setNote(out.note ?? "");
+        put({ docs: list, index: 0, at: 0, note: out.note ?? "" }, to);
         return;
       }
       const [fresh] = toMarkers(input.data, out.result!),
@@ -270,75 +297,81 @@ export function useDesk(
         );
         change(wish.doc, { minutes, made: from });
       } else {
-        setDocs([
-          {
-            id: ++ids,
-            markers: [fresh],
-            past: [],
-            future: [],
-            suggested: null,
-            minutes,
-            made: from,
-            checked: null,
-            report: null,
-          },
-        ]);
-        setIndex(0);
-        setAt(0);
+        const only: Doc = {
+          ...{ id: ++ids, markers: [fresh], past: [], future: [] },
+          ...{ suggested: null, minutes, made: from },
+          ...{ told: out.report!.metrics, checked: null, report: null },
+        };
+        put({ docs: [only], index: 0, at: 0 }, to);
       }
     },
-    [change, edit],
+    [change, edit, put],
   );
 
-  /** Follow a job until it ends. A newer job makes this one silent. */
+  /** Follow a job until it ends. A newer job of the same mode makes this one silent. */
   const follow = useCallback(
-    async (id: string, input: Source, wish: Target | null, from: string) => {
-      const mine = turn.current;
+    async (
+      id: string,
+      input: Source,
+      wish: Target | null,
+      from: string,
+      to: Mode,
+    ) => {
+      const mine = turn.current[to];
       let rev = 0,
         fails = 0;
-      while (mine === turn.current) {
+      while (mine === turn.current[to]) {
         try {
           const next = await api<Partial<Job>>(`jobs/${id}?rev=${rev}`);
-          if (mine !== turn.current) return null;
+          if (mine !== turn.current[to]) return null;
           fails = 0;
           rev = next.rev ?? rev;
-          setJob((j) => ({ ...(j ?? ({} as Job)), ...next }));
+          put(({ job }) => ({ job: { ...(job ?? ({} as Job)), ...next } }), to);
           if (next.status !== "queued" && next.status !== "running") {
             // The last short answer may leave out the result.
             const full =
               next.result !== undefined ? next : await api<Job>(`jobs/${id}`);
-            if (mine !== turn.current) return null;
+            if (mine !== turn.current[to]) return null;
             const last = full as Job;
-            setJob((j) => ({ ...(j ?? last), ...last }));
-            setStopping(false);
-            setError(last.error);
-            finish(last, input, wish, from);
+            put(
+              ({ job }) => ({ job: { ...job, ...last }, error: last.error }),
+              to,
+            );
+            finish(last, input, wish, from, to);
             return last;
           }
         } catch (e) {
-          if (mine !== turn.current) return null;
+          if (mine !== turn.current[to]) return null;
           if (e instanceof ApiError && e.status === 404) {
-            setJob((j) => j && { ...j, status: "stopped", live: null });
-            setError(
-              "Máy chủ vừa khởi động lại nên lượt tính đã mất. Hãy tính lại.",
+            const error =
+              "Máy chủ vừa khởi động lại nên lượt tính đã mất. Hãy tính lại.";
+            put(
+              ({ job }) => ({
+                job: job && { ...job, status: "stopped", live: null },
+                error,
+              }),
+              to,
             );
-            setStopping(false);
             return null;
           }
-          if (++fails === 3) setError(errorText(e) + " Đang thử kết nối lại…");
+          if (++fails === 3)
+            put({ error: errorText(e) + " Đang thử kết nối lại…" }, to);
         }
         await sleep(fails ? 1500 : 350);
       }
       return null;
     },
-    [finish],
+    [finish, put],
   );
+  // Nobody waits for a job to stop once none is left.
+  useEffect(() => {
+    if (!working.length) setStopping(false);
+  }, [working.length]);
 
   const launch = useCallback(
     async (seconds: number, wish: Target | null = null) => {
       if (!source) return;
-      const mine = ++turn.current;
-      setError("");
+      const mine = ++turn.current[mode];
       setStopping(false);
       const live = wish && docs.find((d) => d.id === wish.doc);
       const marker = live ? live.markers[wish!.markers[0]] : null;
@@ -356,21 +389,8 @@ export function useDesk(
         // The solver goes on from what is on the screen.
         start = toPlaced(now);
       }
-      setJob({
-        id: "",
-        kind: kindNow,
-        name: source.name,
-        status: "queued",
-        created: Date.now() / 1000,
-        elapsed: 0,
-        seconds,
-        ratio: want,
-        rev: 0,
-        steps: [],
-        live: null,
-        result: null,
-        error: "",
-      });
+      const waits = { ...asked(kindNow, source.name, seconds), ratio: want };
+      put({ job: waits, error: "" });
       try {
         const { id } = await api<{ id: string }>("jobs", {
           kind: kindNow,
@@ -380,9 +400,9 @@ export function useDesk(
           seconds,
           ...(kindNow === "marker" ? { ratio: want, locks, start } : {}),
         });
-        if (mine !== turn.current) return;
-        setJob((j) => j && { ...j, id });
-        const last = await follow(id, source, wish, made);
+        if (mine !== turn.current[mode]) return;
+        put(({ job }) => ({ job: job && { ...job, id } }));
+        const last = await follow(id, source, wish, made, mode);
         // Several markers wait for their turn when the cloth has changed.
         if (last?.status === "done" && wish && wish.markers.length > 1)
           setQueue({
@@ -394,12 +414,56 @@ export function useDesk(
           setQueue({ wish: null, seconds: wish.replan });
         }
       } catch (e) {
-        if (mine !== turn.current) return;
-        setJob((j) => j && { ...j, status: "failed" });
-        setError(errorText(e));
+        if (mine !== turn.current[mode]) return;
+        put(({ job }) => ({
+          job: job && { ...job, status: "failed" },
+          error: errorText(e),
+        }));
       }
     },
-    [source, docs, kind, ratio, rules, made, follow, notify],
+    [source, docs, kind, ratio, rules, made, mode, follow, notify, put],
+  );
+  /** The whole order in all three rotation modes. They run next to each other when the
+   * server has machines for that, otherwise one after another. */
+  const launchAll = useCallback(
+    async (seconds: number) => {
+      if (!source) return false;
+      const group = crypto
+        .getRandomValues(new Uint8Array(16))
+        .reduce((s, n) => s + n.toString(16).padStart(2, "0"), "");
+      setStopping(false);
+      const done = await Promise.all(
+        MODES.map(async (m) => {
+          const mine = ++turn.current[m],
+            wish = effective({ ...settings, mode: m }, "plan");
+          const waits = asked("plan", source.name, seconds);
+          put({ job: { ...waits, group }, error: "" }, m);
+          try {
+            const { id } = await api<{ id: string }>("jobs", {
+              ...{ kind: "plan", name: source.name, data: source.data },
+              ...{ settings: wish, seconds, group },
+            });
+            if (mine !== turn.current[m]) return null;
+            put(({ job }) => ({ job: job && { ...job, id } }), m);
+            return await follow(
+              ...([id, source, null, signature(wish, "plan", {}), m] as const),
+            );
+          } catch (e) {
+            if (mine === turn.current[m])
+              put(
+                ({ job }) => ({
+                  job: job && { ...job, status: "failed" },
+                  error: errorText(e),
+                }),
+                m,
+              );
+            return null;
+          }
+        }),
+      );
+      return done.every((job) => job?.status === "done");
+    },
+    [source, settings, follow, put],
   );
   const [queue, setQueue] = useState<{
     wish: Target | null;
@@ -411,48 +475,44 @@ export function useDesk(
     void launch(queue.seconds, queue.wish);
   }, [queue, launch]);
 
+  const ids_ = working.map((m) => shelves[m].job!.id).join();
   const stop = useCallback(async () => {
-    if (!job?.id) return;
+    const list = ids_.split(",").filter(Boolean);
+    if (!list.length) return;
     setStopping(true);
     setQueue(null);
     try {
-      await api(`jobs/${job.id}/stop`, {});
+      await Promise.all(list.map((id) => api(`jobs/${id}/stop`, {})));
     } catch (e) {
       notify(errorText(e));
       setStopping(false);
     }
-  }, [job?.id, notify]);
+  }, [ids_, notify]);
 
   const clear = useCallback(() => {
-    turn.current++;
-    shelf.current.clear();
-    setDocs([]);
-    setJob(null);
-    setNote("");
-    setError("");
+    for (const m of MODES) turn.current[m]++;
+    setShelves(each(() => bare));
     setQueue(null);
-    setIndex(0);
-    setAt(0);
     setStopping(false);
   }, []);
-  /** Show a job from the history, running or finished. */
+  /** Show a job from the history, running or finished, in its own mode. */
   const open = useCallback(
     async (saved: Job, input: Source) => {
-      clear();
-      setJob({ ...saved, live: saved.live ?? null });
+      const to = saved.settings!.mode;
+      turn.current[to]++;
+      put({ ...bare, job: { ...saved, live: saved.live ?? null } }, to);
       const from = signature(
         effective(saved.settings!, saved.kind),
         saved.kind,
         saved.ratio ?? {},
       );
-      if (saved.status === "queued" || saved.status === "running")
-        await follow(saved.id, input, null, from);
+      if (active(saved)) await follow(saved.id, input, null, from, to);
       else {
-        setError(saved.error);
-        finish(saved, input, null, from);
+        put({ error: saved.error }, to);
+        finish(saved, input, null, from, to);
       }
     },
-    [clear, finish, follow],
+    [finish, follow, put],
   );
 
   const marker = doc?.markers[Math.min(at, doc.markers.length - 1)];
@@ -478,31 +538,27 @@ export function useDesk(
     doc,
     index,
     best,
-    setIndex: (i: number) => {
-      setIndex(i);
-      setAt(0);
-    },
+    setIndex: (i: number) => put({ index: i, at: 0 }),
     at: Math.min(at, Math.max(0, (doc?.markers.length ?? 1) - 1)),
-    setAt,
+    setAt: (i: number) => put({ at: i }),
     marker,
     live,
     job,
-    busy: !!busy,
+    busy,
+    /** The modes that are being calculated, and the job of each mode. */
+    working,
+    jobs: each((m) => shelves[m].job),
+    faults: each((m) => shelves[m].error),
     stopping,
     note,
     error,
-    setError,
     report,
     metrics,
     /** True until the check of the current layout has come back. */
     checking: !!doc && waiting?.id === doc.id,
-    /** Every layout of this mode has been checked. */
-    settled: docs.every((d) => d.checked?.markers === d.markers),
-    /** Take the result of another rotation mode. Call it before the mode changes. */
-    swap,
-    reached: Object.fromEntries(
-      (Object.keys(modes) as Mode[]).map((m) => [m, reached(m)]),
-    ) as Record<Mode, Reached | null>,
+    reached: each(reached),
+    /** Some layout of some mode was changed by hand. */
+    edited: MODES.some((m) => shelves[m].docs.some((d) => d.past.length)),
     /** Changes when a setting that needs a new nesting changes. */
     made,
     stale: !!doc && doc.made !== made,
@@ -511,6 +567,7 @@ export function useDesk(
     undo: () => step("past"),
     redo: () => step("future"),
     launch,
+    launchAll,
     stop,
     clear,
     open,

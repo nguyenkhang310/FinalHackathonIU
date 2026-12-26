@@ -17,11 +17,14 @@ import {
 import { useField } from "@/lib/context";
 import { look, TicketError } from "@/lib/client";
 import {
-  layOn,
-  number,
-  readWidth,
   inOrder,
+  layOn,
+  likelySpread,
+  number,
+  openFlaws,
+  readWidth,
   tint,
+  under,
   type Look,
   type XY,
 } from "@/lib/model";
@@ -31,7 +34,8 @@ type Base = { corners: XY[]; length: number };
 
 /** Lay the marker on a picture of the cloth and send the measured width to the web. */
 export default function Fit() {
-  const { sheet: s, view, c, practice, blocked, measured } = useField();
+  const field = useField();
+  const { sheet: s, view, c, practice, blocked, measured } = field;
   const [picture, setPicture] = useState<Picture | null>(null),
     [seen, setSeen] = useState<Look | null>(null),
     [base, setBase] = useState<Base | null>(null),
@@ -42,7 +46,10 @@ export default function Fit() {
     [sent, setSent] = useState(false),
     [text, setText] = useState(s.cloth ? String(s.cloth.width) : "");
   const [wide, setWide] = useState(0),
-    [drag, setDrag] = useState<XY[] | null>(null);
+    [drag, setDrag] = useState<XY[] | null>(null),
+    // Taps on the picture mark flaws of the cloth.
+    [marking, setMarking] = useState(false),
+    [missed, setMissed] = useState(false);
   const turn = useRef(0);
 
   async function measure(shot: Picture, from: Base | null, corners?: XY[]) {
@@ -84,6 +91,7 @@ export default function Fit() {
     setPicture(shot);
     setSeen(null);
     setCamera(false);
+    setMarking(false);
     void measure(shot, base);
   }
   function restart() {
@@ -137,6 +145,33 @@ export default function Fit() {
       ]
     : [];
   const same = s.cloth ? !empty && typed === s.cloth.width : empty;
+  const open = openFlaws(s),
+    marker = view.marker.marker_id;
+  const spoilt = open.flatMap((f) =>
+    f.at !== null && f.marker_id === marker ? [f.at] : [],
+  );
+  const red = useMemo(
+    () =>
+      drawn && spoilt.length
+        ? view.items
+            .filter((i) => spoilt.includes(i.index))
+            .map((i) => drawn.path(i.piece.vertices))
+            .join("")
+        : "",
+    [drawn, view, spoilt.join()],
+  );
+  async function tapped(x: number, y: number) {
+    if (!seen || !wide || !high) return;
+    const { hit, at } = under(view, seen, [x / wide, y / high]);
+    setMissed(!hit.length);
+    const fresh = hit.filter((i) => !spoilt.includes(i));
+    if (fresh.length)
+      await field.spoil(fresh, 1, likelySpread(s, marker)?.id ?? null, at);
+  }
+  const tap = Gesture.Tap()
+    .runOnJS(true)
+    .enabled(marking)
+    .onEnd((e, ok) => ok && void tapped(e.x, e.y));
 
   return (
     <Page title="Căn lên vải">
@@ -173,91 +208,133 @@ export default function Fit() {
       ) : (
         picture && (
           <>
-            <View
-              onLayout={(e) => setWide(e.nativeEvent.layout.width)}
-              style={{
-                height: high || 220,
-                borderRadius: 21,
-                overflow: "hidden",
-                backgroundColor: c.mat,
-                justifyContent: "center",
-              }}
-            >
-              {seen && (
-                <Image
-                  source={{ uri: picture.uri }}
-                  accessibilityLabel="Bàn cắt"
-                  style={{ position: "absolute", width: wide, height: high }}
-                />
-              )}
-              {seen && drawn && corners && (
-                <Svg
-                  width={wide}
-                  height={high}
-                  viewBox={`0 0 ${seen.size[0]} ${seen.size[1]}`}
-                  style={{ position: "absolute" }}
-                  pointerEvents="none"
-                >
-                  {!drag &&
-                    inOrder(Object.keys(drawn.paths)).map((k) => (
+            <GestureDetector gesture={tap}>
+              <View
+                collapsable={false}
+                accessibilityLabel="Ảnh bàn cắt"
+                onLayout={(e) => setWide(e.nativeEvent.layout.width)}
+                style={{
+                  height: high || 220,
+                  borderRadius: 21,
+                  overflow: "hidden",
+                  backgroundColor: c.mat,
+                  justifyContent: "center",
+                }}
+              >
+                {seen && (
+                  <Image
+                    source={{ uri: picture.uri }}
+                    accessibilityLabel="Bàn cắt"
+                    style={{ position: "absolute", width: wide, height: high }}
+                  />
+                )}
+                {seen && drawn && corners && (
+                  <Svg
+                    width={wide}
+                    height={high}
+                    viewBox={`0 0 ${seen.size[0]} ${seen.size[1]}`}
+                    style={{ position: "absolute" }}
+                    pointerEvents="none"
+                  >
+                    {!drag &&
+                      inOrder(Object.keys(drawn.paths)).map((k) => (
+                        <Path
+                          key={k}
+                          d={drawn.paths[k] || "M0 0"}
+                          fill={tint(k)[0]}
+                          fillOpacity={0.62}
+                          stroke="#fff"
+                          strokeWidth={1.6}
+                        />
+                      ))}
+                    {!drag && (
                       <Path
-                        key={k}
-                        d={drawn.paths[k] || "M0 0"}
-                        fill={tint(k)[0]}
-                        fillOpacity={0.62}
+                        d={drawn.wrong || "M0 0"}
+                        fill="#ff5260"
+                        fillOpacity={0.8}
                         stroke="#fff"
                         strokeWidth={1.6}
                       />
-                    ))}
-                  {!drag && (
-                    <Path
-                      d={drawn.wrong || "M0 0"}
-                      fill="#ff5260"
-                      fillOpacity={0.8}
-                      stroke="#fff"
-                      strokeWidth={1.6}
-                    />
-                  )}
-                  {!drag && (
-                    <Path
-                      d={drawn.frame}
+                    )}
+                    {!drag && !!red && (
+                      <Path
+                        d={red}
+                        fill="#ff5260"
+                        stroke="#fff"
+                        strokeWidth={2.4}
+                      />
+                    )}
+                    {!drag && (
+                      <Path
+                        d={drawn.frame}
+                        fill="none"
+                        stroke="#ff952f"
+                        strokeWidth={3}
+                        strokeDasharray="12 8"
+                      />
+                    )}
+                    <Polygon
+                      points={corners
+                        .map(([x, y]) => [x * seen.size[0], y * seen.size[1]])
+                        .join(" ")}
                       fill="none"
-                      stroke="#ff952f"
+                      stroke="#fff"
                       strokeWidth={3}
-                      strokeDasharray="12 8"
                     />
-                  )}
-                  <Polygon
-                    points={corners
-                      .map(([x, y]) => [x * seen.size[0], y * seen.size[1]])
-                      .join(" ")}
-                    fill="none"
-                    stroke="#fff"
-                    strokeWidth={3}
-                  />
-                </Svg>
-              )}
-              {seen &&
-                corners?.map((p, i) => (
-                  <Corner
-                    key={i}
-                    name={names[i]}
-                    at={p}
-                    box={[wide, high]}
-                    onMove={(to) =>
-                      setDrag(corners.map((q, k) => (k === i ? to : q)))
-                    }
-                    onEnd={(to) =>
-                      void measure(
-                        picture,
-                        first ? null : base,
-                        corners.map((q, k) => (k === i ? to : q)),
-                      )
-                    }
-                  />
-                ))}
-              {busy && !drag && <ActivityIndicator color="#fff" size="large" />}
-            </View>
+                  </Svg>
+                )}
+                {seen &&
+                  !marking &&
+                  corners?.map((p, i) => (
+                    <Corner
+                      key={i}
+                      name={names[i]}
+                      at={p}
+                      box={[wide, high]}
+                      onMove={(to) =>
+                        setDrag(corners.map((q, k) => (k === i ? to : q)))
+                      }
+                      onEnd={(to) =>
+                        void measure(
+                          picture,
+                          first ? null : base,
+                          corners.map((q, k) => (k === i ? to : q)),
+                        )
+                      }
+                    />
+                  ))}
+                {busy && !drag && (
+                  <ActivityIndicator color="#fff" size="large" />
+                )}
+              </View>
+            </GestureDetector>
+            {seen && (
+              <Action
+                quiet={!marking}
+                icon={marking ? "checkmark" : "bandage-outline"}
+                title={marking ? "Xong đánh dấu" : "Đánh dấu lỗi vải"}
+                disabled={practice || blocked || busy}
+                onPress={() => {
+                  setMarking(!marking);
+                  setMissed(false);
+                }}
+              />
+            )}
+            {marking && (
+              <Txt size={15} tone={missed ? c.red : c.muted}>
+                {missed
+                  ? "Chỗ này không có mảnh nào, không cần cắt bù."
+                  : "Bấm vào chỗ rách, ố hoặc lỗi sợi trên ảnh."}
+              </Txt>
+            )}
+            {spoilt.length > 0 && (
+              <Action
+                quiet
+                icon="cut-outline"
+                title={`${number(open.length)} mảnh cần cắt bù`}
+                onPress={() => router.navigate("/recut")}
+              />
+            )}
             <Action
               quiet
               icon="camera-outline"

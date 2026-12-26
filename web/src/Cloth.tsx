@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Bandage,
   Camera,
   Check,
   FlipHorizontal2,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import { NumberField } from "./Config";
 import { reach } from "./Drawing";
+import { gap, inverse, through } from "./geometry";
+import type { Flaws } from "./useFlaws";
 import {
   api,
   errorText,
@@ -63,6 +66,8 @@ export function Cloth({
   settings,
   own,
   refit,
+  flaws,
+  recut,
 }: {
   desk: Desk;
   source: Source;
@@ -71,6 +76,9 @@ export function Cloth({
   own: number;
   /** Nest every marker again on a cloth of this width. */
   refit: (width: number) => void;
+  flaws: Flaws;
+  /** To the page with the pieces to cut again. */
+  recut: () => void;
 }) {
   const W = source.data.W,
     marker = desk.marker!;
@@ -84,7 +92,9 @@ export function Cloth({
     [width, setWidth] = useState<number | null>(null),
     [drag, setDrag] = useState<{ at: number; corners: XY[] } | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    // Taps on the picture mark flaws of the cloth.
+    [marking, setMarking] = useState(false);
   const video = useRef<HTMLVideoElement>(null),
     file = useRef<HTMLInputElement>(null),
     turn = useRef(0),
@@ -196,6 +206,7 @@ export function Cloth({
     setSeen(null);
     setBase(null);
     setWidth(null);
+    setMarking(false);
     setError("");
   }
   // Follow the cloth. The next picture waits for the answer to the last one.
@@ -236,13 +247,9 @@ export function Cloth({
     end = seen ? seen.length + seen.blur : Infinity;
   const drawn = useMemo(() => {
     if (!seen || !shot) return null;
-    const m = seen.matrix;
-    const at = ([x, y]: XY) => {
-      const z = m[6] * x + m[7] * y + m[8];
-      return [
-        (((m[0] * x + m[1] * y + m[2]) / z) * shot.w).toFixed(1),
-        (((m[3] * x + m[4] * y + m[5]) / z) * shot.h).toFixed(1),
-      ].join(" ");
+    const at = (p: XY) => {
+      const [x, y] = through(seen.matrix, p);
+      return (x * shot.w).toFixed(1) + " " + (y * shot.h).toFixed(1);
     };
     const path = (v: XY[]) => "M" + v.map(at).join("L") + "Z";
     const off = marker.items.filter((p) =>
@@ -250,6 +257,7 @@ export function Cloth({
     );
     return {
       off,
+      path,
       groups: inOrder(marker.items.map((p) => p.size)).map((s) => ({
         s,
         d: marker.items
@@ -266,6 +274,50 @@ export function Cloth({
       ]),
     };
   }, [seen, shot, marker.items, roof, end, span, W, loss]);
+
+  // The plan on the ticket may be another one than the plan on the screen.
+  const sheet = flaws.table?.markers[desk.at],
+    before = (flaws.table?.markers.slice(0, desk.at) ?? []).reduce(
+      (n, m) => n + m.items.length,
+      0,
+    );
+  const same =
+    !!sheet &&
+    sheet.items.length === marker.items.length &&
+    sheet.items.every(
+      (p, i) =>
+        p.piece_id === marker.items[i].piece_id &&
+        gap(marker.items[i].vertices, p.vertices[0]) < 1,
+    );
+  const spoilt = same
+    ? flaws.open.flatMap((f) =>
+        f.at === null ? [] : (marker.items[f.at - before] ?? []),
+      )
+    : [];
+  /** The picture is only so sharp: every piece that the flaw may touch is marked. */
+  async function mark(e: React.MouseEvent<SVGSVGElement>) {
+    if (!seen) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const spot = through(inverse(seen.matrix), [
+      (e.clientX - r.left) / r.width,
+      (e.clientY - r.top) / r.height,
+    ]);
+    const near = Math.min(10, Math.max(3, seen.blur));
+    const hit = marker.items.flatMap((p, i) =>
+      gap(p.vertices, spot) <= near ? [i] : [],
+    );
+    if (!hit.length)
+      return setError("Chỗ này không có mảnh nào, không cần cắt bù.");
+    setError("");
+    const { busy: lying, spreads } = flaws.table!;
+    const lay =
+      spreads.find(
+        (s) => s.marker_id === marker.marker_id && lying.includes(s.id),
+      ) ?? spreads.find((s) => s.marker_id === marker.marker_id);
+    for (const i of hit)
+      if (!spoilt.includes(marker.items[i]))
+        await flaws.add(before + i, 1, lay?.id ?? null, spot);
+  }
 
   const unsure = !!seen && seen.sure < 0.6;
   const change =
@@ -333,6 +385,8 @@ export function Cloth({
             <svg
               viewBox={`0 0 ${shot.w} ${shot.h}`}
               aria-label="Sơ đồ đặt lên ảnh"
+              className={marking ? "marking" : undefined}
+              onClick={(e) => marking && void mark(e)}
             >
               {!drag && (
                 <g className="laid">
@@ -340,6 +394,10 @@ export function Cloth({
                     <path key={s} d={d} fill={tint(s)[0]} />
                   ))}
                   <path className="off" d={drawn.bad} />
+                  <path
+                    className="spoilt"
+                    d={spoilt.map((p) => drawn.path(p.vertices)).join("")}
+                  />
                   <path className="frame" d={drawn.frame} />
                 </g>
               )}
@@ -350,6 +408,7 @@ export function Cloth({
                   .join(" ")}
               />
               {!watch &&
+                !marking &&
                 corners.map(([x, y], i) => (
                   <g
                     key={i}
@@ -456,6 +515,22 @@ export function Cloth({
                 Đổi đầu vải
               </button>
             )}
+            {seen && !watch && (
+              <button
+                className={marking ? "btn primary" : "btn"}
+                aria-pressed={marking}
+                disabled={!same}
+                title={
+                  same
+                    ? "Bấm vào chỗ rách, ố hoặc lỗi sợi trên ảnh"
+                    : "Phiếu cắt đang theo kế hoạch khác. Chọn mảnh ở mục Cắt bù."
+                }
+                onClick={() => setMarking(!marking)}
+              >
+                <Bandage />
+                {marking ? "Xong đánh dấu" : "Đánh dấu lỗi vải"}
+              </button>
+            )}
             <button className="btn" onClick={again}>
               <RotateCcw />
               Làm lại
@@ -552,6 +627,18 @@ export function Cloth({
             {loss
               ? `Giác lại trên khổ ${fmt(W - loss)} mm`
               : "Giác lại đủ khổ vải"}
+          </button>
+        )}
+        {marking && (
+          <p className="hint" role="status">
+            <Bandage />
+            {flaws.error || "Bấm vào chỗ lỗi trên ảnh."}
+          </p>
+        )}
+        {spoilt.length > 0 && (
+          <button className="btn" onClick={recut}>
+            <Bandage />
+            {fmt(flaws.open.length)} mảnh cần cắt bù
           </button>
         )}
         <p className="note">

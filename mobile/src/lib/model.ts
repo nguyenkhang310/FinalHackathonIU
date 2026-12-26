@@ -88,6 +88,50 @@ export type Progress = {
   issueAt?: number | null;
   /** Width the table measured, when the cloth is narrower than the order. */
   cloth?: { width: number; at: number } | null;
+  /** Counts every change on the ticket, also those of the web and other phones. */
+  stamp?: number;
+  /** Pieces under a flaw of the cloth, and the small markers that cut them again. */
+  flaws?: Flaw[];
+  recuts?: Recut[];
+};
+/** One piece spoilt by a flaw, in `layers` layers of a spread. */
+export type Flaw = {
+  id: number;
+  /** Position in the plan. Null when its marker is not cut any more. */
+  at: number | null;
+  marker_id: number;
+  set_id: number;
+  piece_id: string;
+  size: Size;
+  spread: number | null;
+  layers: number;
+  x: number | null;
+  y: number | null;
+};
+/** A small marker with the spoilt pieces only. Metres; `fabric` counts all layers. */
+export type Recut = {
+  id: number;
+  time: number;
+  /** Ids of the flaws it answers. */
+  flaws: number[];
+  done: boolean;
+  layers: number;
+  length: number;
+  fabric: number;
+  efficiency: number;
+  pieces: { piece_id: string; size: Size; count: number }[];
+  /** The drawing comes with the whole ticket only. */
+  items?: Omit<Piece, "marker_id">[];
+};
+/** What one rotation mode reached on this order. */
+export type Reached = { mode: string; efficiency: number; fabric: number };
+/** The indicators that the markers and spreads do not tell. Metres, square metres. */
+export type Figures = {
+  consumption: number;
+  consumption_by_size: Ratio;
+  waste: number;
+  /** Time of the calculation, when the web told it. */
+  minutes?: number;
 };
 /** The cloth in a picture of the table. Corners are fractions of the picture. */
 export type Look = {
@@ -119,6 +163,9 @@ export type Sheet = Progress & {
   patterns?: Pattern[];
   /** The way of the knife by marker, for the 3D film. */
   routes?: Record<string, Route>;
+  /** The three rotation modes, when the web compared them. */
+  modes?: Reached[];
+  figures?: Figures;
 };
 export type Route = {
   order: number[];
@@ -156,6 +203,59 @@ export const whole = (s: Sheet) =>
   s.markers.every((m) =>
     s.placements?.some((p) => p.marker_id === m.marker_id),
   );
+
+/** Takes news of the server into the ticket. The answers without drawings keep the
+ * drawings that are on the phone, as long as they are still the same ones. */
+export function merged(s: Sheet, news: Partial<Sheet>): Sheet {
+  const drawn = new Map(s.recuts?.map((r) => [r.id + "|" + r.time, r.items]));
+  return {
+    ...s,
+    ...news,
+    recuts: (news.recuts ?? s.recuts)?.map((r) => ({
+      ...r,
+      items: r.items ?? drawn.get(r.id + "|" + r.time),
+    })),
+  };
+}
+/** The plan was made again, or a small marker is new: its drawing is still missing. */
+export const redrawn = (s: Sheet, news: Partial<Sheet>) =>
+  (news.version ?? 1) !== (s.version ?? 1) ||
+  !!merged(s, news).recuts?.some((r) => !r.items);
+
+/** Flaws that still wait for their small marker to be cut. */
+export function openFlaws(s: Sheet) {
+  const over = new Set(
+    s.recuts?.filter((r) => r.done).flatMap((r) => r.flaws) ?? [],
+  );
+  return (s.flaws ?? []).filter((f) => !over.has(f.id));
+}
+/** The small marker still answers the list of flaws. */
+export const answers = (r: Recut, open: Flaw[]) =>
+  r.done || r.flaws.join() === open.map((f) => f.id).join();
+/** The spread that lies on the table now, then the last one cut, then the next. */
+export function likelySpread(s: Sheet, marker_id: number) {
+  const mine = s.spreads.filter((p) => p.marker_id === marker_id);
+  return (
+    mine.find((p) => s.started?.includes(p.id)) ??
+    [...mine].reverse().find((p) => s.completed.includes(p.id)) ??
+    mine[0]
+  );
+}
+/** A small marker as a drawing. */
+export const recutView = (s: Sheet, r: Recut): View => ({
+  L: r.length * 1000,
+  W: s.W,
+  marker: {
+    marker_id: 0,
+    ratio: {},
+    length: r.length,
+    efficiency: r.efficiency,
+  },
+  items: (r.items ?? []).map((p, index) => ({
+    piece: { ...p, marker_id: 0 },
+    index,
+  })),
+});
 
 /** One marker, ready to draw. `items` keep their position in the whole plan. */
 export type View = {
@@ -197,6 +297,40 @@ export function products(s: Sheet) {
     want: s.order[k]!,
     done: done[k] ?? 0,
   }));
+}
+/** The indicators next to the markers. A ticket from before they were sent, and the
+ * practice sheet, get them by the same rule as core/metrics.py. */
+export function figuresOf(s: Sheet): Figures {
+  if (s.figures) return s.figures;
+  const sizes: Ratio = {};
+  let fabric = 0,
+    waste = 0;
+  for (const m of s.markers) {
+    const layers = s.spreads.reduce(
+      (n, p) => n + (p.marker_id === m.marker_id ? p.layers : 0),
+      0,
+    );
+    const area: Ratio = {};
+    let used = 0;
+    for (const p of s.placements) {
+      if (p.marker_id !== m.marker_id) continue;
+      const a = areaOf(p.vertices);
+      used += a;
+      area[p.size] = (area[p.size] ?? 0) + a;
+    }
+    fabric += m.length * layers;
+    waste += (m.length - used / s.W / 1000) * layers;
+    for (const k of sizesOf(area))
+      sizes[k] = (sizes[k] ?? 0) + (m.length * layers * area[k]!) / used;
+  }
+  const order = sizesOf(s.order);
+  return {
+    consumption: fabric / order.reduce((n, k) => n + s.order[k]!, 0),
+    consumption_by_size: Object.fromEntries(
+      order.map((k) => [k, (sizes[k] ?? 0) / s.order[k]!]),
+    ),
+    waste,
+  };
 }
 export const layersOf = (s: Sheet, done: boolean) =>
   s.spreads.reduce(
@@ -276,6 +410,12 @@ export function box(v: XY[]) {
   }
   return { x0, y0, x1, y1 };
 }
+function areaOf(v: XY[]) {
+  let twice = 0;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i++)
+    twice += v[j][0] * v[i][1] - v[i][0] * v[j][1];
+  return Math.abs(twice) / 2;
+}
 export function contains(v: XY[], x: number, y: number) {
   let inside = false;
   for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
@@ -301,6 +441,21 @@ function room(v: XY[], at: number, value: number, axis: 0 | 1) {
     else high = Math.min(high, cut);
   }
   return [low, high];
+}
+/** How far a point lies from an outline, 0 inside it. */
+export function gap(v: XY[], [x, y]: XY) {
+  if (contains(v, x, y)) return 0;
+  let least = Infinity;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+    const [a, b] = v[j],
+      [dx, dy] = [v[i][0] - a, v[i][1] - b],
+      long = dx * dx + dy * dy;
+    const t = long
+      ? Math.min(1, Math.max(0, ((x - a) * dx + (y - b) * dy) / long))
+      : 0;
+    least = Math.min(least, Math.hypot(a + t * dx - x, b + t * dy - y));
+  }
+  return least;
 }
 /** A wide place inside an outline, for its label. */
 export function heart(v: XY[]) {
@@ -341,15 +496,37 @@ export function hit(view: View, x: number, y: number, rotated: boolean) {
   return view.items.find((i) => contains(i.piece.vertices, u, v));
 }
 
+/** The way back through a flat picture: nine numbers, row by row, and their inverse. */
+export function inverse([a, b, c, d, e, f, g, h, i]: number[]) {
+  return [
+    ...[e * i - f * h, c * h - b * i, b * f - c * e],
+    ...[f * g - d * i, a * i - c * g, c * d - a * f],
+    ...[d * h - e * g, b * g - a * h, a * e - b * d],
+  ];
+}
+export function through(m: number[], [x, y]: XY): XY {
+  const z = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / z, (m[3] * x + m[4] * y + m[5]) / z];
+}
+/** Pieces under a flaw that was tapped on the picture, and the place on the cloth.
+ * The picture is only so sharp: every piece that the flaw may touch counts. */
+export function under(view: View, look: Look, tapped: XY) {
+  const at = through(inverse(look.matrix), tapped),
+    near = Math.min(10, Math.max(3, look.blur));
+  return {
+    at,
+    hit: view.items
+      .filter((i) => gap(i.piece.vertices, at) <= near)
+      .map((i) => i.index),
+  };
+}
+
 /** The marker drawn on a picture, and the pieces that do not lie on the cloth. */
 export function layOn(view: View, look: Look, width: number, top: number) {
-  const m = look.matrix,
-    [w, h] = look.size;
-  const at = ([x, y]: XY) => {
-    const z = m[6] * x + m[7] * y + m[8];
-    const u = ((m[0] * x + m[1] * y + m[2]) / z) * w,
-      v = ((m[3] * x + m[4] * y + m[5]) / z) * h;
-    return u.toFixed(1) + " " + v.toFixed(1);
+  const [w, h] = look.size;
+  const at = (p: XY) => {
+    const [x, y] = through(look.matrix, p);
+    return (x * w).toFixed(1) + " " + (y * h).toFixed(1);
   };
   const path = (v: XY[]) => "M" + v.map(at).join("L") + "Z";
   const end = look.length + look.blur,
@@ -370,7 +547,7 @@ export function layOn(view: View, look: Look, width: number, top: number) {
     [view.L, width],
     [0, width],
   ]);
-  return { off, wrong, paths, frame };
+  return { off, wrong, paths, frame, path };
 }
 /** 1.470 is one thousand four hundred and seventy in Vietnamese. */
 export function readWidth(text: string) {

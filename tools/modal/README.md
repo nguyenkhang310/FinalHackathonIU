@@ -5,7 +5,7 @@ Thư mục này giúp cả nhóm đo lại các con số trong báo cáo của T
 | Tệp | Việc |
 |---|---|
 | `do_modal.py` | Gửi các lượt đo lên Modal, mỗi máy một (tệp, chế độ, lượt). Ghi CSV vào `.cache/modal/` |
-| `web.py` | Đưa web, app và bộ giải lên Modal. Mỗi lượt tính có một máy 8 nhân, cấu hình lấy từ `do_modal.py` |
+| `web.py` | Đưa web, app và bộ giải lên Modal. Mỗi lượt tính có một máy 32 nhân, ảnh máy và cờ biên dịch lấy từ `do_modal.py` |
 | `do_web.py` | Đo 33 ô qua chính trang web đang chạy, tải bản xuất về và kiểm tra lại bằng `core/check.py` |
 | `tb.py` | Tính điểm như Ban giám khảo: lấy trung bình cộng 33 ô (11 tệp × 3 chế độ). Ô hỏng tính 0 |
 | `tao_nhieu_size.py` | Sinh 33 tệp thử có 6, 10 và 20 size vào `.cache/nhieu-size/`, nội suy từ rập của đề |
