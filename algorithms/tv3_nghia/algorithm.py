@@ -43,7 +43,7 @@ SOURCES = {"place": HERE / "place.cpp", "nest": HERE / "engine/nest.cpp"}
 FLAGS = ("-std=c++17", "-O3", "-ffast-math", "-Wall", "-Wextra")
 
 MARGIN = 0.3  # seconds kept back, so that the answer is never late
-TICK = 0.1  # longest wait before looking at the clock and at cancel() again
+TICK = 0.05  # longest wait before looking at the clock and at cancel() again
 PLACE_SHARE = 0.15  # `place` opens for this share of the time ...
 PLACE_MOST = 2.0  # ... but no more than this many seconds
 RESTARTS = (0.4, 0.7)  # when the worst worker starts again from the best layout
@@ -378,6 +378,7 @@ class Race:
                 way = self.choose_way(worker)
                 own = way is run.way and run.poses and self.judge(way, run.poses)
                 self.launch(worker, "nest", way, run.poses if own else None)
+                return  # one at a time, so that cancel() is asked in between
 
     def restart_worst(self, now):
         if not self.restarts or now < self.restarts[0]:
@@ -391,7 +392,7 @@ class Race:
             self.close(worst)
             self.launch(worst, "nest", best)
 
-    def read(self, wait):
+    def read(self, wait, cancel=lambda: False):
         """Judge what has come in, the shortest first: it makes the others pointless."""
         try:
             batch = [self.inbox.get(timeout=max(0.001, wait))]
@@ -407,6 +408,8 @@ class Race:
             run.invalid = 0 if real else run.invalid + 1
             if real:
                 run.useful, self.strikes[run.name] = True, 0
+            if cancel():  # a check of 20 kits takes a while
+                break
         ended = {id(run): ok for run, length, ok in batch if length is None}
         for worker, run in list(self.runs.items()):
             if run.invalid >= INVALID:
@@ -434,7 +437,7 @@ class Race:
                 self.refill()
                 if not self.runs and not self.tools:
                     break
-                self.read(min(TICK, left))
+                self.read(min(TICK, left), cancel)
         finally:
             for worker in list(self.runs):
                 self.close(worker)
