@@ -349,6 +349,24 @@ struct Apart {
     measure(i);
     return true;
   }
+  // The cheapest place in the whole cloth, whatever stood there before.
+  void insert(int i) {
+    const Item &p = items[i];
+    spots.clear();
+    scan(i, s.a[i], 12, len / 2, len);
+    if (p.turn && !even[p.form])
+      scan(i, !s.a[i], 12, len / 2, len);
+    Spot best{1e30f, 0, 0, false};
+    for (size_t k = 0; k < min(size_t(6), spots.size()) && best.v > 0; ++k) {
+      Spot c = spots[k];
+      gather(i, c.a, c.x, c.y, 40);
+      c.x = min(max(c.x, p.w), len - p.w), c.y = min(max(c.y, p.h), wide - p.h);
+      c.v = descend(i, c.x, c.y, price(c.x, c.y, 1e30f), 8, .5f);
+      if (c.v < best.v)
+        best = c;
+    }
+    s.x[i] = best.x, s.y[i] = best.y, s.a[i] = best.a;
+  }
   void reweigh() {
     float most = 0;
     for (float d : deep)

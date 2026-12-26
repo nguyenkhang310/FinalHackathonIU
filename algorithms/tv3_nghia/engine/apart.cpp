@@ -20,6 +20,7 @@ struct Search {
     double loss;
   };
   vector<Try> pool;
+  bool relays = false;
   double cut = KNOB(CUT, .003), pressing = 0;
   int presses = 0;
   Search(Solver::Race &r, unsigned seed) : z(r.z), race(r), search(z.shapes, r.top, z.locked.size(), seed), rng(seed) {}
@@ -31,38 +32,6 @@ struct Search {
       if (!search.items[i].held && s.x[i] > line)
         s.x[i] -= by;
     search.len = float(L), search.wide = float(W);
-  }
-  // Two large pieces change places, and the small ones on top of them go along.
-  void swapLarge() {
-    auto &s = search.s;
-    vector<int> large;
-    double most = 0;
-    for (auto &p : search.items)
-      most = max(most, p.held ? 0 : p.area);
-    for (int i = 0; i < search.n; ++i)
-      if (!search.items[i].held && search.items[i].area > .3 * most)
-        large.push_back(i);
-    for (int k = 0; k < 20 && large.size() > 1; ++k) {
-      const int i = large[rng() % large.size()], j = large[rng() % large.size()];
-      if (search.items[i].form == search.items[j].form)
-        continue;
-      const float dx = s.x[j] - s.x[i], dy = s.y[j] - s.y[i];
-      vector<pair<int, int>> along;
-      for (int q = 0; q < search.n; ++q) {
-        const auto &p = search.items[q];
-        if (q == i || q == j || p.held || p.area > .3 * most)
-          continue;
-        auto on = [&](int b) { return abs(s.x[q] - s.x[b]) < search.items[b].w && abs(s.y[q] - s.y[b]) < search.items[b].h; };
-        if (on(i))
-          along.push_back({q, 1});
-        else if (on(j))
-          along.push_back({q, -1});
-      }
-      s.x[i] += dx, s.y[i] += dy, s.x[j] -= dx, s.y[j] -= dy;
-      for (auto [q, t] : along)
-        s.x[q] += float(t) * dx, s.y[q] += float(t) * dy;
-      return;
-    }
   }
   // Two pieces of about the same size change places.
   void swapAlike() {
@@ -92,6 +61,34 @@ struct Search {
     if (p[i].turn && p[j].turn)
       swap(s.a[i], s.a[j]);
   }
+  // Settle the large pieces alone, that is quick, then look for a place for all small ones.
+  void relay(Clock::time_point until) {
+    auto &s = search.s;
+    auto &p = search.items;
+    double most = 0;
+    for (auto &q : p)
+      most = max(most, q.held ? 0 : q.area);
+    vector<int> large, small;
+    for (int i = 0; i < search.n; ++i)
+      if (!p[i].held)
+        (p[i].area > KNOB(LARGE, .3) * most ? large : small).push_back(i);
+    if (large.size() < 2)
+      return;
+    for (int i : small)
+      p[i].held = true, s.x[i] = -1e6f;
+    for (int k = 0, m = 1 + int(rng() % int(KNOB(MIX, 3))); k < m; ++k) {
+      const int i = large[rng() % large.size()], j = large[rng() % large.size()];
+      swap(s.x[i], s.x[j]), swap(s.y[i], s.y[j]);
+      if (p[i].turn && rng() % 4 == 0)
+        s.a[i] = !s.a[i];
+    }
+    search.begin();
+    search.separate(int(KNOB(LONE, 60)), until, [] { return false; });
+    stable_sort(small.begin(), small.end(), [&](int a, int b) { return p[a].area > p[b].area; });
+    fill(search.weight.begin(), search.weight.end(), 1.f);
+    for (int i : small)
+      search.insert(i), p[i].held = false;
+  }
   // From the shortest layout to the present length: cut at a random line, then share the overlap.
   bool restart() {
     search.set(race.top), shorten(race.best), search.clampAll();
@@ -108,6 +105,56 @@ struct Search {
     }
     search.begin();
     return false;
+  }
+  // One more way to a new layout next to race.repair(): kick, let the pieces search, press what is left.
+  bool separate(Clock::time_point until) {
+    using Race = Solver::Race;
+    const bool leader = race.pool.empty() || rng() % 100 < unsigned(KNOB(LEAD, 33));
+    search.len = float(L), search.wide = float(W);
+    if (leader)
+      search.set(race.top), shorten(race.best);
+    else
+      search.set(Race::poses(race.pool[rng() % race.pool.size()].fit));
+    if (!leader || rng() % 2)
+      swapAlike();
+    search.begin();
+    vector<Pose> v = race.top;
+    Race::Entry e;
+    auto press = [&] {
+      search.get(search.s, v), e.fit = z.startFit(v, W), e.laid = 0;
+      return race.press(e, 18);
+    };
+    bool good = false;
+    const double loss = search.separate(int(KNOB(PATIENCE, 100)), until, [&] { return good = press(); });
+    if (good || press())
+      return true;
+    TRACE(cerr << "gls loss " << loss << " pressed " << e.loss << " pool " << (race.pool.empty() ? -1 : race.pool[0].loss) << "\n");
+    race.add(std::move(e));
+    return false;
+  }
+  // The race of race.hpp with a third kind of step. The time is shared between them.
+  void mix() {
+    race.retarget();
+    auto last = Clock::now();
+    const double share[3] = {KNOB(REPAIR, 1), KNOB(POLISH, 1), KNOB(GLS, 1)};
+    double cost[3] = {0, 0, 0};
+    int won[3] = {0, 0, 0}, many[3] = {0, 0, 0};
+    while (!race.done()) {
+      int k = 0;
+      for (int i = 1; i < 3; ++i)
+        if (share[i] > 0 && (share[k] <= 0 || cost[i] / share[i] < cost[k] / share[k]) && !(i == 1 && race.pool.empty()))
+          k = i;
+      const auto start = Clock::now();
+      const bool good = k == 0 ? race.repair() : k == 1 ? race.polish() : separate(deadline);
+      cost[k] += since(start), ++many[k], won[k] += good;
+      if (good) {
+        race.cut = min(.01, race.cut * 1.3), last = Clock::now(), race.retarget();
+      } else if (since(last) > 3 && race.cut > .0005) {
+        race.cut *= .6, last = Clock::now(), race.retarget();
+      }
+    }
+    TRACE(cerr << "MIX repair " << won[0] << "/" << many[0] << " " << cost[0] << "s polish " << won[1] << "/" << many[1] << " " << cost[1] << "s gls "
+               << won[2] << "/" << many[2] << " " << cost[2] << "s rounds " << search.rounds << " tables " << search.tables.count << "\n");
   }
   bool press() {
     vector<Pose> v = race.top;
@@ -137,9 +184,11 @@ struct Search {
     while (Clock::now() < until && !race.done()) {
       const auto began = Clock::now();
       bool good = false;
+      const bool was = relays;
+      relays = false;
       const double loss = search.separate(int(KNOB(PATIENCE, 100)), until, [&] { return good = press(); });
       good = good || (loss <= 0 && press());
-      TRACE(cerr << "t " << since(born) << " L " << L << " loss " << loss << " took " << since(began) << " best " << race.best << " rounds "
+      TRACE(cerr << (was ? "R " : "- ") << "t " << since(born) << " L " << L << " loss " << loss << " took " << since(began) << " best " << race.best << " rounds "
                  << search.rounds << " scans " << search.scans << " tries " << search.tries << " tables " << search.tables.count << " presses "
                  << presses << " " << pressing << " s\n");
       if (good) {
@@ -161,8 +210,8 @@ struct Search {
         continue;
       }
       search.s = pool[size_t(u * u * double(pool.size()))].s;
-      if (kind > 1 - KNOB(BIG, 0))
-        swapLarge();
+      if (kind > 1 - KNOB(RELAY, .5))
+        relay(until), relays = true;
       else
         for (int k = 0; k < int(KNOB(SWAPS, 1)); ++k)
           swapAlike();
@@ -233,6 +282,8 @@ int main() {
     if (race.top.empty())
       race.begin();
     if (!race.top.empty()) {
+      if (KNOB(MIXED, 1) > 0)
+        Search(race, seed).mix();
       const double left = chrono::duration<double>(deadline - Clock::now()).count();
       Search(race, seed).run(Clock::now() + chrono::microseconds(int64_t(1e6 * KNOB(PART, 1) * left)));
       race.run();
