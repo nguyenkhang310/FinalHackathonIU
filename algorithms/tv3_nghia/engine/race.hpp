@@ -187,6 +187,9 @@ struct Race {
   }
 };
 void solve(const vector<vector<Pose>> &starts, double limit, unsigned seed, int) {
+  for (auto &p : shapes)
+    if (p.count && p.h > W + .002)
+      return; // no cloth is long enough
   prepare();
   Race race(*this, limit, seed);
   for (auto &v : starts)
