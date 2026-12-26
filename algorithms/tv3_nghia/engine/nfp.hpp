@@ -74,13 +74,16 @@ struct Form { // an outline without needless vertices, counterclockwise, around 
   }
 };
 struct Table {
+  static inline float blur = 0, keepShare = .1f;
+  static inline bool root = false;
   static constexpr float unit = 1 / 16.f; // mm of one step of the numbers
+  static inline float step = 2;          // one step of the coarse numbers
   static constexpr int pitch = 16;        // mm between the nodes of the coarse copy
   float x0 = 0, y0 = 0, cell = 0, inv = 0;
   int nx = 0, ny = 0;
   vector<int16_t> v;
   int cx = 0, cy = 0; // the coarse copy, and the part of each of its rows that is not empty
-  vector<int16_t> coarse;
+  vector<uint8_t> coarse;
   vector<pair<int, int>> part;
   // Depth of the second piece at d = its middle - the middle of the first one. Negative when apart.
   float at(float dx, float dy) const {
@@ -150,8 +153,11 @@ struct Table {
     for (int j = 0; j < cy; ++j) {
       int from = cx, to = 0;
       for (int i = 0; i < cx; ++i) {
-        const int16_t d = max<int16_t>(0, v[size_t(j) * skip * nx + i * skip]);
-        coarse[size_t(j) * cx + i] = d;
+        float d = float(max<int16_t>(0, v[size_t(j) * skip * nx + i * skip])) * unit;
+        d = d < blur ? d * keepShare : d - blur * (1 - keepShare);
+        if (root)
+          d = 3 * sqrt(d);
+        coarse[size_t(j) * cx + i] = uint8_t(min(255.f, d / step + .9f));
         if (d > 0)
           from = min(from, i), to = i + 1;
       }
@@ -280,7 +286,7 @@ struct Tables {
     auto &t = made[(size_t(a) * forms.size() + b) * 2 + half];
     if (!t) {
       t = make_unique<Table>(forms[a], forms[b], half);
-      ++count, bytes += 2 * (t->v.size() + t->coarse.size());
+      ++count, bytes += 2 * t->v.size() + t->coarse.size();
     }
     return *t;
   }
