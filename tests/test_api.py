@@ -1,5 +1,6 @@
 """The web's API: input errors, isolation, jobs, hand edits, export, tickets."""
 
+import gzip
 import json
 import time
 
@@ -424,6 +425,18 @@ def test_a_marker_the_algorithm_cannot_lay_does_not_cost_a_plan(monkeypatch):
         assert validate(data, plan["result"], "free") == []
 
 
+@pytest.mark.parametrize("seconds", [1, 4])
+def test_small_markers_in_little_time_still_give_three_plans(monkeypatch, seconds):
+    """What a machine with many cores does, when it hardly gets any time."""
+    monkeypatch.setattr("algorithms.tv3_nghia.plan.CROWD", 1)
+    data, known = load(DATA), {}
+    more = [lambda **_: None, lambda: False]
+    out = jobs.solve_plan(data, jobs.Settings(), seconds, *more, known)
+    assert len(out["plans"]) == 3 and known
+    for plan in out["plans"]:
+        assert validate(data, plan["result"], "free") == []
+
+
 def test_wide_margins_on_a_short_table_still_give_three_plans():
     data = load(DATA)
     settings = jobs.Settings(margin={"top": 380}, limits={"max_length": 2000})
@@ -432,3 +445,43 @@ def test_wide_margins_on_a_short_table_still_give_three_plans():
     for plan in out["plans"]:
         given = dict(limits={"max_length": 2000}, margin={"top": 380, "bottom": 0})
         assert validate(data, plan["result"], "free", **given) == []
+
+
+def test_large_requests_may_come_packed(web):
+    body = json.dumps(dict(text=json.dumps(DATA))).encode()
+    kind = {"Content-Type": "application/json", "Content-Encoding": "gzip"}
+    send = lambda content: web[0].post("/api/inspect", content=content, headers=kind)  # noqa: E731
+    out = send(gzip.compress(body))
+    assert out.status_code == 200 and out.json()["data"]["W"] == DATA["W"]
+    assert send(body).status_code == 413  # not packed at all
+    assert send(gzip.compress(body)[:-20]).status_code == 413
+    bomb = gzip.compress(b" " * (api.MAX_BYTES + 1))
+    assert send(bomb).status_code == 413
+
+
+def test_the_three_modes_of_a_group_wait_for_each_other(web):
+    group = "ab" * 16
+    ask = lambda mode, **more: web[0].post(  # noqa: E731
+        "/api/jobs",
+        json=dict(
+            **{**dict(kind="plan", name="thu.json", data=DATA, seconds=2), **more},
+            settings=dict(mode=mode),
+        ),
+    )
+    ids = {m: ask(m, group=group).json()["id"] for m in MODES}
+    done = {m: wait(web[0], key) for m, key in ids.items()}
+    assert {j["status"] for j in done.values()} == {"done"}
+    for mode, job in done.items():
+        best = job["result"]["plans"][0]
+        assert not validate(load(DATA), best["result"], mode)
+        # The time of one mode does not count the wait for the others.
+        assert best["metrics"]["minutes"] * 60 < 6 and job["elapsed"] < 6
+    assert {r["group"] for r in web[0].get("/api/jobs").json()} == {group}
+    # The same mode again takes the place of the first one, a job of its own of all.
+    first = ask("free", group="cd" * 16, seconds=30).json()["id"]
+    other = ask("one_way", group="cd" * 16, seconds=30).json()["id"]
+    again = ask("free", group="cd" * 16, seconds=30).json()["id"]
+    assert wait(web[0], first)["status"] == "stopped"
+    alone = ask("free").json()["id"]
+    assert {wait(web[0], k)["status"] for k in (other, again)} == {"stopped"}
+    assert wait(web[0], alone)["status"] == "done"

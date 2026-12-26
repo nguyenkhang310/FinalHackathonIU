@@ -43,7 +43,7 @@ npm run test:ui                                           # thử cả luồng t
 8. **Cắt bù mảnh lỗi:** chạm vào mảnh bị lỗi vải, trên sơ đồ hoặc ngay trên ảnh bàn cắt, rồi chọn lớp bị lỗi. Phần mềm gom các mảnh hỏng thành một sơ đồ nhỏ, giữ đúng chiều sợi, và cho biết cần thêm bao nhiêu vải. Đơn vẫn đủ số lượng mà không phải cắt lại cả bộ. Web và app dùng chung danh sách này.
 9. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
-**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy đủ ba chế độ trong 10 phút. Chọn 5 hoặc 10 phút thì sơ đồ kín hơn một chút. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
+**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy lần lượt đủ ba chế độ trong 10 phút. Trên Modal ba chế độ chạy cùng lúc, nên chọn **Cả 3 chế độ** và **10 phút** để được sơ đồ kín nhất. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
 
 **Vải hẹp hơn đề:** ô Khổ vải nhận số nhỏ hơn hoặc bằng `W` trong tệp, ví dụ 1450 cho khổ 1500. Nhấn Enter hoặc bấm Tối ưu để giác theo khổ mới, để trống thì về khổ trong tệp. Hiệu suất chia cho khổ đang nhập. Tên mẫu và tệp xuất ra ghi thêm "khổ 1450". Đề ghi `W` cố định, nên khi nộp bài hãy để khổ trong tệp, trừ khi Ban Giám khảo yêu cầu khổ khác.
 
@@ -55,7 +55,7 @@ modal deploy tools/modal/web.py                           # in ra địa chỉ w
 python tools/modal/do_web.py https://<địa chỉ web>        # đo 33 ô ngay trên trang đó
 ```
 
-Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 8 nhân, dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
+Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 32 nhân, dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
 
 ## App cho tổ cắt
 

@@ -4,9 +4,10 @@ Chạy từ gốc repo, sau `npm ci`, `npm run data`, `npm run app` và `modal t
 
   npm run build && modal deploy tools/modal/web.py
 
-Trang web nằm trên một máy nhỏ. Mỗi lượt tính chạy trên một máy riêng có đúng 8 nhân, cùng ảnh
+Trang web nằm trên một máy nhỏ. Mỗi lượt tính chạy trên một máy riêng có đúng 32 nhân, cùng ảnh
 máy, cùng cờ biên dịch và cùng hàm `core/jobs.solve_plan` như do_modal.py, nên điểm trên web và
-điểm đo là một. Đo thẳng qua web: python tools/modal/do_web.py <địa chỉ>."""
+điểm đo là một. Ba chế độ quay chạy cùng lúc trên ba máy, nên mỗi chế độ được trọn 10 phút.
+Đo thẳng qua web: python tools/modal/do_web.py <địa chỉ>."""
 
 import gzip
 import json
@@ -22,11 +23,12 @@ from pathlib import Path
 import modal
 
 HERE = Path(__file__).resolve().parent
-CORES = 8  # như --who "web:8" của do_modal.py
+CORES = 32  # như --who "web:32" của do_modal.py
 MACHINES = 12  # lượt tính cùng lúc, cũng là mức chi cao nhất; lượt sau chờ
 app = modal.App("seamnest")
 store = modal.Volume.from_name("seamnest-store", create_if_missing=True)
 line = modal.Queue.from_name("seamnest-line", create_if_missing=True)
+kept = modal.Dict.from_name("seamnest-kept", create_if_missing=True)
 solver = site = None
 
 if modal.is_local():
@@ -78,17 +80,16 @@ def packed(news):
 @app.function(
     image=solver,
     cpu=(CORES, CORES),
-    memory=2048,
+    memory=4096,
     timeout=1200,
-    # Máy giá thường có thể bị Modal thu hồi giữa chừng rồi tính lại từ đầu: đo 33 ô gặp một
-    # lần, ô đó mất 320 giây. Máy này đắt gấp ba, khoảng 0,09 USD mỗi lượt 190 giây.
-    nonpreemptible=True,
+    # Máy giá thường, 32 nhân khoảng 0,25 USD mỗi 10 phút. Modal có thể thu hồi máy giữa
+    # chừng rồi giao lượt tính cho máy khác, nên các sơ đồ tốt nhất được cất trong `kept`.
     # Đổi chế độ rồi tính tiếp thì dùng lại máy đang mở, khỏi chờ máy mới.
-    scaledown_window=120,
+    scaledown_window=30,
     max_containers=MACHINES,
 )
 def calculate(key, kind, args):
-    """Một lượt tính, trọn 8 nhân. Tiến độ đi qua hàng đợi, kết quả là giá trị trả về."""
+    """Một lượt tính, trọn một máy. Tiến độ đi qua hàng đợi, kết quả là giá trị trả về."""
     now = time.time()
     for name in ("algorithms", "baseline", ".cache"):  # chương trình không cũ hơn mã
         for f in Path("/app", name).rglob("*"):
@@ -98,10 +99,29 @@ def calculate(key, kind, args):
     from core.solve import solve
 
     news, lock, stop, over = {}, threading.Lock(), threading.Event(), threading.Event()
+    # Có gì trong `kept` tức là máy trước bị thu hồi: lấy lại sơ đồ và chỉ dùng thời gian còn lại.
+    before = kept.get(key) or dict(began=now, known={})
+    known, seen = dict(before["known"]), dict(before["known"])
+    if kind == "plan":
+        gone = now - before["began"]
+        args = (*args[:2], max(0.1 * args[2], args[2] - gone))
+        kept[key] = before
 
     def tell(**more):
         with lock:
             news.update(more)
+
+    def keep():
+        """Cất các sơ đồ tốt nhất, mười giây một lần là đủ."""
+        nonlocal seen
+        while not over.wait(10):
+            fresh = dict(known)
+            if any(seen.get(k) is not items for k, items in fresh.items()):
+                try:
+                    kept[key] = {**before, "known": fresh}
+                    seen = fresh
+                except Exception as e:  # noqa: BLE001
+                    print("cất sơ đồ:", repr(e)[:200], file=sys.stderr)
 
     def report():
         while not over.wait(0.7):
@@ -117,17 +137,20 @@ def calculate(key, kind, args):
             except Exception as e:  # noqa: BLE001 - mất tiến độ không được làm mất kết quả
                 print("tiến độ:", repr(e)[:200], file=sys.stderr)
 
-    thread = threading.Thread(target=report, daemon=True)
-    thread.start()
+    threads = [threading.Thread(target=f, daemon=True) for f in (report, keep)]
+    for t in threads:
+        t.start()
     begin = time.monotonic()
     try:
-        out = dict(out=solve(kind, args, tell, stop.is_set))
+        out = dict(out=solve(kind, args, tell, stop.is_set, known))
     except DataError as e:
         out = dict(error=str(e))
     finally:
         over.set()
-        thread.join()
-    print(kind, f"{time.monotonic() - begin:.1f} giây")
+        for t in threads:
+            t.join()
+    kept.pop(key, None)
+    print(kind, f"{time.monotonic() - begin:.1f} giây, có sẵn {len(before['known'])} sơ đồ")
     return out
 
 

@@ -49,6 +49,11 @@ def in_order(sizes):
     return sorted(sizes, key=size_rank)
 
 
+def key_of(ratio):
+    """The kits of a marker as a key, whatever the order of its sizes."""
+    return tuple((s, ratio[s]) for s in in_order(ratio) if ratio[s])
+
+
 def load(source):
     """Check the input and return it with only the sizes that are ordered."""
     d = source

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
-from .data import MODES, DataError, in_order, kit_areas, load, need
+from .data import MODES, DataError, in_order, key_of, kit_areas, load, need
 from .metrics import metrics
 from .nest import algorithm, build, goes_on, planner, run
 from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
@@ -295,10 +295,6 @@ def nudge(data, items, index, settings, slide=False):
 # --- Background jobs --------------------------------------------------------
 
 
-def key_of(ratio):
-    return tuple((s, ratio[s]) for s in in_order(ratio) if ratio[s])
-
-
 def named(ratio):
     return " ".join(f"{s}{ratio[s]}" for s in in_order(ratio) if ratio[s])
 
@@ -366,11 +362,15 @@ def solve_marker(data, settings, ratio, locks, seconds, tell, cancel, start=None
     return dict(result=result, report=report)
 
 
-def solve_plan(data, settings, seconds, tell, cancel):
-    """At least three plans when the limits allow, best first, and a note if fewer."""
+def solve_plan(data, settings, seconds, tell, cancel, known=None):
+    """At least three plans when the limits allow, best first, and a note if fewer.
+
+    `known` collects the best marker of every ratio. When the machine is taken away in
+    the middle, the next one gets it back and goes on from there."""
     begin, limits, rules = time.monotonic(), settings.given(), settings.rules()
     own = planner(ALGORITHM, data, limits, rules["margin"])
-    nest, done, steps = algorithm(ALGORITHM) if own else solver(), {}, []
+    nest, steps = algorithm(ALGORITHM) if own else solver(), []
+    done = {} if known is None else known
 
     def step(ratio):
         for s in steps:
@@ -378,6 +378,13 @@ def solve_plan(data, settings, seconds, tell, cancel):
                 return s
         steps.append(dict(ratio=ratio, state="wait", length=None, efficiency=None))
         return steps[-1]
+
+    for key, items in done.items():
+        row = step(dict(key))
+        length = marker_length(items)
+        area = sum(kit_areas(data)[s] * n for s, n in key)
+        row.update(length=length / 1000, efficiency=100 * area / length / data["W"])
+        row["state"] = "done"
 
     def watched(inner, ratio, mode, report=None, start=None, seed=None, **more):
         """The solver, with its progress shown and a result kept for the next round.
@@ -439,11 +446,14 @@ def solve_plan(data, settings, seconds, tell, cancel):
 
     left = max(1, seconds - (time.monotonic() - begin))  # the first planner loads scipy
     if own:  # it tries smaller markers by itself
-        rest = dict(seconds=left, count=PLANS, cancel=cancel)
+        rest = dict(seconds=left, count=PLANS, cancel=cancel, known=dict(done))
         found = own(data, watched, limits, **rest, **rules)
         plans = [p for p in found if not p["errors"]]
-        if not plans and cancel():  # stopped early, core.plan still makes one whole
-            plans = attempt(limits, 1)
+        # Stopped early, or too little time for three: core.plan always finds whole ones.
+        if not plans or (len(plans) < PLANS and not cancel()):
+            seen = [signature(p) for p in plans]
+            more = attempt(limits, 1 if cancel() else min(20, 0.2 * seconds))
+            plans += [p for p in more if signature(p) not in seen]
     else:
         plans = attempt(limits, left)
     asked = dict(limits)
