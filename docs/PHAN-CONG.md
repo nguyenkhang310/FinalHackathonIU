@@ -23,7 +23,7 @@ Căn cứ: đề chính thức ngày 26/12/2026 (gọi là "đề"), slide giả
 |---|---|---|---|
 | **TV1 Khang** | `tv1-khang` | Ép ngắn, tách chồng, rồi hoàn thiện chính xác | Không chọn, giữ trên nhánh |
 | **TV2 Hoàng** | `tv2-hoang` | Cho chồng tạm rồi tách, ép ngắn dần | Không chọn, giữ trên nhánh |
-| **TV3 Nghĩa** | `tv3-nghia` | Xếp mảnh lớn trước, rồi rút ngắn dần | **Được chọn**, nằm trong [algorithms/tv3_nghia](../algorithms/tv3_nghia/README.md) của `main` |
+| **TV3 Nghĩa** | `tv3-nghia` | Xếp mảnh lớn trước, rồi rút ngắn dần | **Được chọn**, nằm trong [algorithms/tv3_nghia](../algorithms/tv3_nghia/README.md) của `master` |
 | **TV4 Trang** | `tv4-trang` | Tháo một vùng, xếp lại, nén bằng quy hoạch tuyến tính | Không chọn, giữ trên nhánh |
 
 Bảng đo và quy ước hàm ở [algorithms/README.md](../algorithms/README.md).
@@ -84,7 +84,7 @@ Cột "Phần" là phần của giai đoạn 2 chịu trách nhiệm: **L** lõi
 Người có thuật toán được chọn giữ phần **L**. Dự kiến: Khang hoặc Hoàng giữ L, người còn lại giữ **K**; Nghĩa giữ **W**; Trang giữ **D**. Nếu lõi là của Nghĩa hoặc Trang thì đổi phần với Khang.
 
 **L – Lõi giác sơ đồ**
-1. Bản thắng đã vào `main`, web và kế hoạch cắt chỉ gọi qua `core/nest.py`.
+1. Bản thắng đã vào `master`, web và kế hoạch cắt chỉ gọi qua `core/nest.py`.
 2. Ghép phần hay của các bản khác, đo lại sau mỗi lần ghép.
 3. Giác lại với mảnh khóa trong vài giây. Có sơ đồ đầu tiên thật nhanh rồi cải thiện dần.
 4. Xong khi: 11 tệp × 3 chế độ không lỗi, có khóa, có góc riêng, có chiều dài bàn cắt.
@@ -125,6 +125,6 @@ Theo slide cuối của Ban Tổ chức. Người kiểm tra không phải ngư�
 
 ## 7. Quy ước Git
 
-- `main` luôn chạy được. Mỗi người một nhánh, gộp bằng pull request, chạy `npm test` trước khi gộp.
+- `master` luôn chạy được. Mỗi người một nhánh, gộp bằng pull request, chạy `npm test` trước khi gộp.
 - Mỗi người có commit của chính mình, ít nhất 2 giờ một lần.
 - Dùng AI thì ghi một dòng vào [AI-USAGE.md](../AI-USAGE.md) ngay lúc đó.

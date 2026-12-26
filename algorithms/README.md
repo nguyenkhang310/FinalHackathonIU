@@ -4,7 +4,7 @@ Bốn người viết bốn thuật toán cho **cùng một hàm**, đo bằng c
 
 | Nhánh | Người | Hướng |
 |---|---|---|
-| **`main`**, [tv3_nghia](tv3_nghia/README.md) | TV3 Nghĩa | Xếp mảnh lớn trước, nhét mảnh nhỏ vào khe, rồi rút ngắn dần |
+| **`master`**, [tv3_nghia](tv3_nghia/README.md) | TV3 Nghĩa | Xếp mảnh lớn trước, nhét mảnh nhỏ vào khe, rồi rút ngắn dần |
 | [`tv1-khang`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/tv1-khang) | TV1 Khang | Ép ngắn, tách chồng, rồi hoàn thiện chính xác |
 | [`tv2-hoang`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/tv2-hoang) | TV2 Hoàng | Cho chồng tạm rồi tách, ép ngắn dần |
 | [`tv4-trang`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/tv4-trang) | TV4 Trang | Nhận sơ đồ có sẵn, tháo một vùng xếp lại rồi nén |
@@ -80,4 +80,4 @@ Hiệu suất chung tính như mục 7 của đề. Kết quả đầy đủ n�
 ## Quy ước
 
 - Không nhận diện tệp theo tên, không lưu sẵn kết quả, không nới sai số trong `core/check.py`.
-- Đổi thuật toán hoặc `core/` thì làm trên nhánh riêng, kèm số đo, rồi mới gộp vào `main`.
+- Đổi thuật toán hoặc `core/` thì làm trên nhánh riêng, kèm số đo, rồi mới gộp vào `master`.

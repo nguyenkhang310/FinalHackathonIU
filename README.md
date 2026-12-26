@@ -2,11 +2,11 @@
 
 Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc tế. Từ đơn hàng và bộ rập, phần mềm lập kế hoạch cắt đúng số lượng từng cỡ và giác các sơ đồ sao cho tốn ít vải nhất.
 
-> **Trạng thái:** nhánh `main` là bản chính thức. Nhóm viết bốn thuật toán song song, đo rồi chọn [TV3](algorithms/tv3_nghia/README.md). Kết quả so sánh nằm trong [algorithms/README.md](algorithms/README.md). Web và app chạy trọn luồng của đề.
+> **Trạng thái:** nhánh `master` là bản chính thức. Nhóm viết bốn thuật toán song song, đo rồi chọn [TV3](algorithms/tv3_nghia/README.md). Kết quả so sánh nằm trong [algorithms/README.md](algorithms/README.md). Web và app chạy trọn luồng của đề.
 
 ## Phần kế thừa và phần làm mới
 
-- **Commit đầu tiên** là mã Vòng loại của nhóm, viết trước ngày 26/12/2026: bộ giải SeamNest, API, web, kiểm thử, mô hình, và hai bộ giải khóa góc trong [baseline/](baseline/README.md). Bộ giải Vòng loại (`engine/`, `models/`) đã bỏ khỏi `main`, xem lại ở commit đầu.
+- **Commit đầu tiên** (`4c4defe`) là mã Vòng loại của nhóm, viết trước ngày 26/12/2026: bộ giải SeamNest, API, web, kiểm thử, mô hình, và hai bộ giải khóa góc trong [baseline/](baseline/README.md). Bộ giải Vòng loại (`engine/`, `models/`) đã bỏ, xem lại ở commit đầu.
 - **Từ commit thứ hai trở đi** là phần làm trong Vòng Chung kết.
 - **Giao diện:** khung web, màu sắc và app điện thoại kế thừa từ Vòng loại. API `core/api.py`, hai màn hình lập kế hoạch, khung vẽ chỉnh tay, báo cáo và phiếu cắt theo bàn trải được viết trong Vòng Chung kết.
 - Việc dùng AI được ghi trong [AI-USAGE.md](AI-USAGE.md).

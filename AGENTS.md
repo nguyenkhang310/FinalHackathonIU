@@ -39,5 +39,5 @@ Không thêm trường nào khác. Hai bộ khác nhau trong một sơ đồ có
 - Mọi kết quả qua `core/check.py` trước khi hiển thị hoặc xuất. Không nới sai số để qua.
 - Chỉ giữ thay đổi thuật toán khi `npm run bench` trên cả 11 tệp thấy tốt hơn và chạy lại vẫn hơn. Kết quả hai lần chạy cùng mã vẫn lệch nhau.
 - Biên vải mặc định 0. Hiệu suất luôn chia cho cả khổ `W`.
-- Chạy `npm test` trước khi gộp vào `main`. Ghi công cụ AI đã dùng vào [AI-USAGE.md](AI-USAGE.md).
+- Chạy `npm test` trước khi gộp vào `master`. Ghi công cụ AI đã dùng vào [AI-USAGE.md](AI-USAGE.md).
 - Không đưa số điện thoại, email, mã số sinh viên, khóa dịch vụ vào repo. Repo này công khai.
