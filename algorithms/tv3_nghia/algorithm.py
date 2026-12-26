@@ -378,6 +378,7 @@ class Race:
                 way = self.choose_way(worker)
                 own = way is run.way and run.poses and self.judge(way, run.poses)
                 self.launch(worker, "nest", way, run.poses if own else None)
+                return  # one at a time, so that cancel() is asked in between
 
     def restart_worst(self, now):
         if not self.restarts or now < self.restarts[0]:
@@ -391,7 +392,7 @@ class Race:
             self.close(worst)
             self.launch(worst, "nest", best)
 
-    def read(self, wait):
+    def read(self, wait, cancel=lambda: False):
         """Judge what has come in, the shortest first: it makes the others pointless."""
         try:
             batch = [self.inbox.get(timeout=max(0.001, wait))]
@@ -407,6 +408,8 @@ class Race:
             run.invalid = 0 if real else run.invalid + 1
             if real:
                 run.useful, self.strikes[run.name] = True, 0
+            if cancel():  # a check of 20 kits takes a while
+                break
         ended = {id(run): ok for run, length, ok in batch if length is None}
         for worker, run in list(self.runs.items()):
             if run.invalid >= INVALID:
@@ -434,7 +437,7 @@ class Race:
                 self.refill()
                 if not self.runs and not self.tools:
                     break
-                self.read(min(TICK, left))
+                self.read(min(TICK, left), cancel)
         finally:
             for worker in list(self.runs):
                 self.close(worker)
