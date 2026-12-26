@@ -8,6 +8,8 @@
     "start": "node scripts/run.mjs",
     "dev": "node scripts/run.mjs --dev",
     "test": "node scripts/run.mjs --test",
+    "test:ui": "node scripts/run.mjs --ui-test",
+    "app": "npm --prefix mobile ci --no-audit --no-fund && npm --prefix mobile run bundle",
     "data": "node scripts/data.mjs",
     "bench": "node scripts/run.mjs --bench"
   },

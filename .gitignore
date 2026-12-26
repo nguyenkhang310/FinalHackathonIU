@@ -27,3 +27,7 @@ __pycache__/
 /local/01 - *.doc*
 
 .modal-profile
+
+# Expo build outputs
+/mobile/.expo/
+/mobile/expo-env.d.ts
