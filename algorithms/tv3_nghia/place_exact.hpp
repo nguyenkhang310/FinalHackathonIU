@@ -13,6 +13,10 @@ struct Point {
 // Edges that face the low side and the high side of an axis. u runs along the slide, v across.
 struct Edge {
   double v0, v1, u0, u1; // v0 < v1
+  double low, high, slope;
+  Edge(double v0, double v1, double u0, double u1)
+      : v0(v0), v1(v1), u0(u0), u1(u1), low(std::min(u0, u1)), high(std::max(u0, u1)),
+        slope((u1 - u0) / (v1 - v0)) {}
 };
 struct Facing {
   std::vector<Edge> low, high;
@@ -71,6 +75,9 @@ inline Outline makeOutline(std::vector<Point> v) {
     if (b.x < a.x)
       o.along[1].high.push_back({b.x, a.x, b.y, a.y});
   }
+  for (Facing &f : o.along)
+    for (auto *side : {&f.low, &f.high})
+      std::sort(side->begin(), side->end(), [](const Edge &p, const Edge &q) { return p.v0 < q.v0; });
   double best = -1;
   for (int i = 1; i < 12; ++i)
     for (int j = 1; j < 12; ++j) {
@@ -93,13 +100,17 @@ inline double slide(const Facing &a, const Facing &b, double du, double dv, doub
   constexpr double thin = 1e-5, touch = .01;
   for (const Edge &p : a.high)
     for (const Edge &q : b.low) {
+      if (q.v0 + dv > p.v1 - thin)
+        break;
+      const double nearest = q.low + du - p.high;
+      if (nearest >= most || q.high + du - p.low < -touch)
+        continue;
       const double lo = std::max(p.v0, q.v0 + dv), hi = std::min(p.v1, q.v1 + dv);
       if (hi - lo < thin)
         continue;
-      const double sp = (p.u1 - p.u0) / (p.v1 - p.v0), sq = (q.u1 - q.u0) / (q.v1 - q.v0);
       const double base = q.u0 + du - p.u0;
-      const double g0 = base + sq * (lo - dv - q.v0) - sp * (lo - p.v0);
-      const double g1 = base + sq * (hi - dv - q.v0) - sp * (hi - p.v0);
+      const double g0 = base + q.slope * (lo - dv - q.v0) - p.slope * (lo - p.v0);
+      const double g1 = base + q.slope * (hi - dv - q.v0) - p.slope * (hi - p.v0);
       const double g = std::min(g0, g1);
       if (std::max(g0, g1) >= -touch && g < most)
         most = std::max(g, 0.);

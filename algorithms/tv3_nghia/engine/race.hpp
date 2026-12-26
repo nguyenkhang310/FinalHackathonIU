@@ -86,9 +86,10 @@ struct Race {
       keep(poses(e.fit), true);
     return !e.loss;
   }
+  bool done() const { return expired() || best <= floor + .01; }
   // Another length for all. A layout that fits at once leads to the next length.
   void retarget() {
-    for (bool again = true; again && !expired();) {
+    for (bool again = true; again && !done();) {
       again = false;
       L = max(floor, best * (1 - cut));
       vector<Entry> old;
@@ -144,17 +145,37 @@ struct Race {
     keep(poses(e.fit), true);
     return true;
   }
+  // The locked pieces, and all others without a place.
+  vector<Pose> missing() const {
+    vector<Pose> v = z.locked;
+    for (size_t i = 0; i < z.shapes.size(); ++i)
+      for (int k = z.shapes[i].count - int(count_if(v.begin(), v.end(), [&](auto &p) { return p.id == int(i); })); k > 0; --k)
+        v.push_back({int(i), 0, -inf, 0});
+    return v;
+  }
+  // A first layout when none was given, loose but valid. Full strips leave hardly any overlap to press.
+  void begin() {
+    const Strips raster(W, 4);
+    const Patch::Stock full(z, -1, 0);
+    for (double wall = 2 * floor + 1000; top.empty() && !expired(); wall *= 1.5) {
+      Patch patch(z, full, missing(), 0, 1, wall);
+      if (!patch.complete())
+        continue;
+      Entry e;
+      e.fit = z.startFit(patch.poses(), W);
+      for (L = e.fit.right() + 5; L < 2 * wall && !expired() && !press(e, 40);)
+        L *= 1.01;
+    }
+  }
   void run() {
     retarget();
     auto last = Clock::now();
     double repairs = 0, polishes = 0;
-    while (!expired() && best > floor + .01) {
+    while (!done()) {
       const auto start = Clock::now();
       const bool raster = pool.empty() || repairs <= polishes;
       const bool good = raster ? repair() : polish();
       (raster ? repairs : polishes) += since(start);
-      TRACE(cerr << (raster ? "repair " : "polish ") << good << " best " << best << " L " << L << " loss "
-                 << (pool.empty() ? -1 : pool[0].loss) << " pool " << pool.size() << " t " << since(born) << "\n");
       if (good) {
         cut = min(.01, cut * 1.3), last = Clock::now();
         retarget();
@@ -166,40 +187,15 @@ struct Race {
   }
 };
 void solve(const vector<vector<Pose>> &starts, double limit, unsigned seed, int) {
+  for (auto &p : shapes)
+    if (p.count && p.h > W + .002)
+      return; // no cloth is long enough
   prepare();
-  double longest = 0, area = 0;
-  for (auto &s : shapes)
-    area += s.area * s.count, longest = max(longest, s.w);
-  L = max({longest, reach, area / W});
   Race race(*this, limit, seed);
   for (auto &v : starts)
     race.keep(v, false);
-  if (race.top.empty()) {
-    vector<Pose> v = locked;
-    vector<int> left;
-    for (auto &s : shapes)
-      left.push_back(s.count);
-    for (auto &p : locked)
-      --left[p.id];
-    for (size_t i = 0; i < shapes.size(); ++i)
-      for (int k = 0; k < left[i]; ++k)
-        v.push_back({int(i), 0, -inf, 0});
-    for (L = 1.6 * L + 500; !expired() && race.top.empty(); L *= 1.3) {
-      Race::Entry e;
-      {
-        const Strips raster(W, 4);
-        Patch patch(*this, race.cloths[0].stocks[0], v, 0, seed);
-        if (!patch.complete())
-          continue;
-        e.fit = startFit(patch.poses(), W);
-      }
-      const double old = L;
-      for (L = min(L, e.fit.right() + 5); L < 1.3 * old && !race.press(e, 40);)
-        L *= 1.01;
-      L = old;
-    }
-  }
-  TRACE(cerr << "start " << race.best << " t " << since(born) << "\n");
+  if (race.top.empty())
+    race.begin();
   if (!race.top.empty())
     race.run();
 }

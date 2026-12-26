@@ -24,12 +24,6 @@ constexpr double pi = 3.14159265358979323846, inf = 1.e25;
 double L, W, dy;
 int H;
 Clock::time_point deadline;
-#ifdef TV3_TRACE
-const auto born = Clock::now();
-#define TRACE(x) x
-#else
-#define TRACE(x)
-#endif
 bool expired() { return Clock::now() >= deadline; }
 double since(Clock::time_point t) { return chrono::duration<double>(Clock::now() - t).count(); }
 struct Point {

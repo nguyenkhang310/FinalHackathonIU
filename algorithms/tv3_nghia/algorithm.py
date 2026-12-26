@@ -10,8 +10,10 @@ layout with lanes, local repair and squeezing. Both read the whole problem from 
 
 `turn` = 1 lets every copy choose 0 or 180 degrees. A type that must lie at 180 is sent
 already turned, so the programs never hear about the three modes. Each shorter layout
-comes back at once as `M length N` and N lines `type half x y`, locks first. `E` means
-done. Nothing is trusted: core.check judges every layout here before it is reported."""
+comes back at once as `M length N` and N lines `type half x y`, locks first. `S` in place
+of `M` is a spare: a whole layout of another structure, longer than the best one, which is
+never reported but gives `nest` one more place to start from. `E` means done. Nothing is
+trusted: core.check judges every layout here before it is used."""
 
 import functools
 import os
@@ -49,6 +51,7 @@ PLACE_MOST = 2.0  # ... but no more than this many seconds
 RESTARTS = (0.4, 0.7)  # when the worst worker starts again from the best layout
 RESTART_GAP = 0.003  # unless it is within this share of the best length
 WAY_GAP = 0.02  # a choice of kits this much longer than the best one is dropped
+STARTS = 6  # spare layouts kept for `nest`, besides the best one
 GIVE_UP = 0.45  # no layout by this share of the time: core.start takes over
 STRIKES = 2  # failures in a row before a program is left out
 INVALID = 3  # rejected layouts in a row before a process is stopped
@@ -64,10 +67,31 @@ def newest(source):
     return max(f.stat().st_mtime for f in files)
 
 
+def dated(path):
+    """Time of the last change, 0 for a file that is not there."""
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError:
+        return 0
+
+
 def settled(name):
     """The program, or the log of its failed compilation, is as new as the source."""
-    made = (CACHE / name, CACHE / f"{name}.log")
-    return any(f.exists() and f.stat().st_mtime >= newest(SOURCES[name]) for f in made)
+    made = max(dated(CACHE / name), dated(CACHE / f"{name}.log"))
+    return made >= newest(SOURCES[name])
+
+
+def sources():
+    return [name for name, source in SOURCES.items() if source.exists()]
+
+
+def programs():
+    """{name: program} that can run now. Compiles nothing."""
+    return {
+        name: CACHE / name
+        for name in sources()
+        if dated(CACHE / name) >= newest(SOURCES[name])
+    }
 
 
 def compile_one(name):
@@ -96,18 +120,40 @@ def compile_one(name):
 
 
 def build(force=False):
-    """Compile what is missing or out of date. Returns {name: program} that can run."""
-    have = [name for name, source in SOURCES.items() if source.exists()]
-    if force or not all(map(settled, have)):
+    """Compile what is missing or out of date, and wait for it. Returns programs().
+    Call it when a server starts, or before a benchmark, like core.start.build."""
+    if force or not all(map(settled, sources())):
         CACHE.mkdir(parents=True, exist_ok=True)
         with (CACHE / "lock").open("w") as lock:
             if fcntl:
                 fcntl.flock(lock, fcntl.LOCK_EX)
             # Another process may have done the work while this one waited.
-            todo = [name for name in have if force or not settled(name)]
+            todo = [name for name in sources() if force or not settled(name)]
             with ThreadPoolExecutor(len(SOURCES)) as pool:
                 list(pool.map(compile_one, todo))
-    return {name: CACHE / name for name in have if (CACHE / name).exists()}
+    return programs()
+
+
+def build_behind():
+    """A thread that compiles what is missing, None when nothing is. A marker does not
+    wait for it. It goes on after the marker is returned, because the next one needs
+    the programs as well."""
+    if all(map(settled, sources())):
+        return None
+    thread = threading.Thread(target=build, name="tv3-build")
+    thread.start()
+    return thread
+
+
+def start_is_built():
+    """core.start compiles its own programs first, which can take minutes."""
+    for name in ("one_way", "two_way"):
+        for source, out in (("nest.cpp", "nest"), ("lane/nest.cpp", "nest-lane")):
+            folder = (start.ROOT / name / "engine" / source).parent
+            last = max(map(dated, folder.glob("*.[hc]pp")))
+            if dated(start.ROOT / name / ".cache" / out) < last:
+                return False
+    return True
 
 
 # The problem
@@ -120,7 +166,8 @@ class Way:
     one type are interchangeable, so the kits are only named once a layout is there."""
 
     def __init__(self, data, sets, locks, angle):
-        self.width, self.locks, self.best = data["W"], locks, None
+        self.width, self.locks = data["W"], locks
+        self.best, self.spares = None, []  # (length, poses), the spares shortest first
         self.types, self.owners, index, shape = [], [], {}, {}
         for sid, size in sets.items():
             for p in data["pieces"]:
@@ -135,7 +182,7 @@ class Way:
                     self.owners.append([])
                 self.owners[index[key]] += [sid] * p["quantity"]
         self.count = Counter({t: len(o) for t, o in enumerate(self.owners)})
-        self.spare = [list(o) for o in self.owners]
+        self.free = [list(o) for o in self.owners]
         self.pins = []
         for p in locks:
             key = p["piece_id"], p["size"], angle(p["set_id"], p["piece_id"])
@@ -145,13 +192,17 @@ class Way:
             move = np.array(p["vertices"], float) - (-1 if turned else 1) * shape[key]
             x, y = (move.max(0) + move.min(0)) / 2
             self.pins.append((index[key], int(turned == 180), float(x), float(y)))
-            self.spare[index[key]].remove(p["set_id"])
+            self.free[index[key]].remove(p["set_id"])
 
-    def area(self):
-        return sum(
+    def bound(self):
+        """No layout is shorter than this: the area, the longest piece, the locks."""
+        area = sum(
             sh.Polygon(v).area * self.count[t]
             for t, (_, _, v, _) in enumerate(self.types)
         )
+        longest = max(np.ptp(v[:, 0]) for _, _, v, _ in self.types)
+        reach = marker_length(self.locks) if self.locks else 0
+        return max(area / self.width, float(longest), reach)
 
     def text(self, limit, seconds, seed, style, layouts=()):
         """What a program reads on stdin."""
@@ -180,7 +231,7 @@ class Way:
             (-1 if half else 1) * self.types[t][2] + (x, y) for t, half, x, y in poses
         ]
         move = 0 if held else float(min(v[:, 0].min() for v in placed))
-        kits = [iter(s) for s in self.spare]
+        kits = [iter(s) for s in self.free]
         items = [
             {k: p[k] for k in ("set_id", "size", "piece_id", "vertices")}
             for p in self.locks
@@ -194,6 +245,30 @@ class Way:
                 )
             )
         return items, [(t, half, x - move, y) for t, half, x, y in poses]
+
+    def wants(self, length, poses):
+        """A spare layout is worth a check: short enough, and not here already."""
+        if len(self.spares) >= STARTS and length >= self.spares[-1][0]:
+            return False
+        return all(not alike(poses, p) for _, p in self.spares)
+
+    def add(self, length, poses):
+        self.spares.append((length, poses))
+        self.spares.sort(key=lambda s: s[0])
+        del self.spares[STARTS:]
+
+
+def alike(a, b):
+    """The same pieces in the same places to 1 mm, whichever copy is where."""
+    a, b = (
+        sorted((t, half, round(x), round(y)) for t, half, x, y in p) for p in (a, b)
+    )
+    return a == b
+
+
+def height(piece):
+    ys = [y for _, y in piece["vertices"]]
+    return max(ys) - min(ys)
 
 
 def kit_choices(sets, held):
@@ -252,12 +327,13 @@ def guard():
 
 
 class Run:
-    """One C++ process. A thread turns its output into (run, length, poses) messages,
-    and (run, None, finished properly) at the end."""
+    """One C++ process. A thread turns its output into (run, word, length, poses), where
+    the word is M or S, and (run, "E", finished properly, None) at the end."""
 
-    def __init__(self, name, program, way, text, inbox):
+    def __init__(self, name, program, way, text, inbox, length=float("inf")):
+        """`length` belongs to the shortest layout in `text`."""
         self.name, self.way, self.began = name, way, time.monotonic()
-        self.length = way.best[0] if way.best else float("inf")
+        self.length = length
         self.invalid, self.useful, self.poses = 0, False, None
         # A file cannot block the way a pipe does when the program is slow to read.
         with tempfile.TemporaryFile("w+") as f:
@@ -283,7 +359,7 @@ class Run:
                     finished = True
                     break
                 length, n = float(next(words)), int(next(words))
-                if word != "M" or n != pieces or not length > 0:
+                if word not in ("M", "S") or n != pieces or not length > 0:
                     break
                 poses = [
                     (
@@ -293,11 +369,12 @@ class Run:
                     )
                     for _ in range(n)
                 ]
-                self.poses = poses
-                inbox.put((self, length, poses))
+                if word == "M":
+                    self.poses = poses
+                inbox.put((self, word, length, poses))
         except (ValueError, StopIteration, OSError):
             pass  # rubbish, or killed in the middle of a layout
-        inbox.put((self, None, finished))
+        inbox.put((self, "E", finished, None))
 
     def stop(self):
         self.process.kill()
@@ -309,13 +386,14 @@ class Run:
 class Race:
     """At most `workers` processes at any moment, all on the same marker."""
 
-    def __init__(self, tools, ways, workers, limit, begin, seconds, judge):
-        self.tools, self.ways, self.workers, self.limit = tools, ways, workers, limit
+    def __init__(self, compiler, ways, workers, limit, begin, seconds, judge):
+        self.compiler, self.tools = compiler, programs()
+        self.goal = ways[0].bound() + 2 * TOL  # `nest` stops within TOL of the bound
+        self.ways, self.workers, self.limit = ways, workers, limit
         self.judge, self.inbox, self.runs = judge, queue.Queue(), {}
         self.strikes, self.opened, self.seed = Counter(), set(), 0
         self.end = begin + seconds - MARGIN
         self.opening = min(PLACE_MOST, PLACE_SHARE * seconds)
-        self.place_end = begin + self.opening
         self.restarts = [begin + share * seconds for share in RESTARTS]
 
     def leader(self):
@@ -329,21 +407,22 @@ class Race:
             return best
         return way
 
-    def launch(self, worker, name, way, poses=None):
-        """Start a program from `poses`, or else from the best layout of its way."""
+    def launch(self, worker, name, way, starts=()):
+        """Start a program from `starts`, or else from the best layout of its way."""
         left = self.end - time.monotonic()
         if name == "place" and "nest" in self.tools:
             left = min(left, 2 * self.opening)
         self.seed += 1
-        if not poses and way.best:
-            poses = way.best[1]
+        starts = starts or [way.best] * bool(way.best)
         # A layout longer than the table is still a good start for `nest`.
         limit = 0 if name == "place" else self.limit
-        text = way.text(
-            limit, round(left, 3), self.seed, worker, [poses] if poses else []
-        )
+        layouts = [poses for _, poses in starts]
+        length = min((n for n, _ in starts), default=float("inf"))
+        text = way.text(limit, round(left, 3), self.seed, worker, layouts)
         try:
-            self.runs[worker] = Run(name, self.tools[name], way, text, self.inbox)
+            self.runs[worker] = Run(
+                name, self.tools[name], way, text, self.inbox, length
+            )
         except OSError:
             self.strike(name)
 
@@ -351,6 +430,19 @@ class Race:
         self.strikes[name] += 1
         if self.strikes[name] >= STRIKES:
             self.tools.pop(name, None)
+
+    def done(self):
+        """The shortest layout can not get any shorter."""
+        best = self.leader()
+        return bool(best) and best.best[0] <= self.goal
+
+    def arrive(self):
+        """Take in the programs that the compiler has finished."""
+        if self.compiler:
+            if not self.compiler.is_alive():  # asked first, or the last one is missed
+                self.compiler = None
+            fit = lambda name: self.strikes[name] < STRIKES
+            self.tools = {n: p for n, p in programs().items() if fit(n)}
 
     def refill(self):
         """Give every idle worker something to do: `place` once, then `nest`."""
@@ -361,7 +453,9 @@ class Race:
             if "place" in self.tools and worker not in self.opened:
                 name = "place"
                 self.opened.add(worker)
-            self.launch(worker, name, self.choose_way(worker))
+            way = self.choose_way(worker)
+            starts = self.starts(worker, way) if name == "nest" else ()
+            self.launch(worker, name, way, starts)
 
     def close(self, worker):
         self.runs.pop(worker).stop()
@@ -369,16 +463,33 @@ class Race:
     def close_openings(self, now):
         """`nest` takes over once `place` had its time and there is a layout. Every
         worker goes on from its own one, so that they do not all search in one place."""
-        if "nest" not in self.tools or now < self.place_end:
+        if "nest" not in self.tools:
             return
-        late = now > self.place_end + self.opening
         for worker, run in list(self.runs.items()):
-            if run.name == "place" and (late or run.way.best):
+            had = now - run.began
+            late = had > 2 * self.opening
+            if run.name == "place" and had > self.opening and (late or run.way.best):
                 self.close(worker)
                 way = self.choose_way(worker)
                 own = way is run.way and run.poses and self.judge(way, run.poses)
-                self.launch(worker, "nest", way, run.poses if own else None)
+                self.launch(worker, "nest", way, self.starts(worker, way, own))
                 return  # one at a time, so that cancel() is asked in between
+
+    def starts(self, worker, way, own=None):
+        """What `nest` gets after `place`: its own layout, or the best one, then spares.
+        The first worker of a way gets them all. The others split them, because `nest`
+        may prefer the shortest start and they would all go on from the same one."""
+        first = own or way.best
+        if not first:
+            return []
+        peers = [w for w in range(self.workers) if self.choose_way(w) is way]
+        rank = peers.index(worker)
+        spares = [
+            s
+            for s in way.spares
+            if not alike(s[1], first[1]) and not alike(s[1], way.best[1])
+        ]
+        return [first, *(spares[rank - 1 :: len(peers) - 1] if rank else spares)]
 
     def restart_worst(self, now):
         if not self.restarts or now < self.restarts[0]:
@@ -392,25 +503,31 @@ class Race:
             self.close(worst)
             self.launch(worst, "nest", best)
 
-    def read(self, wait, cancel=lambda: False):
+    def read(self, wait, cancel=lambda: False, spares=True):
         """Judge what has come in, the shortest first: it makes the others pointless."""
         try:
             batch = [self.inbox.get(timeout=max(0.001, wait))]
         except queue.Empty:
             return
         batch += [self.inbox.get() for _ in range(self.inbox.qsize())]
-        layouts = [m for m in batch if m[1] is not None]
-        for run, length, poses in sorted(layouts, key=lambda m: m[1]):
-            run.length = min(run.length, length)
-            if run.invalid >= INVALID or (run.way.best and length >= run.way.best[0]):
+        layouts = [m for m in batch if m[1] == "M" or (m[1] == "S" and spares)]
+        for run, word, length, poses in sorted(layouts, key=lambda m: m[1:3]):
+            way, spare = run.way, word == "S"
+            if spare:
+                wanted = way.wants(length, poses)
+            else:
+                run.length = min(run.length, length)
+                wanted = way.best is None or length < way.best[0]
+            if not wanted or run.invalid >= INVALID:
                 continue
-            real = self.judge(run.way, poses)
-            run.invalid = 0 if real else run.invalid + 1
-            if real:
-                run.useful, self.strikes[run.name] = True, 0
-            if cancel():  # a check of 20 kits takes a while
+            if self.judge(way, poses, spare):
+                run.invalid, run.useful, self.strikes[run.name] = 0, True, 0
+            else:
+                run.invalid += 1
+            # A check of 20 kits takes a while, and a program may send many layouts.
+            if cancel() or time.monotonic() > self.end:
                 break
-        ended = {id(run): ok for run, length, ok in batch if length is None}
+        ended = {id(run): ok for run, word, ok, _ in batch if word == "E"}
         for worker, run in list(self.runs.items()):
             if run.invalid >= INVALID:
                 self.strike(run.name)
@@ -427,21 +544,22 @@ class Race:
         `give_up` passes without a layout. `spent()` is how long one check takes. No
         process survives this call."""
         try:
-            while not cancel():
+            while not cancel() and not self.done():
                 now = time.monotonic()
                 left = self.end - 2 * spent() - now
                 if left <= 0 or (now > give_up and not self.leader()):
                     break
+                self.arrive()
                 self.close_openings(now)
                 self.restart_worst(now)
                 self.refill()
-                if not self.runs and not self.tools:
+                if not self.runs and not self.tools and not self.compiler:
                     break
                 self.read(min(TICK, left), cancel)
         finally:
             for worker in list(self.runs):
                 self.close(worker)
-        self.read(0)
+        self.read(0, spares=False)
 
 
 def worker_count():
@@ -461,59 +579,77 @@ def nest_marker(
     report=None,
     cancel=None,
 ):
-    tools = build()
     begin = time.monotonic()
+    compiler = build_behind()
     cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)
     sets = sets_of(ratio)
     kits = Counter(sets.values())
     best, slowest = None, 0.0
 
-    def keep(items):
-        """True when `items` is a whole and valid marker. The shortest one that fits on
-        the table is kept."""
-        nonlocal best, slowest
+    def measure(items):
+        """The length of a whole and valid marker, otherwise None."""
+        nonlocal slowest
         clock = time.monotonic()
         errors, found = check_marker(data, items, mode, angles)
-        length = marker_length(items)
         slowest = max(slowest, time.monotonic() - clock)
-        if errors or found != kits:
-            return False
-        fits = not max_length or length <= max_length + TOL
+        return None if errors or found != kits else marker_length(items)
+
+    def keep(items):
+        """Measure a marker, and report it when it is the shortest that fits the table."""
+        nonlocal best
+        length = measure(items)
+        fits = length and (not max_length or length <= max_length + TOL)
         if fits and (best is None or length < best[0]):
             best = length, items
             if report:
                 report(items)
-        return True
+        return length
 
-    def judge(way, poses):
+    def judge(way, poses, spare=False):
+        """(length, poses) of a valid layout, which its way remembers. Otherwise None."""
         made = way.layout(poses)
-        if not made or not keep(made[0]):
-            return False
-        length = marker_length(made[0])
-        if way.best is None or length < way.best[0]:
+        length = made and (measure if spare else keep)(made[0])
+        if not length:
+            return None
+        if spare:
+            way.add(length, made[1])
+        elif way.best is None or length < way.best[0]:
             way.best = length, made[1]
-        return True
+        return length, made[1]
 
-    if not sets or overlaps([sh.Polygon(p["vertices"]) for p in locks]):
+    high = max((height(p) for p in data["pieces"] if kits[p["size"]]), default=0)
+    if not sets or high > data["W"] + TOL:  # core.data knows nothing of the margins
+        return None
+    if overlaps([sh.Polygon(p["vertices"]) for p in locks]):
         return None
     try:
         ways = make_ways(data, sets, mode, angles, locks)
     except (KeyError, ValueError):
         return None
-    if max_length and ways[0].area() > (max_length + TOL) * data["W"]:
+    bound = ways[0].bound()
+    if max_length and bound > max_length + TOL:
         return None
-    if not any(ways[0].spare):
+    if not any(ways[0].free):
         judge(ways[0], ways[0].pins)
         return best and best[1]
-    race = Race(tools, ways, worker_count(), max_length, begin, seconds, judge)
+
+    def fall_back(stop):
+        """Let core.start use the time that is left, unless it has to compile first."""
+        left = race.end - time.monotonic()
+        if left > 0 and not cancel() and not race.done() and start_is_built():
+            # start returns the locks first, in the order given, but rounded.
+            whole = lambda items: keep([*locks, *items[len(locks) :]])
+            start.nest_marker(
+                data, ratio, mode, angles, max_length, locks, left, whole, stop
+            )
+
+    race = Race(compiler, ways, worker_count(), max_length, begin, seconds, judge)
+    hopeless = not race.tools and not compiler
+    if not race.tools:  # start helps out until there is something to run
+        fall_back(lambda: cancel() or bool(programs()))
     race.go(cancel, lambda: slowest, begin + GIVE_UP * seconds)
-    left = race.end - time.monotonic()
-    if left > 0 and not cancel() and (best is None or not race.tools):
-        # start returns the locks first, in the order given, but rounded.
-        whole = lambda items: keep([*locks, *items[len(locks) :]])
-        start.nest_marker(
-            data, ratio, mode, angles, max_length, locks, left, whole, cancel
-        )
+    if not hopeless and (best is None or not race.tools):
+        fall_back(cancel)
     if best is None:  # start may give up early, and the programs may just be slow
         race.go(cancel, lambda: slowest, race.end)
     return best and best[1]
