@@ -43,7 +43,7 @@ SOURCES = {"place": HERE / "place.cpp", "nest": HERE / "engine/nest.cpp"}
 FLAGS = ("-std=c++17", "-O3", "-ffast-math", "-Wall", "-Wextra")
 
 MARGIN = 0.3  # seconds kept back, so that the answer is never late
-TICK = 0.1  # longest wait before looking at the clock and at cancel() again
+TICK = 0.05  # longest wait before looking at the clock and at cancel() again
 PLACE_SHARE = 0.15  # `place` opens for this share of the time ...
 PLACE_MOST = 2.0  # ... but no more than this many seconds
 RESTARTS = (0.4, 0.7)  # when the worst worker starts again from the best layout
