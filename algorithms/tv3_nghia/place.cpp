@@ -403,12 +403,12 @@ struct Search {
         const int n = int(trial[c].size());
         double wide = 0;
         for (int i = 0; i < n; ++i) {
-          const auto [type, half, shift] = trial[c][i];
+          const auto [type, half] = trial[c][i];
           const Outline &o = p.types[type].way[half];
           // 0 spread evenly, 1 all above, 2 all below, 3 one gap in the middle
           const double share[] = {n > 1 ? double(i) / (n - 1) : 0., 0, 1, double(i >= (n + 1) / 2)};
-          s.push_back({type, half, x + shift * stacks.cell - o.x0, y[i] + max(0., left) * share[spare[c]] - o.y0});
-          wide = max(wide, shift * stacks.cell + o.x1 - o.x0);
+          s.push_back({type, half, x - o.x0, y[i] + max(0., left) * share[spare[c]] - o.y0});
+          wide = max(wide, o.x1 - o.x0);
         }
         x += wide;
       }

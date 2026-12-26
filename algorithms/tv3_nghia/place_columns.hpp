@@ -2,9 +2,6 @@
 // as columns: each column is a stack across the fabric, of any sizes and parts, that just fills
 // the width. This finds the fewest columns that take all of them.
 #pragma once
-#ifndef SHIFT
-#define SHIFT 100
-#endif
 #include "place_exact.hpp"
 #include <random>
 #include <vector>
@@ -12,7 +9,7 @@
 struct Columns {
   static constexpr double cell = 2; // mm along the fabric. Some widths fit by 2 mm only.
   struct Item {
-    int type, half, shift = 0; // cells from the left end of the column
+    int type, half;
   };
   using Column = std::vector<Item>;
   // Lower and upper rim of a piece, seen from its lower left corner, never less than the outline.
@@ -72,16 +69,16 @@ struct Columns {
       y->clear();
     for (Item i : c) {
       const Rim &r = rim(i);
-      const size_t at = i.shift, m = r.low.size(), n = at + m;
+      const size_t n = r.low.size();
       if (sky.size() < n)
         sky.resize(n);
       if (used < n)
         std::fill(sky.begin() + used, sky.begin() + n, 0.f), used = n;
       const float *low = r.low.data(), *high = r.high.data();
-      float *s = sky.data() + at, up = 0;
-      for (size_t k = 0; k < m; ++k)
+      float *s = sky.data(), up = 0;
+      for (size_t k = 0; k < n; ++k)
         up = std::max(up, s[k] - low[k]);
-      for (size_t k = 0; k < m; ++k)
+      for (size_t k = 0; k < n; ++k)
         s[k] = up + high[k];
       if (y)
         y->push_back(up);
@@ -97,7 +94,7 @@ struct Columns {
   Price price(const Column &c) {
     double wide = 0;
     for (Item i : c)
-      wide = std::max(wide, rim(i).wide + i.shift * cell);
+      wide = std::max(wide, rim(i).wide);
     const double over = std::max(0., height(c) - W);
     return {over, 3 * over + wide};
   }
@@ -135,7 +132,7 @@ struct Columns {
     Column x, y;
     for (int step = 0; step < steps && (polish || over > 1e-9); ++step) {
       const double heat = (polish ? 10. : 40.) * std::pow(.01, double(step) / steps);
-      const int a = pick(c.size()), b = SHIFT && uniform() < .3 ? a : pick(c.size());
+      const int a = pick(c.size()), b = pick(c.size());
       if (c[a].empty())
         continue;
       x = c[a], y = c[b];
@@ -144,8 +141,6 @@ struct Columns {
       if (a == b) {
         if (u < .4 && turns[x[i].type])
           x[i].half ^= 1;
-        else if (u < .8 && SHIFT)
-          x[i].shift = uniform() < .3 ? 0 : std::clamp(x[i].shift + pick(21) - 10, 0, int(SHIFT / cell));
         else
           std::swap(x[i], x[pick(x.size())]);
       } else if (u < .7 && !y.empty())
