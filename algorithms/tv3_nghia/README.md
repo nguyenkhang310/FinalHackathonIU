@@ -15,6 +15,18 @@
 
 Ba chế độ chiều được đổi ra dữ liệu trước khi gửi cho C++: mảnh phải quay 180° thì gửi hình đã quay, mảnh tự do thì đánh dấu được chọn. Phần C++ không cần biết tới ba chế độ.
 
+## Giác lại sau khi chỉnh tay
+
+`nest_marker(..., start=items)` nhận sơ đồ người dùng đang xem và làm tiếp từ đó. Mảnh khóa đứng yên. Mảnh nào thiếu, sai góc hoặc bị mảnh khóa đè lên thì được đưa xuống cuối sơ đồ, phần còn lại giữ chỗ, rồi rút ngắn như bình thường.
+
+Khóa ngẫu nhiên một phần sơ đồ rồi giác lại 8 giây, 1 nhân, 11 tệp × 3 chế độ, hai lượt. Số là điểm hiệu suất so với sơ đồ trước khi khóa:
+
+| Khóa | Không có `start` | Có `start` |
+|---|---:|---:|
+| 25% số mảnh | −8,88 | +0,02 |
+| 50% số mảnh | −8,06 | +0,01 |
+| Kéo một mảnh lệch 60 mm rồi khóa | −0,89 | −0,48 |
+
 ## Kết quả
 
 Hiệu suất chung là tổng diện tích chi tiết chia tổng diện tích vải của cả 33 sơ đồ (11 tệp × 3 chế độ, 8 bộ mỗi sơ đồ). Đo trên máy chủ Modal, mỗi lượt đo có số nhân riêng, mọi sơ đồ đều hợp lệ.
@@ -52,4 +64,4 @@ npm test -- algorithms/tv3_nghia/tests tests/test_core.py
 
 - 9968, 228 và V3207 ở chế độ "tất cả 1 chiều" vẫn yếu nhất: thân quần một đầu to một đầu nhỏ, không được quay thì khó khít.
 - Hai lần chạy cùng mã lệch nhau khoảng 0,1 đến 0,2 điểm trên cả 33 ca, và tới 3 điểm trên một ca.
-- Khóa nhiều mảnh rồi giác lại cho sơ đồ dài hơn giác từ đầu.
+- Khóa nhiều mảnh rồi giác lại mà không đưa `start` thì phần còn lại xếp lại từ đầu, sơ đồ dài hơn nhiều.
