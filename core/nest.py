@@ -1,9 +1,11 @@
 """Run one member's nest_marker and judge what it returns.
 
 nest_marker(data, ratio, mode, angles, max_length, locks, seconds, report, cancel)
-returns the placements of one marker, or None. See algorithms/README.md."""
+returns the placements of one marker, or None. It may also take `start`, a valid marker
+to go on from. See algorithms/README.md."""
 
 import importlib
+import inspect
 import time
 
 from .check import TOL, check_marker, marker_length
@@ -36,6 +38,7 @@ def run(
     seconds=30,
     report=None,
     cancel=None,
+    start=None,
 ):
     """Keep the shortest valid marker among those reported and returned.
 
@@ -74,6 +77,8 @@ def run(
             if report:
                 report(best)
 
+    start = shifted(start, -low)
+    judge(start)  # the result is never worse than the marker it starts from
     judge(
         nest_marker(
             inner,
@@ -85,10 +90,17 @@ def run(
             seconds=seconds,
             report=judge,
             cancel=cancel,
+            **going_on(nest_marker, start),
         )
     )
     took = time.monotonic() - begin
     return {**(best or {}), "ok": best is not None, "errors": errors, "seconds": took}
+
+
+def going_on(nest_marker, start):
+    """The `start` argument, for the algorithms that know it."""
+    known = start and "start" in inspect.signature(nest_marker).parameters
+    return {"start": start} if known else {}
 
 
 def same(a, b):

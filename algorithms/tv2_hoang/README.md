@@ -30,6 +30,8 @@
 4. **Ép:** ba phần tư thời gian cắt 0,3 đến 1%, kẹt thì đổi chỗ hai mảnh lớn. Phần còn lại cắt mịn dần từ bản tốt nhất.
 5. **Tìm mảnh gần:** tập bit theo cột và hàng, lấy từ hàm `around` của Khang (TV1), nên không phải quét mọi mảnh. Cùng với phép đo độ chồng viết bằng véc-tơ 8 số, số lần dời mảnh trong cùng thời gian tăng 34 đến 44%.
 6. **Nhiều luồng:** mặc định một phần tư số luồng của máy cho mỗi sơ đồ, đổi bằng biến `PRESS_THREADS`. Các luồng dùng chung bản ngắn nhất.
+7. **Nhiều nhóm:** khi máy chỉ giác một sơ đồ (như trên web), chạy số luồng ÷ `PRESS_THREADS` tiến trình riêng, mỗi tiến trình một hướng tìm, lấy bản ngắn nhất. `npm run bench` dùng một nhóm vì đã chạy nhiều sơ đồ cùng lúc. Đổi bằng biến `PRESS_GROUPS`. Trong container nên đặt cả hai biến, vì máy có thể báo số nhân của máy chủ.
+8. **Ép tiếp:** tham số `start` nhận một sơ đồ hợp lệ rồi ép tiếp từ đó.
 
 ## Kết quả
 
@@ -60,5 +62,17 @@ TV1 được đo với `NEST_THREADS=3`, sau khi sửa một dòng để GCC 15 
 | Các luồng chạy riêng lúc đầu | 84,90% và 85,09%, so với 85,18% và 85,39% khi tắt (cùng seed) |
 
 **Đã thử, không giữ:** bắt đầu từ sơ đồ của `start`, rải mọi mảnh ngẫu nhiên, đổi chỗ ba cặp mảnh một lúc, để các luồng chạy riêng lâu hơn, làm lại từ đầu khi kẹt, giác hai nửa sơ đồ rồi nối lại (84,77 đến 84,94% so với 85,18%).
+
+### Cả đơn hàng
+
+11 tệp × 3 chế độ, 40 giây mỗi đơn, không lỗi. `core/plan.py` thử nhanh ba phương án trong 45% thời gian, rồi dồn phần còn lại cho phương án ít vải nhất, ép tiếp từ sơ đồ đã có.
+
+| | Chung | `one_way` | `kit_one_way` | `free` |
+|---|---:|---:|---:|---:|
+| Kế hoạch cũ, 1 nhóm (Ryzen, 4 đơn cùng lúc) | 84,03% | 82,76% | 84,61% | 84,74% |
+| Kế hoạch cũ, 4 nhóm (Modal) | 84,85% | 83,54% | 85,37% | 85,68% |
+| **Loại dần, 4 nhóm (Modal)** | **85,90%** | 84,24% | 86,45% | 87,07% |
+
+Modal: 6 nhân cho mỗi đơn, 3 luồng × 4 nhóm. Đơn lâu nhất mất 40,2 giây. Chưa đo cả bộ trên máy Ryzen khi mỗi lúc chỉ chạy một đơn. Dưới 10 giây có thể chưa đủ ba phương án.
 
 **Còn yếu:** 9968 `one_way` khoảng 77%, 228 `one_way` khoảng 79%, V3207-BLUE `one_way` khoảng 81%. Hai lần chạy cùng một mã có thể lệch hơn 1 điểm.

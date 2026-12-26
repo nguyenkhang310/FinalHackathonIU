@@ -714,7 +714,8 @@ struct Worker {
     }
     return {};
   }
-  void run(const vector<Item> &items) {
+  // With `go` the items are a finished marker already, and the search goes on from it.
+  void run(const vector<Item> &items, bool go) {
     n = items.size();
     double all = 0, sofar = 0;
     for (int i = 0; i < n; i++)
@@ -730,7 +731,7 @@ struct Worker {
     big.resize(count);
 
     const double whole = left();
-    vector<Item> cur = begin(items), start;
+    vector<Item> cur = go ? items : begin(items), start;
     if (cur.empty())
       return;
     vector<pair<double, vector<Item>>> pool; // failed attempts at the present length
@@ -800,9 +801,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   double seconds;
-  int threads, seed, nt, n;
-  if (scanf("%lf %lf %lf %d %d %d %d", &width, &cap, &seconds, &threads, &seed, &nt,
-            &n) != 7)
+  int threads, seed, go, nt, n;
+  if (scanf("%lf %lf %lf %d %d %d %d %d", &width, &cap, &seconds, &threads, &seed, &go,
+            &nt, &n) != 8)
     return 1;
   if (cap <= 0)
     cap = 1e30;
@@ -833,12 +834,16 @@ int main(int argc, char **argv) {
     const auto &b = types[p.type].box[p.rot];
     least = max(least, lock ? p.x + b[2] : b[2] - b[0]);
   }
+  if (least > cap) // a piece is longer than the table
+    return 0;
+  if (go)
+    publish(items);
   vector<thread> pool;
   vector<Worker> workers;
   for (int i = 0; i < threads; i++)
     workers.emplace_back(seed + i);
   for (auto &w : workers)
-    pool.emplace_back([&] { w.run(items); });
+    pool.emplace_back([&] { w.run(items, go); });
   for (auto &t : pool)
     t.join();
   if (getenv("PRESS_DEBUG")) {

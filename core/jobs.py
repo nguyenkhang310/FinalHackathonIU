@@ -15,7 +15,7 @@ from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
 from .data import MODES, SIZES, DataError, kit_areas, load, need
 from .metrics import metrics
-from .nest import algorithm, run
+from .nest import algorithm, going_on, run
 from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
 
 # The one place that names the solver behind the web. Set ALGORITHM to a folder of
@@ -349,16 +349,16 @@ def solve_plan(data, settings, seconds, tell, cancel):
         steps.append(dict(ratio=ratio, state="wait", length=None, efficiency=None))
         return steps[-1]
 
-    def watched(inner, ratio, mode, report=None, **more):
+    def watched(inner, ratio, mode, report=None, start=None, **more):
         """The solver, with its progress shown and a result kept for the next round."""
         key, row = key_of(ratio), step(ratio)
-        if key in done:
+        if key in done and not start:
             return done[key]
         row["state"] = "run"
         tell(steps=steps)
         area = sum(kit_areas(data)[s] * n for s, n in ratio.items())
         low = settings.margin.bottom
-        best = math.inf
+        best = row["length"] * 1000 if row["length"] else math.inf
 
         def show(items):
             nonlocal best
@@ -372,21 +372,20 @@ def solve_plan(data, settings, seconds, tell, cancel):
             length = marker_length(placed)
             if length >= best or check_marker(data, placed, **rules)[0]:
                 return
-            best = length
+            best, done[key] = length, items
             row.update(length=length / 1000, efficiency=100 * area / length / data["W"])
             live = dict(ratio=ratio, length=length, placements=placed)
             tell(steps=steps, live={**live, "efficiency": row["efficiency"]})
 
-        items = nest(inner, ratio, mode, report=show, **more)
-        show(items)
+        show(nest(inner, ratio, mode, report=show, **going_on(nest, start), **more))
         row["state"] = "done" if best < math.inf else "fail"
-        if items:
-            done[key] = items
         tell(steps=steps)
-        return items
+        return done.get(key)
 
     def attempt(asked, budget):
-        for plan in candidates(data, asked, PLANS):
+        until = time.monotonic() + budget
+        plans = candidates(data, asked, PLANS)
+        for plan in plans:
             for ratio, _ in plan:
                 step(ratio)
         tell(steps=steps)
@@ -394,9 +393,10 @@ def solve_plan(data, settings, seconds, tell, cancel):
             data,
             watched,
             asked,
-            seconds=max(1, budget),
+            seconds=max(1, until - time.monotonic()),
             count=PLANS,
             cancel=cancel,
+            plans=plans,
             **rules,
         )
         return [p for p in found if not p["errors"]]

@@ -7,7 +7,7 @@ import time
 import shapely as sh
 
 from core.bench import ratio_for
-from core.check import overlaps
+from core.check import marker_length, overlaps
 from core.data import FINAL, load
 from core.nest import run
 
@@ -68,6 +68,8 @@ def test_limits_locks_and_stop_on_a_real_file():
         fits = run(nest_marker, data, ratio, mode, max_length=table * 1.03, seconds=4)
         assert fits["ok"] and fits["length"] <= table * 1.03 + 0.01, fits["errors"]
     assert not run(nest_marker, data, ratio, "free", max_length=300, seconds=1)["ok"]
+    # Shorter than the longest piece.
+    assert not run(nest_marker, data, ratio, "free", max_length=100, seconds=1)["ok"]
     # Kits with a locked piece keep its direction, and a fully locked marker returns.
     kit = run(nest_marker, data, ratio, "kit_one_way", seconds=2)
     for locks in (kit["placements"][::9], kit["placements"]):
@@ -88,3 +90,43 @@ def test_kits_run_from_left_to_right():
         seen.setdefault((p["piece_id"], p["size"]), []).append(at)
     for spots in seen.values():
         assert [x for _, x in sorted(spots)] == sorted(x for _, x in spots)
+
+
+def test_groups_report_only_shorter_markers(monkeypatch):
+    monkeypatch.setenv("PRESS_GROUPS", "3")
+    started, real = [], subprocess.Popen
+
+    def popen(*a, **k):
+        started.append(real(*a, **k))
+        return started[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    data, seen = load(next(FINAL.glob("Z80252*.json"))), []
+    ratio = ratio_for(data["order"], 4)
+    best = nest_marker(data, ratio, "free", seconds=3, report=seen.append)
+    lengths = [marker_length(m) for m in seen]
+    assert lengths == sorted(set(lengths), reverse=True)
+    assert marker_length(best) == lengths[-1]
+    assert len(started) == 3 and all(j.poll() is not None for j in started)
+
+
+def test_goes_on_from_a_marker():
+    """The marker given is never lost, and it still fits after the search went on."""
+    data = load(next(FINAL.glob("Z80252*.json")))
+    ratio, margin = ratio_for(data["order"], 4), {"bottom": 10, "top": 20}
+    for mode in ("one_way", "kit_one_way", "free"):
+        first = run(nest_marker, data, ratio, mode, margin=margin, seconds=3)
+        seen = []
+        again = run(
+            nest_marker,
+            data,
+            ratio,
+            mode,
+            margin=margin,
+            seconds=2,
+            start=first["placements"],
+            report=lambda m, seen=seen: seen.append(m["length"]),
+        )
+        assert first["ok"] and again["ok"], again["errors"]
+        assert again["length"] <= first["length"] + 1e-6 and not again["errors"]
+        assert seen[0] <= first["length"] + 1e-6

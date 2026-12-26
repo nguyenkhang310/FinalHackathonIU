@@ -2,6 +2,7 @@
 
 Quy ước tham số: algorithms/README.md. Cách làm và số đo: README.md cùng thư mục."""
 
+import multiprocessing
 import os
 import queue
 import subprocess
@@ -10,13 +11,21 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from core.check import pose
+from core.check import marker_length, pose
 from core.data import sets_of
 
 HERE = Path(__file__).resolve().parent
 EXE = HERE.parents[1] / ".cache/tv2_hoang/press"
-# Several markers may be solved at once, so one marker never takes the whole machine.
-THREADS = int(os.environ.get("PRESS_THREADS") or max(1, (os.cpu_count() or 1) // 4))
+CORES = os.cpu_count() or 1
+THREADS = int(os.environ.get("PRESS_THREADS") or max(1, CORES // 4))
+
+
+def groups():
+    """Independent searches for one marker. The shortest marker of all is kept."""
+    if os.environ.get("PRESS_GROUPS"):
+        return max(1, int(os.environ["PRESS_GROUPS"]))
+    # A worker process, as in core.bench, shares the machine with other markers.
+    return 1 if multiprocessing.parent_process() else max(1, CORES // THREADS)
 
 
 def build():
@@ -48,9 +57,11 @@ def nest_marker(
     seconds=30,
     report=None,
     cancel=None,
+    start=None,
 ):
+    """`start`: a valid marker of the same kits to go on from, instead of a new one."""
+    build()  # the first time takes 12 s, more than a short search has
     end = time.monotonic() + seconds
-    build()
     angles, sets = angles or {}, sets_of(ratio)
     shapes = {(p["id"], p["size"]): p["vertices"] for p in data["pieces"]}
     index = {key: i for i, key in enumerate(shapes)}
@@ -59,7 +70,17 @@ def nest_marker(
         key = p["piece_id"], p["size"]
         held[p["set_id"], key].append(p)
         kit[p["set_id"]] = pose(shapes[key], p["vertices"])
-    items, rows = [], []
+    # like: pieces with the same entry may trade places between the kits
+    items, rows, like, given = [], [], [], defaultdict(list)
+    for p in start or () if not locks else ():
+        given[p["set_id"], (p["piece_id"], p["size"])].append(p)
+
+    def spot(key, p):
+        """Is a placed piece turned, and how far was it moved?"""
+        turned = pose(shapes[key], p["vertices"]) == 180
+        (x, y), (u, v) = p["vertices"][0], shapes[key][0]
+        return turned, *((x + u, y + v) if turned else (x - u, y - v))
+
     for sid, size in sets.items():
         for p in data["pieces"]:
             if p["size"] != size:
@@ -68,10 +89,9 @@ def nest_marker(
             for _ in range(p["quantity"]):
                 if held[sid, key]:
                     lock = held[sid, key].pop()
-                    turned = pose(shapes[key], lock["vertices"]) == 180
-                    (x, y), (u, v) = lock["vertices"][0], shapes[key][0]
-                    x, y = (x + u, y + v) if turned else (x - u, y - v)
+                    turned, x, y = spot(key, lock)
                     items.append((sid, key, lock))
+                    like.append(None)
                     rows.append(f"{index[key]} {turned:d} 1 0 {x!r} {y!r}")
                     continue
                 angle, both = 0, False
@@ -80,16 +100,17 @@ def nest_marker(
                 elif mode == "free":
                     angle = angles.get(p["id"])
                     both = angle is None
+                turned, x, y = angle == 180, 0, 0
+                if given:
+                    turned, x, y = spot(key, given[sid, key].pop())
                 items.append((sid, key, None))
-                rows.append(f"{index[key]} {angle == 180:d} 0 {both:d} 0 0")
+                like.append((key, angle, both))
+                rows.append(f"{index[key]} {turned:d} 0 {both:d} {x!r} {y!r}")
     left = end - time.monotonic() - 0.25
-    head = (
-        f"{data['W']!r} {max_length or 0} {left} {THREADS} 1 {len(shapes)} {len(rows)}"
-    )
-    best, alike = None, defaultdict(list)
+    best, shortest, alike = None, float("inf"), defaultdict(list)
     for k, (_, _, lock) in enumerate(items):
         if not lock:
-            alike[rows[k]].append(k)
+            alike[like[k]].append(k)
 
     def placed(line):
         v, spots = list(map(float, line.split())), []
@@ -107,31 +128,42 @@ def nest_marker(
                 out[k] = dict(set_id=sid, size=size, piece_id=name, vertices=spots[at])
         return out
 
-    job = subprocess.Popen(
-        [str(EXE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-    )
-    lines = queue.Queue()
+    jobs, lines = [], queue.Queue()
 
-    def listen():
+    def listen(job):
         for line in job.stdout:
             lines.put(line)
         lines.put(None)
 
-    threading.Thread(target=listen, daemon=True).start()
+    body = "\n".join([*map(outline, shapes.values()), *rows, ""])
     try:
-        job.stdin.write("\n".join([head, *map(outline, shapes.values()), *rows, ""]))
-        job.stdin.close()
-        while time.monotonic() < end and not (cancel and cancel()):
+        for k in range(groups()):
+            job = subprocess.Popen(
+                [str(EXE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+            )
+            jobs.append(job)
+            threading.Thread(target=listen, args=(job,), daemon=True).start()
+            head = f"{data['W']!r} {max_length or 0} {left} {THREADS} {1 + 1000 * k}"
+            job.stdin.write(f"{head} {bool(given):d} {len(shapes)} {len(rows)}\n{body}")
+            job.stdin.close()
+        running = len(jobs)
+        while running and time.monotonic() < end and not (cancel and cancel()):
             try:
                 line = lines.get(timeout=0.1)
             except queue.Empty:
                 continue
             if line is None:
-                break
-            best = placed(line)
-            if report:
-                report(best)
+                running -= 1
+                continue
+            found = placed(line)
+            length = marker_length(found)
+            if length < shortest:
+                best, shortest = found, length
+                if report:
+                    report(best)
     finally:
-        job.kill()
-        job.wait()
+        for job in jobs:
+            job.kill()
+        for job in jobs:
+            job.wait()
     return best
