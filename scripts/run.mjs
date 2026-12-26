@@ -8,8 +8,13 @@ const args = process.argv.slice(2),
 // The CLI takes this start-up time off the 120 s limit, including a first build.
 if (action === "--solve")
   process.env.SEAMNEST_STARTED = String(Date.now() / 1000 - process.uptime());
-const py = ".venv/bin/python",
+// Windows keeps the programs of a virtual environment in another folder.
+const win = process.platform === "win32";
+const tool = (name) => (win ? `.venv/Scripts/${name}.exe` : `.venv/bin/${name}`);
+const py = tool("python"),
   exe = ".cache/nest";
+// Read and print Vietnamese text as UTF-8 whatever the code page of the console is.
+process.env.PYTHONUTF8 = "1";
 const children = new Set();
 function run(command, options) {
   const status = spawnSync(command, options, {
@@ -18,9 +23,17 @@ function run(command, options) {
   if (status.error) throw status.error;
   if (status.status !== 0) process.exit(status.status || 1);
 }
+function npm(...options) {
+  // Node cannot start npm.cmd directly on Windows. npm tells where its script is.
+  const script = process.env.npm_execpath;
+  if (script) run(process.execPath, [script, ...options]);
+  else if (!win) run("npm", options);
+  else throw Error("Trên Windows hãy chạy qua npm, ví dụ npm start.");
+}
 function serve(command, options) {
   // Forward one signal to each service even when the terminal signals the group.
-  const child = spawn(command, options, { stdio: "inherit", detached: true });
+  // On Windows a detached child would open a console window of its own.
+  const child = spawn(command, options, { stdio: "inherit", detached: !win });
   children.add(child);
   child.on("error", (e) => {
     console.error(e.message);
@@ -100,8 +113,10 @@ if (
       "engine/lanes.hpp",
     ].some((source) => statSync(exe).mtimeMs < statSync(source).mtimeMs))
 ) {
-  const tmp = exe + "-" + process.pid;
+  // The compiler insists on .exe on Windows, the solver is started without it.
+  const tmp = exe + "-" + process.pid + (win ? ".exe" : "");
   const flags = ["-std=c++17", "-O3", "-ffast-math", "-Wall", "-Wextra"];
+  if (win) flags.push("-static");
   const files = ["engine/nest.cpp", "-o", tmp];
   // The solver runs on the machine that compiles it, so use all of its instructions.
   // Compilers without this option get the plain build.
@@ -115,16 +130,16 @@ if (action === "--solve") {
   run(py, ["-m", "engine.cli", ...args.slice(1)]);
 } else {
   if (!existsSync("node_modules/.bin/vite"))
-    run("npm", ["ci", "--no-audit", "--no-fund"]);
-  if (action !== "--dev") run("npm", ["run", "build"]);
+    npm("ci", "--no-audit", "--no-fund");
+  if (action !== "--dev") npm("run", "build");
   if (action === "--test") {
-    run(".venv/bin/ruff", ["check", "core", "algorithms", "engine", "tests"]);
+    run(tool("ruff"), ["check", "core", "algorithms", "engine", "tests"]);
     // test_lanes covers the old free-rotation engine and takes over a minute.
     const only = args.slice(1);
     // The phone app has its own packages. "npm run app" installs them.
     if (!only.length && existsSync("mobile/node_modules")) {
-      run("npm", ["--prefix", "mobile", "run", "typecheck"]);
-      run("npm", ["--prefix", "mobile", "test"]);
+      npm("--prefix", "mobile", "run", "typecheck");
+      npm("--prefix", "mobile", "test");
     }
     run(py, [
       "-m",
@@ -159,7 +174,7 @@ if (action === "--solve") {
       String(port),
       "--no-access-log",
     ]);
-    if (action === "--dev") serve("node_modules/.bin/vite", ["web"]);
+    if (action === "--dev") serve(process.execPath, ["node_modules/vite/bin/vite.js", "web"]);
     const url = "http://127.0.0.1:" + (action === "--dev" ? 5186 : port);
     for (let i = 0; i < 150 && !exiting; i++) {
       try {

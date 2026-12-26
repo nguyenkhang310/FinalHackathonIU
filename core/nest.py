@@ -36,8 +36,12 @@ def run(
     seconds=30,
     report=None,
     cancel=None,
+    warm=None,
+    seed=1,
 ):
     """Keep the shortest valid marker among those reported and returned.
+
+    `warm` is a valid marker to go on from. Only algorithms with an `improve` use it.
 
     The algorithm sees only the cloth between the two margins. The efficiency still
     uses the full W, as the exam defines it."""
@@ -74,11 +78,17 @@ def run(
             if report:
                 report(best)
 
+    more, improve = {}, getattr(nest_marker, "improve", None)
+    if warm:
+        judge(shifted(warm, -low))
+        if improve:
+            more = dict(warm=shifted(warm, -low), seed=seed)
     judge(
-        nest_marker(
+        (improve if more else nest_marker)(
             inner,
             ratio,
             mode,
+            **more,
             angles=angles or {},
             max_length=max_length,
             locks=shifted(locks, -low),

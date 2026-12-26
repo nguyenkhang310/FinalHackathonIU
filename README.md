@@ -13,7 +13,9 @@ Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc
 
 ## Chạy thử
 
-Cần Node 22 trở lên, [uv](https://docs.astral.sh/uv/) và trình biên dịch C++17. Trên Windows dùng WSL.
+Cần Node 22 trở lên, [uv](https://docs.astral.sh/uv/) và trình biên dịch C++17.
+
+Trên Windows chạy thẳng trong PowerShell, không cần WSL: cài g++ của MinGW-w64 (lệnh `c++` phải gọi được) và `python -m pip install uv`. Lần chạy đầu biên dịch bốn bộ giải, mất vài phút.
 
 ```sh
 npm run data                                              # tải dữ liệu chung kết vào data/final

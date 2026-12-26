@@ -5,7 +5,9 @@ sent as its own type, already turned, so the 0-degree solver covers all three mo
 
 import contextlib
 import math
+import os
 import subprocess
+import threading
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -16,6 +18,7 @@ from .check import check_marker, marker_length, pose
 from .data import SIZES, sets_of
 
 ROOT = Path(__file__).resolve().parents[1] / "baseline"
+LIFT, RAISED = threading.Lock(), {}
 FIRST = (14, 16, 17, 18, 11)  # quick constructions, any length
 
 
@@ -29,15 +32,24 @@ def build(force=False):
             if not force and exe.exists() and exe.stat().st_mtime >= newest:
                 continue
             exe.parent.mkdir(exist_ok=True)
-            flags = ["-std=c++17", "-O3", "-ffast-math", str(src), "-o", str(exe)]
-            line = " ".join(["c++ -march=native", *map(repr, flags)])
-            jobs.append(
-                subprocess.Popen(
-                    f"{line} || c++ {' '.join(map(repr, flags))}", shell=True
-                )
-            )
-    if any([j.wait() for j in jobs]):
-        raise RuntimeError("Biên dịch C++ thất bại. Cần trình biên dịch C++17.")
+            # The compiler adds .exe on Windows. The solvers are started without it.
+            new = exe.with_name(f"{out}-{os.getpid()}.exe")
+            flags = ["-std=c++17", "-O3", "-ffast-math", str(src), "-o", str(new)]
+            if os.name == "nt":
+                flags.append("-static")
+            jobs.append((flags, new, exe, compiler(["-march=native", *flags])))
+    for flags, new, exe, job in jobs:
+        # Compilers without this option get the plain build.
+        if job.wait() and compiler(flags).wait():
+            raise RuntimeError("Biên dịch C++ thất bại. Cần trình biên dịch C++17.")
+        new.replace(exe)
+
+
+def compiler(flags):
+    try:
+        return subprocess.Popen(["c++", *flags])
+    except FileNotFoundError as e:
+        raise RuntimeError("Không tìm thấy lệnh c++. Cài g++ (MinGW-w64).") from e
 
 
 def solver(name):
@@ -51,11 +63,20 @@ def solver(name):
 @contextlib.contextmanager
 def lifted(geometry):
     """The old limits (6 m sheet, 30 types, 40 pieces) do not apply to this exam."""
-    real, geometry.require = geometry.require, lambda ok, message: None
+    with LIFT:
+        depth, real = RAISED.get(geometry, (0, geometry.require))
+        RAISED[geometry] = depth + 1, real
+        geometry.require = lambda ok, message: None
     try:
         yield
     finally:
-        geometry.require = real
+        # Markers may be nested side by side. The last one puts the limits back.
+        with LIFT:
+            depth, real = RAISED.pop(geometry)
+            if depth > 1:
+                RAISED[geometry] = depth - 1, real
+            else:
+                geometry.require = real
 
 
 def turn(vertices):

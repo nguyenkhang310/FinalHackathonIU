@@ -1,21 +1,35 @@
-# TV4 Trang | Tháo một vùng, xếp lại, rồi nén
+# TV4 Trang | Cắt ngắn, gỡ chồng, rồi nén
 
-**Ý tưởng:** nhận một sơ đồ hợp lệ có sẵn và làm nó ngắn lại. Góc đã khóa nên khi giữ nguyên bên nào của mảnh nào chạm nhau, bài toán "dời mọi mảnh để ngắn nhất" là quy hoạch tuyến tính, `scipy` giải được chính xác. Xen kẽ với việc tháo một vùng còn hở và xếp lại.
+**Ý tưởng:** nhận một sơ đồ hợp lệ có sẵn và làm nó ngắn lại, lặp ba bước tới khi hết giờ.
 
-**Bắt đầu từ:** `core.start.nest_marker` với khoảng một nửa thời gian. Mã trong `algorithm.py` hiện đã trả kết quả đó nên chạy được ngay. Hướng này còn ghép được phía sau thuật toán của ba người kia.
+1. **Cắt.** Chọn một đường ngang khổ, ưu tiên chỗ còn nhiều vải trống, dời mọi mảnh phía sau nó về đầu cây vải vài mm tới vài cm. Các mảnh quanh đường đó chồng lên nhau.
+2. **Gỡ.** Lần lượt đưa từng mảnh đang chồng tới chỗ ít chồng nhất, hoặc cho hai mảnh có hộp bao gần bằng nhau đổi chỗ. Cặp nào kẹt lâu thì tăng trọng số để buộc phải tách.
+3. **Nén.** Góc đã khóa, nên "mảnh này nằm yên một phía của đường ngăn cách với mảnh kia" là điều kiện bậc nhất. Dời mọi mảnh cùng lúc để sơ đồ ngắn nhất là quy hoạch tuyến tính, có lời giải chính xác. Bước này dọn nốt phần chồng dưới 0,5 mm và rút ngắn thêm.
 
-| # | Việc | Xong khi |
-|---|---|---|
-| 1 | Chạy lệnh thử nhanh ở `algorithms/README.md`, đọc `core/check.py` | Thấy bảng kết quả của `tv4_trang` |
-| 2 | **Nén:** với mỗi cặp mảnh gần nhau, chọn một đường thẳng ngăn cách và viết điều kiện hai mảnh nằm hai bên. Tìm dx, dy cho mọi mảnh để `L` nhỏ nhất bằng `scipy.optimize.linprog(method="highs")`, lặp tới khi hết giảm | Sơ đồ không bao giờ dài hơn trước, `core.check` không báo lỗi |
-| 3 | **Đổi chỗ:** tráo hai mảnh có hộp bao gần bằng nhau (thường là cùng chi tiết khác cỡ), nén lại, giữ nếu ngắn hơn | Ngắn hơn bước 2 ở ít nhất 4 tệp |
-| 4 | **Tháo và xếp lại:** bỏ các mảnh trong một cửa sổ dọc 300 đến 600 mm có nhiều chỗ hở, thử thứ tự đặt khác, nén | Ngắn hơn bước 3 |
-| 5 | Thỉnh thoảng nhận bản dài hơn một chút để thoát chỗ kẹt (simulated annealing) | Còn cải thiện khi tăng thời gian từ 20 lên 60 giây |
+Ngắn hơn và qua `core/check.py` thì giữ. Độ cắt tự tăng khi gỡ nhanh, tự giảm khi gỡ chậm hoặc thất bại.
 
-**Gợi ý:** mảnh lõm không có một đường thẳng ngăn cách cả mảnh. Tách mảnh thành các phần lồi rồi ngăn từng phần. Mảnh trong `locks` có dx = dy = 0. Chế độ `one_way` và `kit_one_way` thì chỉ tráo vị trí, không đổi góc riêng một mảnh.
+Bước gỡ dùng trọng số theo cặp như hướng của TV2 ([Sparrow](https://arxiv.org/abs/2509.13329)). Khác ở chỗ chọn đường cắt theo lượng vải trống và kết thúc bằng quy hoạch tuyến tính trên đường viền thật.
 
-**Rủi ro:** quy hoạch tuyến tính để sai số nhỏ. Chừa khe 0,002 mm giữa hai mảnh rồi mới ghi tọa độ.
+| Tệp | Nội dung |
+|---|---|
+| `algorithm.py` | `nest_marker` (20% thời gian cho sơ đồ đầu), `improve` (nhận sơ đồ của bất kỳ thuật toán nào) |
+| `compact.py` | Quy hoạch tuyến tính, giải bằng `scipy` |
+| `heal.cpp` | Khe và độ chồng giữa các phần lồi, vòng gỡ chồng. Tự biên dịch vào `.cache/` |
+| `shapes.py` | Tách mảnh lõm thành phần lồi, gọi `heal.cpp` |
+
+`TV4_DEBUG=1` in từng lần cắt.
+
+**Ba chế độ:** `one_way` không quay; `kit_one_way` giữ góc của bộ, chỉ dời và đổi chỗ; `free` quay từng mảnh, trừ mảnh khóa và mảnh người dùng đã đặt góc.
 
 ## Kết quả
 
-_Ghi: giờ, commit, lệnh đã chạy, hiệu suất chung từng chế độ._
+Đo ngày 26/12 trên Windows 10, i5-7200U (2 nhân), 11 tệp × 3 chế độ, 8 bộ mỗi sơ đồ, 20 giây, 2 lượt cùng lúc. Mỗi ca chạy một lần, cả 33 ca đều hợp lệ. Hiệu suất tính theo công thức của đề:
+
+| | Chung | `one_way` | `kit_one_way` | `free` |
+|---|---:|---:|---:|---:|
+| `start` | 80,3% | 78,8% | 80,8% | 81,5% |
+| TV4 | **83,8%** | 82,2% | 84,0% | 85,1% |
+
+**Còn yếu:** 9968, 228 và V3207-BLUE ở `one_way`, 76 đến 79%.
+
+**Đã thử, không giữ:** đi tiếp từ sơ đồ gỡ dở, cho mảnh nhỏ thử nhiều chỗ hơn, bỏ cuộc sớm, lát cắt đầu lớn hơn, tháo một đoạn rồi xếp lại, bớt giờ cho sơ đồ đầu, đường viền gọn hơn khi tìm kiếm.
