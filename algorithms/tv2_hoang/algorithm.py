@@ -1,7 +1,41 @@
-"""Bản khởi đầu: trả nguyên kết quả của bộ giải chung. Thay dần bằng thuật toán của mình.
-Cách viết và quy ước tham số: algorithms/README.md. Việc cần làm: README.md cùng thư mục."""
+"""TV2: overlap, then separate. press.cpp does the work, this file calls it.
 
-from core import start
+Quy ước tham số: algorithms/README.md. Cách làm và số đo: README.md cùng thư mục."""
+
+import os
+import queue
+import subprocess
+import threading
+import time
+from collections import defaultdict
+from pathlib import Path
+
+from core.check import pose
+from core.data import sets_of
+
+HERE = Path(__file__).resolve().parent
+EXE = HERE.parents[1] / ".cache/tv2_hoang/press"
+# Several markers may be solved at once, so one marker never takes the whole machine.
+THREADS = int(os.environ.get("PRESS_THREADS") or max(1, (os.cpu_count() or 1) // 4))
+
+
+def build():
+    src = HERE / "press.cpp"
+    if EXE.exists() and EXE.stat().st_mtime >= src.stat().st_mtime:
+        return
+    EXE.parent.mkdir(parents=True, exist_ok=True)
+    # Two processes may build at the same time: each writes its own file, then renames.
+    fresh = EXE.with_name(f"press-{os.getpid()}")
+    line = ["c++", "-std=c++17", "-O3", "-ffp-contract=off", "-fopenmp-simd"]
+    line += ["-fno-math-errno", "-fno-trapping-math", "-pthread", str(src)]
+    line += ["-o", str(fresh)]
+    if subprocess.run([*line, "-march=native"], capture_output=True).returncode:
+        subprocess.run(line, check=True)
+    fresh.replace(EXE)
+
+
+def outline(vertices):
+    return f"{len(vertices)} " + " ".join(f"{x!r} {y!r}" for x, y in vertices)
 
 
 def nest_marker(
@@ -15,6 +49,80 @@ def nest_marker(
     report=None,
     cancel=None,
 ):
-    return start.nest_marker(
-        data, ratio, mode, angles, max_length, locks, seconds, report, cancel
+    end = time.monotonic() + seconds
+    build()
+    angles, sets = angles or {}, sets_of(ratio)
+    shapes = {(p["id"], p["size"]): p["vertices"] for p in data["pieces"]}
+    index = {key: i for i, key in enumerate(shapes)}
+    held, kit = defaultdict(list), {}
+    for p in locks:
+        key = p["piece_id"], p["size"]
+        held[p["set_id"], key].append(p)
+        kit[p["set_id"]] = pose(shapes[key], p["vertices"])
+    items, rows = [], []
+    for sid, size in sets.items():
+        for p in data["pieces"]:
+            if p["size"] != size:
+                continue
+            key = p["id"], size
+            for _ in range(p["quantity"]):
+                if held[sid, key]:
+                    lock = held[sid, key].pop()
+                    turned = pose(shapes[key], lock["vertices"]) == 180
+                    (x, y), (u, v) = lock["vertices"][0], shapes[key][0]
+                    x, y = (x + u, y + v) if turned else (x - u, y - v)
+                    items.append((sid, key, lock))
+                    rows.append(f"{index[key]} {turned:d} 1 0 {x!r} {y!r}")
+                    continue
+                angle, both = 0, False
+                if mode == "kit_one_way":  # half of the kits stand the other way
+                    angle = kit.get(sid, 180 * (sid % 2))
+                elif mode == "free":
+                    angle = angles.get(p["id"])
+                    both = angle is None
+                items.append((sid, key, None))
+                rows.append(f"{index[key]} {angle == 180:d} 0 {both:d} 0 0")
+    left = end - time.monotonic() - 0.25
+    head = (
+        f"{data['W']!r} {max_length or 0} {left} {THREADS} 1 {len(shapes)} {len(rows)}"
     )
+    best = None
+
+    def placed(line):
+        v, out = list(map(float, line.split())), []
+        for k, (sid, key, lock) in enumerate(items):
+            rot, x, y = v[3 * k : 3 * k + 3]
+            s = -1 if rot else 1
+            moved = [[round(s * a + x, 5), round(s * b + y, 5)] for a, b in shapes[key]]
+            new = dict(set_id=sid, size=key[1], piece_id=key[0], vertices=moved)
+            out.append(lock or new)
+        return out
+
+    job = subprocess.Popen(
+        [str(EXE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    lines = queue.Queue()
+
+    def listen():
+        for line in job.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=listen, daemon=True).start()
+    try:
+        job.stdin.write("\n".join([head, *map(outline, shapes.values()), *rows, ""]))
+        job.stdin.close()
+        while time.monotonic() < end and not (cancel and cancel()):
+            try:
+                line = lines.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            best = placed(line)
+            if report:
+                report(best)
+    finally:
+        job.kill()
+        job.wait()
+    return best
