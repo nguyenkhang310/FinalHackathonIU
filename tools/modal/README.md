@@ -44,6 +44,25 @@ python tools/modal/tb.py .cache/modal/*.csv
 
 Mỗi lượt đo có thêm bảng tóm tắt ở cuối: điểm từng chế độ, số ô hỏng, số ô chưa đủ 3 phương án, lượt lâu nhất.
 
+## Web trên Modal
+
+```bash
+npm ci && npm run data && npm run app && npm run build
+modal deploy tools/modal/web.py                          # in ra địa chỉ web
+python tools/modal/do_web.py https://<địa chỉ web>       # 80 lớp, bàn 8.000 mm, 190 giây
+```
+
+Đo ngày 27/12/2026, 11 tệp × 3 chế độ, 190 giây mỗi ô, 8 nhân, khổ gốc. Mọi ô hợp lệ và đủ 3 phương án:
+
+| Cách đo | Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | Trung bình |
+|---|---|---|---|---|
+| `do_web.py`, qua trang web | 86,69 | 88,85 | 89,44 | **88,33** |
+| `do_modal.py`, `btc 1500` | 86,54 | 88,60 | 89,42 | 88,19 |
+| `do_modal.py`, để trống giới hạn | 86,62 | 88,85 | 89,56 | 88,34 |
+
+- **Máy không bị thu hồi:** máy giá thường có thể bị Modal lấy lại giữa chừng, lượt tính chạy lại từ đầu. `web.py` dùng `nonpreemptible=True`, đắt gấp ba.
+- **Đừng đưa bản mới lên khi có người đang tính:** lượt đang chạy sẽ hỏng.
+
 ## So hai bản mã
 
 Muốn biết một thay đổi có tốt hơn không thì đo cả hai bản **trong cùng một lệnh**. Hai lần chạy cùng một mã vẫn lệch nhau khoảng 0,1 đến 0,3 điểm. Mỗi máy chạy lần lượt cả hai bản trên cùng một ô, nên máy nhanh hay chậm không làm lệch phép so.
