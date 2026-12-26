@@ -21,6 +21,21 @@ Bốn người viết bốn thuật toán cho **cùng một hàm**, đo bằng c
 
 Trên máy chủ có đủ 4 nhân cho mỗi sơ đồ, TV3 đạt 87,04% trong 60 giây, trung bình sáu lượt. TV2 và TV4 ghi số đo trong README của nhánh, đo trên máy khác nên không đặt chung bảng.
 
+### Cả đơn hàng
+
+Một đơn phải giác nhiều sơ đồ trong cùng thời gian, nên số này thấp hơn số của một sơ đồ. Đo trên máy chủ, 4 nhân, cách lập kế hoạch trong `core/plan.py`.
+
+| Kế hoạch | Thời gian | Số trường hợp | Chung |
+|---|---|---:|---:|
+| Cách cũ | 60 giây | 33, hai lượt | 86,16% |
+| Hiện tại: thử ba phương án rồi dồn thời gian cho phương án tốt nhất | 60 giây | 33, hai lượt | **86,63%** |
+| Hiện tại | 60 giây | 24 | 86,44% |
+| Hiện tại | 300 giây | 24, một lượt | **87,11%** |
+
+Hai dòng cuối dùng cùng 24 trường hợp: mười tệp ở `kit_one_way` và `free`, bốn tệp khó ở `one_way`.
+
+Đã thử mà không hơn khi chạy lại: bốn phương án thay vì ba, loại dần qua nhiều vòng, ưu tiên số bộ chẵn cho quần dài, bỏ sơ đồ to với mẫu mảnh ngắn, một nhân cho mỗi sơ đồ nhưng lâu gấp bốn. Dùng 16 nhân trong 60 giây chỉ hơn 4 nhân 0,17 điểm.
+
 ## Hàm phải viết
 
 Mỗi thuật toán là một thư mục có `algorithm.py`. `core/nest.py` tự tìm thấy thư mục mới. Giữ nguyên tên và tham số:

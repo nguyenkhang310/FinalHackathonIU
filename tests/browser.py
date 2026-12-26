@@ -503,7 +503,7 @@ def cloth(browser, url):
     flat, moved = table(2400, 900), table(2400, 850, (40, -25), 1, seed=1)
     with visit(browser, url) as page:
         put(page, DATA, "vai.json")
-        page.get_by_label("Chiều dài bàn cắt").fill("2000")
+        page.get_by_label("Chiều dài bàn cắt").fill("1500")
         page.get_by_label("Thời gian", exact=True).select_option("10")
         page.get_by_role("button", name="Tối ưu").click()
         valid(page)
@@ -541,7 +541,7 @@ def cloth(browser, url):
         valid(page)
         top = float(page.get_by_label("Biên trên").input_value())
         assert top == 380, top
-        saved(page, DATA, "free", True, {"max_length": 2000}, {"top": top, "bottom": 0})
+        saved(page, DATA, "free", True, {"max_length": 1500}, {"top": top, "bottom": 0})
         fits(page)
 
     # The same page with a camera that Chrome plays from a file.

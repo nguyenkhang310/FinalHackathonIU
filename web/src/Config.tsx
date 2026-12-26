@@ -141,7 +141,7 @@ function WidthField(p: {
 }
 
 export const times = {
-  plan: [10, 30, 60, 120, 300],
+  plan: [10, 30, 60, 120, 300, 600],
   marker: [5, 10, 20, 60, 120],
 };
 export type Kind = "plan" | "marker";
