@@ -70,11 +70,12 @@ def newest(source):
 
 
 def dated(path):
-    """Time of the last change, 0 for a file that is not there."""
+    """Time of the last change, before any other for a file that is not there. Sources
+    from an archive can be dated 0."""
     try:
         return path.stat().st_mtime
     except FileNotFoundError:
-        return 0
+        return -1
 
 
 def settled(name):
