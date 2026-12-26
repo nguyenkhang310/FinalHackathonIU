@@ -143,6 +143,13 @@ def flow(browser, url, mode):
         alert = page.locator(".issues")
         expect(alert).to_contain_text(re.compile(rf"bộ {kit}\b.*{name}"))
         expect(page.get_by_role("button", name="Tải JSON")).to_be_disabled()
+        # It stays on top when a new margin makes many other pieces wrong.
+        page.get_by_label("Biên dưới").fill("60")
+        expect(alert.locator("button").nth(1)).to_be_visible()
+        expect(alert.locator("button").first).to_contain_text(
+            f"thiếu 1 chi tiết {name}"
+        )
+        page.get_by_label("Biên dưới").fill("0")
         page.get_by_role("button", name="Hoàn tác").click()
         valid(page)
 

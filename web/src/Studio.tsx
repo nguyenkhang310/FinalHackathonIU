@@ -62,7 +62,15 @@ export function Studio({
     editable = !busy && !moving && !!doc;
   const item = editable ? items.find((p) => p.key === selected) : undefined;
   const judged = report?.markers[desk.at],
-    errors = busy ? [] : (report?.errors ?? []);
+    errors = useMemo(() => {
+      // An incomplete kit comes first, then the marker on the screen.
+      const here = `Sơ đồ ${shown?.marker_id}:`;
+      const rank = (e: string) =>
+        (e.includes("thiếu") ? 0 : 2) + (e.startsWith(here) ? 0 : 1);
+      return busy
+        ? []
+        : [...(report?.errors ?? [])].sort((a, b) => rank(a) - rank(b));
+    }, [busy, report, shown?.marker_id]);
   const { mode, margin } = settings;
   const fixed = item && mode === "free" ? settings.angles[item.piece_id] : null;
   const locks = items.filter((p) => p.lock).length;
