@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 
+from core import ratio_model
 from core.check import TOL, marker_length, validate
 from core.data import kit_areas, sets_of
 from core.metrics import metrics
@@ -113,6 +114,14 @@ class Pool:
         self.floor = np.maximum(self.ideal, reach)
         self.bad = self.floor > self.table
         self.final = np.zeros(len(self.kits), bool)  # as short as can be
+
+    def hint(self, points):
+        """Guesses of a model that has seen markers of other garments. It knows better
+        than the formula how the ratios differ, not how much cloth this order needs."""
+        level = np.log(self.guess / self.ideal).mean()
+        cloth = self.ideal * np.exp(level - points / (100 / LOOSE))
+        self.guess = np.maximum(cloth, self.floor)
+        self.long = (self.guess > self.table) & (self.kits.sum(1) > 1)
 
     def allowed(self, kits):
         """Layers of these markers that the order has room for."""
@@ -375,6 +384,11 @@ def make_plans(
     pool, lanes = Pool(data, limits, margin), worker_count()
     last = min(LAST, LATE * seconds)
     end = begin + seconds - last
+    work, close = (1 - GO_ON) * (seconds - last) * lanes, end - GO_ON * seconds
+    each = max(SHORT, LONG * math.sqrt(work / ALL))  # core seconds for a hundred pieces
+    points = ratio_model.guess(data, pool.kits, mode, each)
+    if points is not None:
+        pool.hint(points)
 
     def nest(i, budget, workers=1, start=None, ready=None):
         with lock:
@@ -403,11 +417,7 @@ def make_plans(
     if not (first := pool.queue()):
         return []
     queue = [i for i in first if i not in pool.done]
-    work, close = (1 - GO_ON) * (seconds - last) * lanes, end - GO_ON * seconds
-    each = min(
-        max(SHORT, LONG * math.sqrt(work / ALL)),
-        work / TRIES / (pool.pieces[first].mean() / 100),
-    )
+    each = min(each, work / TRIES / (pool.pieces[first].mean() / 100))
     size = each * pool.pieces / 100  # core seconds for one try
     team = max(1, min(TEAM, lanes, int(size[first].mean() / WAIT)))
     teams = [team + (k < lanes % team) for k in range(lanes // team)]

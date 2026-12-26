@@ -1,0 +1,85 @@
+{
+ "inputs": [
+  "pieces",
+  "shapes",
+  "pieces_per_shape",
+  "turns",
+  "width",
+  "length_over_width",
+  "longest_over_length",
+  "area_1",
+  "length_1",
+  "height_1",
+  "fill_1",
+  "area_2",
+  "length_2",
+  "height_2",
+  "fill_2",
+  "area_3",
+  "length_3",
+  "height_3",
+  "fill_3",
+  "area_5",
+  "length_5",
+  "height_5",
+  "fill_5",
+  "area_8",
+  "length_8",
+  "height_8",
+  "fill_8",
+  "mean_length",
+  "mean_height",
+  "mean_fill",
+  "outline",
+  "lean_x",
+  "lean_y",
+  "large_share",
+  "small_count",
+  "rows_fill",
+  "height_left",
+  "mix",
+  "large_count",
+  "kits",
+  "kits_odd",
+  "sizes",
+  "mode",
+  "effort",
+  "one_over_kits"
+ ],
+ "keep": 0.25,
+ "lectra": {
+  "tasks": 65744,
+  "mean_error_on_its_test": 1.57
+ },
+ "own": {
+  "markers": 6468,
+  "cases": 539,
+  "garments": 270
+ },
+ "on_new_garments": {
+  "formula": {
+   "match": 0.577,
+   "error": 2.84
+  },
+  "keep 0": {
+   "match": 0.612,
+   "error": 2.17
+  },
+  "keep 0.25": {
+   "match": 0.613,
+   "error": 2.12
+  },
+  "keep 0.5": {
+   "match": 0.605,
+   "error": 2.12
+  },
+  "keep 0.75": {
+   "match": 0.589,
+   "error": 2.16
+  },
+  "keep 1": {
+   "match": 0.572,
+   "error": 2.21
+  }
+ }
+}

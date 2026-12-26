@@ -34,7 +34,7 @@ vol = modal.Volume.from_name("shipcode-do", create_if_missing=True)
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("g++", "procps")
-    .pip_install("numpy==2.5.5", "shapely==2.2.0", "scipy==1.18.1", "pydantic")
+    .pip_install("numpy==2.5.5", "shapely==2.2.0", "scipy==1.18.1", "pydantic", "lightgbm==4.6.0")
     .env({"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
 )
 # Máy trên Modal không cùng loại CPU, nên không dùng -march=native.
@@ -173,11 +173,11 @@ def child():
 
 
 def pack(src):
-    """core, algorithms, baseline của một cây mã, kèm mã băm để biên dịch một lần."""
+    """core, algorithms, baseline, models/ratio của một cây mã, kèm mã băm để biên dịch một lần."""
     buf = io.BytesIO()
     skip = {".cache", "__pycache__", ".venv", "node_modules"}
     with tarfile.open(fileobj=buf, mode="w") as t:
-        for top in ("core", "algorithms", "baseline"):
+        for top in ("core", "algorithms", "baseline", "models/ratio"):
             for f in sorted(Path(src, top).rglob("*")):
                 if f.is_file() and not skip & set(f.parts[len(Path(src).parts):]):
                     info = tarfile.TarInfo(f.relative_to(src).as_posix())
