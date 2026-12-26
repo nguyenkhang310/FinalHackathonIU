@@ -11,7 +11,7 @@ import { AppState, AccessibilityInfo, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 import { readTheme, saveTheme } from "./theme";
 import { persist, restore } from "./storage";
-import { receive, TicketError, update } from "./client";
+import { receive, tellWidth, TicketError, update } from "./client";
 import {
   keepSnapshot,
   kitsOf,
@@ -300,6 +300,13 @@ const useController = () => {
     blocked,
     reload: () => open(ticket, true),
     mark: (id: number) => sync(nextProgress(sheet, id)),
+    measured: (width: number | null) =>
+      transact(async () => {
+        const now = current.current;
+        const { cloth } = await tellWidth(now.ticket, width);
+        await save({ ...now, sheet: { ...now.sheet, cloth } });
+        feedback();
+      }),
     report: (issue: string, at: number | null) =>
       sync({
         completed: sheet.completed,

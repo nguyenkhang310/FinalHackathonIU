@@ -4,17 +4,19 @@ import {
   ApiError,
   errorText,
   keepLocks,
+  modes,
   renumber,
   sizes,
   split,
   toItems,
-  toLocks,
+  toPlaced,
   toMarkers,
   toResult,
   total,
   type Job,
   type Marker,
   type Metrics,
+  type Mode,
   type Ratio,
   type Report,
   type Settings,
@@ -35,7 +37,12 @@ export type Doc = {
   checked: { markers: Marker[]; settings: string } | null;
   report: Report | null;
 };
-type Target = { doc: number; markers: number[] };
+type Target = {
+  doc: number;
+  markers: number[];
+  /** Seconds for a whole new plan when the kits no longer fit on the table. */
+  replan?: number;
+};
 let ids = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -55,6 +62,42 @@ const signature = (s: Settings, kind: "plan" | "marker", ratio: Ratio) =>
     { ...s, limits: { ...s.limits, max_layers: null } },
     kind === "marker" && sizes.map((k) => ratio[k] ?? 0),
   ]);
+
+/** The layer limit only splits spreads. It needs no new nesting. */
+const resplit = (list: Doc[], most: number) =>
+  list.map((d) => {
+    const next = d.markers.map((m) => {
+      const sum = m.spreads.reduce((a, b) => a + b, 0),
+        spreads = split(sum, most);
+      return spreads.join() === m.spreads.join() ? m : { ...m, spreads };
+    });
+    return next.every((m, i) => m === d.markers[i])
+      ? d
+      : {
+          ...d,
+          markers: next,
+          suggested: d.suggested && { ...d.suggested, max_layers: most },
+        };
+  });
+const bestOf = (docs: Doc[]) =>
+  docs.reduce(
+    (at, d, i) =>
+      (d.report?.metrics?.efficiency ?? -1) >
+      (docs[at].report?.metrics?.efficiency ?? -1) + 1e-9
+        ? i
+        : at,
+    0,
+  );
+/** What one rotation mode reached, for the switch and the comparison. */
+export type Reached = {
+  efficiency: number;
+  fabric: number;
+  markers: number;
+  minutes: number;
+  /** Other settings have changed since. */
+  old: boolean;
+};
+type Shelf = { docs: Doc[]; index: number; at: number; note: string };
 
 export function useDesk(
   kind: "plan" | "marker",
@@ -145,27 +188,43 @@ export function useDesk(
     };
   }, [waiting, source, key, rules, kind, change, notify]);
 
-  // The layer limit only splits spreads. It needs no new nesting.
   const most = rules.limits.max_layers ?? layers;
   useEffect(() => {
-    if (kind !== "plan") return;
-    setDocs((list) =>
-      list.map((d) => {
-        const next = d.markers.map((m) => {
-          const sum = m.spreads.reduce((a, b) => a + b, 0),
-            spreads = split(sum, most);
-          return spreads.join() === m.spreads.join() ? m : { ...m, spreads };
-        });
-        return next.every((m, i) => m === d.markers[i])
-          ? d
-          : {
-              ...d,
-              markers: next,
-              suggested: d.suggested && { ...d.suggested, max_layers: most },
-            };
-      }),
-    );
+    if (kind === "plan") setDocs((list) => resplit(list, most));
   }, [most, kind]);
+
+  // Each rotation mode keeps its own result, so that a number on the screen always
+  // belongs to the mode that is chosen.
+  const shelf = useRef(new Map<Mode, Shelf>());
+  const swap = (to: Mode) => {
+    shelf.current.set(settings.mode, { docs, index, at, note });
+    const kept = shelf.current.get(to);
+    turn.current++;
+    setDocs(
+      kept ? (kind === "plan" ? resplit(kept.docs, most) : kept.docs) : [],
+    );
+    setIndex(kept?.index ?? 0);
+    setAt(kept?.at ?? 0);
+    setNote(kept?.note ?? "");
+    setJob(null);
+    setError("");
+  };
+  const reached = (mode: Mode): Reached | null => {
+    const list =
+      mode === settings.mode ? docs : (shelf.current.get(mode)?.docs ?? []);
+    const d = list[bestOf(list)] as Doc | undefined,
+      m = d?.report?.metrics;
+    if (!d || !m) return null;
+    return {
+      efficiency: m.efficiency,
+      fabric: m.fabric,
+      markers: m.marker_count,
+      minutes: d.minutes,
+      old:
+        d.made !==
+        signature(effective({ ...settings, mode }, kind), kind, ratio),
+    };
+  };
 
   const finish = useCallback(
     (done: Job, input: Source, wish: Target | null, from: string) => {
@@ -285,14 +344,17 @@ export function useDesk(
       const marker = live ? live.markers[wish!.markers[0]] : null;
       const kindNow = marker || kind === "marker" ? "marker" : "plan";
       const want = kind === "marker" ? ratio : (marker?.ratio ?? {});
-      let locks: ReturnType<typeof toLocks> = [];
+      let locks: ReturnType<typeof toPlaced> = [],
+        start = locks;
       if (marker) {
-        const held = marker.items.filter((p) => p.lock);
-        const kept =
-          kind === "marker" ? renumber(held, marker.ratio, want) : held;
-        if (kept.length < held.length)
+        const old = marker.items,
+          now = kind === "marker" ? renumber(old, marker.ratio, want) : old;
+        const kept = now.filter((p) => p.lock);
+        if (kept.length < old.filter((p) => p.lock).length)
           notify("Bộ bị bớt có mảnh khóa. Mảnh đó được bỏ khóa.");
-        locks = toLocks(kept);
+        locks = toPlaced(kept);
+        // The solver goes on from what is on the screen.
+        start = toPlaced(now);
       }
       setJob({
         id: "",
@@ -316,14 +378,21 @@ export function useDesk(
           data: source.data,
           settings: rules,
           seconds,
-          ...(kindNow === "marker" ? { ratio: want, locks } : {}),
+          ...(kindNow === "marker" ? { ratio: want, locks, start } : {}),
         });
         if (mine !== turn.current) return;
         setJob((j) => j && { ...j, id });
         const last = await follow(id, source, wish, made);
         // Several markers wait for their turn when the cloth has changed.
         if (last?.status === "done" && wish && wish.markers.length > 1)
-          setQueue({ doc: wish.doc, markers: wish.markers.slice(1), seconds });
+          setQueue({
+            wish: { ...wish, markers: wish.markers.slice(1) },
+            seconds,
+          });
+        if (last?.status === "failed" && wish?.replan) {
+          notify("Số bộ cũ không còn vừa bàn cắt. Đang lập lại kế hoạch.");
+          setQueue({ wish: null, seconds: wish.replan });
+        }
       } catch (e) {
         if (mine !== turn.current) return;
         setJob((j) => j && { ...j, status: "failed" });
@@ -332,13 +401,14 @@ export function useDesk(
     },
     [source, docs, kind, ratio, rules, made, follow, notify],
   );
-  const [queue, setQueue] = useState<(Target & { seconds: number }) | null>(
-    null,
-  );
+  const [queue, setQueue] = useState<{
+    wish: Target | null;
+    seconds: number;
+  } | null>(null);
   useEffect(() => {
     if (!queue) return;
     setQueue(null);
-    void launch(queue.seconds, { doc: queue.doc, markers: queue.markers });
+    void launch(queue.seconds, queue.wish);
   }, [queue, launch]);
 
   const stop = useCallback(async () => {
@@ -355,6 +425,7 @@ export function useDesk(
 
   const clear = useCallback(() => {
     turn.current++;
+    shelf.current.clear();
     setDocs([]);
     setJob(null);
     setNote("");
@@ -396,14 +467,7 @@ export function useDesk(
     };
   }, [busy, job?.live, source]);
   // The most efficient plan. Hand edits can change which one it is.
-  const best = docs.reduce(
-    (at, d, i) =>
-      (d.report?.metrics?.efficiency ?? -1) >
-      (docs[at].report?.metrics?.efficiency ?? -1) + 1e-9
-        ? i
-        : at,
-    0,
-  );
+  const best = bestOf(docs);
   const report = doc?.report ?? null;
   const metrics: Metrics | null = report?.metrics
     ? { ...report.metrics, minutes: doc!.minutes }
@@ -432,6 +496,13 @@ export function useDesk(
     metrics,
     /** True until the check of the current layout has come back. */
     checking: !!doc && waiting?.id === doc.id,
+    /** Every layout of this mode has been checked. */
+    settled: docs.every((d) => d.checked?.markers === d.markers),
+    /** Take the result of another rotation mode. Call it before the mode changes. */
+    swap,
+    reached: Object.fromEntries(
+      (Object.keys(modes) as Mode[]).map((m) => [m, reached(m)]),
+    ) as Record<Mode, Reached | null>,
     /** Changes when a setting that needs a new nesting changes. */
     made,
     stale: !!doc && doc.made !== made,

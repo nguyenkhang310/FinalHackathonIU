@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field, StrictInt
+from pydantic import Field, FiniteFloat, StrictInt
 
 from .jobs import Strict
 
@@ -91,8 +91,11 @@ def issue(owner, name, data, settings, result, metrics):
         completed=[],
         issue="",
         issueAt=None,
+        cloth=None,
     )
-    plan = gzip.compress(json.dumps(result["placements"]).encode(), 1)
+    # The outlines at 0° let the app draw the finished garment.
+    plan = dict(placements=result["placements"], patterns=data["pieces"])
+    plan = gzip.compress(json.dumps(plan).encode(), 1)
     if len(plan) > 6 * 1024 * 1024:
         raise HTTPException(413, "Kế hoạch quá lớn để chuyển sang điện thoại.")
     token = secrets.token_hex(24)
@@ -121,8 +124,9 @@ def show(request: Request, plan: bool = False):
     with lock:
         out = visible(read(folder))
         if plan:
-            blob = gzip.decompress((folder / "plan.gz").read_bytes())
-            out["placements"] = json.loads(blob)
+            stored = json.loads(gzip.decompress((folder / "plan.gz").read_bytes()))
+            # Tickets from before the 3D view hold the placements only.
+            out |= stored if isinstance(stored, dict) else dict(placements=stored)
     return out
 
 
@@ -154,6 +158,28 @@ def progress(request: Request, change: Progress):
                 409, "Tiến độ đã đổi trên thiết bị khác. Hãy tải lại phiếu."
             )
         state.update(new, revision=state["revision"] + 1)
+        save(folder, state)
+        return visible(state)
+
+
+class Cloth(Strict):
+    """Width measured at the table. Null when the cloth is back to its full width."""
+
+    width: FiniteFloat | None = Field(gt=0, le=1e5)
+
+
+@router.post("/api/ticket/cloth")
+def cloth(request: Request, seen: Cloth):
+    folder = folder_of(request)
+    with lock:
+        state = read(folder)
+        if seen.width is not None and seen.width > state["W"]:
+            raise HTTPException(422, "Khổ vải đo được không thể lớn hơn khổ của đơn.")
+        note = None
+        if seen.width is not None and seen.width < state["W"]:
+            note = dict(width=seen.width, at=int(time.time()))
+        # Apart from the progress, so it never clashes with a spread being ticked.
+        state["cloth"] = note
         save(folder, state)
         return visible(state)
 

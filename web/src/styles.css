@@ -166,9 +166,6 @@ h2 {
   gap: 9px;
   font-weight: 700;
 }
-h2 svg {
-  color: var(--accent);
-}
 svg:not(.fabric svg) {
   width: 19px;
   height: 19px;
@@ -522,6 +519,10 @@ nav hr {
   font-weight: 500;
   gap: 12px;
   margin: 3px 0;
+}
+/* The list scrolls, so a ring outside the item would be cut off. */
+.navitem:focus-visible {
+  outline-offset: -3px;
 }
 .navitem svg {
   transition: transform 0.27s var(--ease);

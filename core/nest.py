@@ -1,9 +1,11 @@
 """Run one member's nest_marker and judge what it returns.
 
 nest_marker(data, ratio, mode, angles, max_length, locks, seconds, report, cancel)
-returns the placements of one marker, or None. See algorithms/README.md."""
+returns the placements of one marker, or None. See algorithms/README.md.
+An algorithm may also take `start`, a marker of the same kits to go on from."""
 
 import importlib
+import inspect
 import time
 
 from .check import TOL, check_marker, marker_length
@@ -16,6 +18,17 @@ def algorithm(name):
     if name == "start":
         return importlib.import_module("core.start").nest_marker
     return importlib.import_module(f"algorithms.{name}.algorithm").nest_marker
+
+
+def build(name):
+    """Compile the programs of an algorithm, if it has any, before it is needed."""
+    module = "core.start" if name == "start" else f"algorithms.{name}.algorithm"
+    getattr(importlib.import_module(module), "build", lambda: None)()
+
+
+def goes_on(nest_marker):
+    """True for an algorithm that can go on from a marker instead of a new one."""
+    return "start" in inspect.signature(nest_marker).parameters
 
 
 def shifted(items, dy):
@@ -36,6 +49,7 @@ def run(
     seconds=30,
     report=None,
     cancel=None,
+    start=None,
 ):
     """Keep the shortest valid marker among those reported and returned.
 
@@ -74,6 +88,7 @@ def run(
             if report:
                 report(best)
 
+    more = {"start": shifted(start, -low)} if start and goes_on(nest_marker) else {}
     judge(
         nest_marker(
             inner,
@@ -85,6 +100,7 @@ def run(
             seconds=seconds,
             report=judge,
             cancel=cancel,
+            **more,
         )
     )
     took = time.monotonic() - begin
@@ -102,4 +118,4 @@ def same(a, b):
     )
 
 
-__all__ = ["MEMBERS", "algorithm", "run", "sets_of"]
+__all__ = ["MEMBERS", "algorithm", "build", "goes_on", "run", "sets_of"]

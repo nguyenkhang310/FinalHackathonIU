@@ -36,6 +36,21 @@ export type Progress = {
   completed: number[];
   issue: string;
   issueAt?: number | null;
+  /** Width the table measured, when the cloth is narrower than the order. */
+  cloth?: { width: number; at: number } | null;
+};
+/** The cloth in a picture of the table. Corners are fractions of the picture. */
+export type Look = {
+  size: XY;
+  corners: XY[];
+  sure: number;
+  matrix: number[];
+  length: number;
+  lost: number;
+  angle: number;
+  shift: XY;
+  blur: number;
+  out: boolean;
 };
 export type Sheet = Progress & {
   name: string;
@@ -50,6 +65,14 @@ export type Sheet = Progress & {
   markers: Marker[];
   spreads: Spread[];
   placements: Piece[];
+  /** Outlines as in the pattern file. Older tickets do not have them. */
+  patterns?: Pattern[];
+};
+export type Pattern = {
+  id: string;
+  size: Size;
+  quantity: number;
+  vertices: XY[];
 };
 export type Snapshot = { ticket: string; sheet: Sheet; pending: boolean };
 
@@ -233,4 +256,81 @@ export function hit(view: View, x: number, y: number, rotated: boolean) {
   const u = rotated ? y * view.L : x * view.L,
     v = rotated ? x * view.W : (1 - y) * view.W;
   return view.items.find((i) => contains(i.piece.vertices, u, v));
+}
+
+/** The marker drawn on a picture, and the pieces that do not lie on the cloth. */
+export function layOn(view: View, look: Look, width: number, top: number) {
+  const m = look.matrix,
+    [w, h] = look.size;
+  const at = ([x, y]: XY) => {
+    const z = m[6] * x + m[7] * y + m[8];
+    const u = ((m[0] * x + m[1] * y + m[2]) / z) * w,
+      v = ((m[3] * x + m[4] * y + m[5]) / z) * h;
+    return u.toFixed(1) + " " + v.toFixed(1);
+  };
+  const path = (v: XY[]) => "M" + v.map(at).join("L") + "Z";
+  const end = look.length + look.blur,
+    off: number[] = [],
+    paths = { S: "", M: "", L: "", XL: "", off: "" };
+  for (const { piece, index } of view.items) {
+    const bad = piece.vertices.some(
+      ([x, y]) => y > width - top + 0.01 || x > end,
+    );
+    if (bad) off.push(index);
+    paths[bad ? "off" : piece.size] += path(piece.vertices);
+  }
+  const frame = path([
+    [0, 0],
+    [view.L, 0],
+    [view.L, width],
+    [0, width],
+  ]);
+  return { off, paths, frame };
+}
+/** 1.470 is one thousand four hundred and seventy in Vietnamese. */
+export function readWidth(text: string) {
+  const s = text.trim();
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))
+    return Number(s.replaceAll(".", "").replace(",", "."));
+  return s ? Number(s.replace(",", ".")) : NaN;
+}
+
+/** The ticket as the 3D page reads it: an order file and its result. */
+export function filmOf(s: Sheet, marker_id: number) {
+  let pieces = s.patterns;
+  if (!pieces) {
+    // Without the pattern file, one piece of each kind stands for it.
+    const kinds = new Map<string, Pattern>();
+    for (const p of s.placements) {
+      const key = p.piece_id + "|" + p.size,
+        kit = p.marker_id + "|" + p.set_id;
+      const own = kinds.get(key) as (Pattern & { kit: string }) | undefined;
+      if (!own)
+        kinds.set(key, {
+          id: p.piece_id,
+          size: p.size,
+          quantity: 1,
+          vertices: p.vertices,
+          kit,
+        } as Pattern);
+      else if (own.kit === kit) own.quantity++;
+    }
+    pieces = [...kinds.values()];
+  }
+  return {
+    data: { W: s.W, order: s.order, pieces },
+    result: {
+      markers: s.markers.map((m) => ({
+        marker_id: m.marker_id,
+        spreads: s.spreads
+          .filter((p) => p.marker_id === m.marker_id)
+          .map((p) => p.layers),
+      })),
+      placements: s.placements,
+    },
+    marker: Math.max(
+      0,
+      s.markers.findIndex((m) => m.marker_id === marker_id),
+    ),
+  };
 }

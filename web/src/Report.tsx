@@ -40,9 +40,7 @@ export function Report({
   return (
     <>
       <div className="report-bar">
-        <p className="note">
-          Trong hộp thoại in, chọn “Lưu thành PDF” và khổ giấy A4 ngang.
-        </p>
+        <p className="note">Khổ giấy A4 ngang</p>
         <button className="btn primary" onClick={() => window.print()}>
           <Printer />
           In hoặc lưu PDF
@@ -113,14 +111,11 @@ export function Report({
               items={m.items}
               margin={margin}
               length={reach(m.items)}
+              names
             />
           </section>
         ))}
-        <footer>
-          Kế hoạch và sơ đồ do phần mềm SeamNest đề xuất, đã qua kiểm tra hình
-          học và số lượng. Người phụ trách xem lại trước khi cắt. Mũi tên và số
-          độ trên mảnh là chiều đặt so với tệp rập.
-        </footer>
+        <footer>Mũi tên trên mảnh là chiều đặt so với tệp rập.</footer>
       </article>
     </>
   );

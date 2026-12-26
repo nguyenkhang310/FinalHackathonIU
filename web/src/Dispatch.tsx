@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   api,
   errorText,
+  fmt,
   type Result,
   type Settings,
   type Source,
@@ -16,7 +17,11 @@ type Status = {
   issue: string;
   issueAt: number | null;
   expires: number;
+  /** Width the table measured, when the cloth is narrower than the order. */
+  cloth: { width: number; at: number } | null;
 };
+/** The code of the ticket and the plan it was made from. */
+export type Pass = { token: string; sent: string };
 const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
 export function Dispatch({
   source,
@@ -24,15 +29,28 @@ export function Dispatch({
   result,
   inspect,
   notify,
+  ready,
+  pass,
+  setPass,
+  top,
+  own,
+  refit,
 }: {
   source: Source;
   settings: Settings;
   result: Result;
   inspect: (i: number) => void;
   notify: (s: string) => void;
+  /** The plan has no errors and may go to the table. */
+  ready: boolean;
+  /** Kept outside, so that leaving this page does not lose the ticket. */
+  pass: Pass | null;
+  setPass: (p: Pass | null) => void;
+  top: number;
+  own: number;
+  refit: (width: number) => void;
 }) {
-  const [token, setToken] = useState("");
-  const [sent, setSent] = useState("");
+  const { token, sent } = pass ?? { token: "", sent: "" };
   const [status, setStatus] = useState<Status>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,7 +65,7 @@ export function Dispatch({
     return () => dialog.close();
   }, [show]);
   useEffect(() => {
-    if (!token || !show) return;
+    if (!token) return;
     let closed = false,
       timer: number;
     const poll = async () => {
@@ -58,7 +76,7 @@ export function Dispatch({
         });
         if (closed) return;
         if (r.status === 410) {
-          setToken("");
+          setPass(null);
           setStatus(undefined);
           setMessage("Phiếu đã hết hạn hoặc bị thu hồi.");
           return;
@@ -73,14 +91,25 @@ export function Dispatch({
         if (!closed) setMessage("Đang kết nối lại với xưởng…");
       }
       if (!closed)
-        timer = window.setTimeout(poll, document.hidden ? 15000 : 2500);
+        timer = window.setTimeout(
+          poll,
+          document.hidden ? 15000 : show ? 2500 : 5000,
+        );
     };
     void poll();
     return () => {
       closed = true;
       clearTimeout(timer);
     };
-  }, [token, show]);
+  }, [token, show, setPass]);
+  // The table measured a narrower cloth, or the cloth is back to its full width.
+  const width = status ? (status.cloth?.width ?? source.data.W) : null;
+  const wanted = width === null ? top : own + source.data.W - width;
+  const narrow = !!status?.cloth && Math.abs(wanted - top) > 0.01;
+  const told = status?.cloth?.at;
+  useEffect(() => {
+    if (told) notify("Xưởng vừa gửi khổ vải đo được. Mở phiếu để xem.");
+  }, [told, notify]);
   async function create() {
     setBusy(true);
     setMessage("");
@@ -91,9 +120,8 @@ export function Dispatch({
         settings,
         result,
       });
-      setSent(current);
       setStatus(data);
-      setToken(data.token);
+      setPass({ token: data.token, sent: current });
     } catch (e) {
       setMessage(errorText(e));
     } finally {
@@ -109,7 +137,7 @@ export function Dispatch({
         headers: { Authorization: "Bearer " + token },
       });
       if (!r.ok && r.status !== 410) throw Error("Chưa thu hồi được phiếu.");
-      setToken("");
+      setPass(null);
       setStatus(undefined);
       setShow(false);
       notify("Đã thu hồi phiếu cắt.");
@@ -123,6 +151,7 @@ export function Dispatch({
     <>
       <button
         className="link dispatch-button"
+        disabled={!token && !ready}
         onClick={() => {
           setMessage("");
           setShow(true);
@@ -143,10 +172,7 @@ export function Dispatch({
             }}
           >
             <div className="title">
-              <h2>
-                <QrCode />
-                Phiếu cắt
-              </h2>
+              <h2>Phiếu cắt</h2>
               <button
                 className="icon"
                 disabled={busy}
@@ -192,16 +218,35 @@ export function Dispatch({
                     )}
                   </div>
                 )}
+                {status?.cloth && (
+                  <>
+                    <p className="hint">
+                      Xưởng đo khổ vải còn {fmt(status.cloth.width)} mm, hẹp hơn
+                      đơn {fmt(source.data.W - status.cloth.width)} mm.
+                    </p>
+                    {narrow && (
+                      <button
+                        className="btn primary"
+                        disabled={!ready}
+                        onClick={() => {
+                          setShow(false);
+                          refit(status.cloth!.width);
+                        }}
+                      >
+                        Giác lại trên khổ {fmt(status.cloth.width)} mm
+                      </button>
+                    )}
+                  </>
+                )}
                 {sent !== current && (
                   <p className="hint">
-                    Kế hoạch đã đổi sau khi giao. Thu hồi phiếu rồi tạo mã mới
-                    để xưởng nhận bản mới.
+                    Kế hoạch đã đổi sau khi giao. Thu hồi phiếu rồi tạo mã mới.
                   </p>
                 )}
                 <p className="note">
-                  Ai có mã cũng có thể xem và cập nhật phiếu trong 24 giờ.
+                  Mã dùng trong 24 giờ.
                   {local &&
-                    " Mở web bằng địa chỉ Wi-Fi hoặc HTTPS để quét từ điện thoại."}
+                    " Điện thoại chỉ quét được khi web mở bằng địa chỉ Wi-Fi hoặc HTTPS."}
                 </p>
                 <div className="actions">
                   <button
@@ -239,12 +284,12 @@ export function Dispatch({
             ) : (
               <>
                 <p className="note">
-                  Chia sẻ phương án đang xem với tổ cắt. Người có mã được xem sơ
-                  đồ, đánh dấu bàn trải đã cắt và báo lỗi trong 24 giờ.
+                  Tổ cắt quét mã để xem sơ đồ và báo tiến độ. Mã dùng trong 24
+                  giờ.
                 </p>
                 <button
                   className="btn primary"
-                  disabled={busy}
+                  disabled={busy || !ready}
                   onClick={create}
                 >
                   {busy ? "Đang kiểm tra…" : "Tạo mã QR"}

@@ -142,6 +142,14 @@ export type Marker = {
   items: Item[];
 };
 
+/** What to fix first: an incomplete kit, then the marker on the screen. */
+export const ranked = (errors: string[], marker?: number) => {
+  const here = `Sơ đồ ${marker}:`;
+  const rank = (e: string) =>
+    (e.includes("thiếu") ? 0 : 2) + (e.startsWith(here) ? 0 : 1);
+  return [...errors].sort((a, b) => rank(a) - rank(b));
+};
+
 /** The mark on every value the user did not type. */
 export const AUTO = "Phần mềm đề xuất";
 export const states: Record<Status, string> = {
@@ -302,15 +310,13 @@ export const toResult = (markers: Marker[]): Result => ({
     })),
   ),
 });
-export const toLocks = (items: Item[]) =>
-  items
-    .filter((p) => p.lock)
-    .map(({ set_id, size, piece_id, vertices }) => ({
-      set_id,
-      size,
-      piece_id,
-      vertices,
-    }));
+export const toPlaced = (items: Item[]) =>
+  items.map(({ set_id, size, piece_id, vertices }) => ({
+    set_id,
+    size,
+    piece_id,
+    vertices,
+  }));
 /** Kits are numbered S first, then M, L, XL. Keep locked kits on their size. */
 export function renumber(items: Item[], from: Ratio, to: Ratio) {
   const start = (r: Ratio, size: Size) =>

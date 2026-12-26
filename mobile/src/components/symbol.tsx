@@ -11,6 +11,8 @@ const sf = {
   "chevron-forward": "chevron.right",
   "chevron-back": "chevron.left",
   "camera-outline": "camera",
+  "cube-outline": "cube",
+  "image-outline": "photo",
   "flag-outline": "flag",
   "qr-code-outline": "qrcode",
   scan: "qrcode.viewfinder",

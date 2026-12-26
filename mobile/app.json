@@ -28,7 +28,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Cho phép SeamNest quét mã trên phiếu cắt.",
+          "cameraPermission": "Cho phép SeamNest quét mã phiếu cắt và chụp vải trên bàn cắt.",
           "recordAudioAndroid": false,
           "microphonePermission": false
         }

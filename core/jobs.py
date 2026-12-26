@@ -15,12 +15,14 @@ from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
 from .data import MODES, SIZES, DataError, kit_areas, load, need
 from .metrics import metrics
-from .nest import algorithm, run
+from .nest import algorithm, build, goes_on, run
 from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
 
 # The one place that names the solver behind the web. Set ALGORITHM to a folder of
 # algorithms/ to put another one in.
-ALGORITHM = os.environ.get("ALGORITHM", "start")
+ALGORITHM = os.environ.get("ALGORITHM", "tv3_nghia")
+# Markers are solved one after another here, so each of them gets the whole machine.
+os.environ.setdefault("TV3_WORKERS", str(max(4, os.cpu_count() or 4)))
 PLANS = 3
 KITS = 8  # proposed kits when the user only wants one marker
 
@@ -300,15 +302,40 @@ def named(ratio):
     return " ".join(f"{s}{ratio[s]}" for s in SIZES if ratio.get(s))
 
 
-def solve_marker(data, settings, ratio, locks, seconds, tell, cancel):
-    """One marker of known kits. `tell` receives every better layout."""
+def prepare():
+    """Compile now, so that the first marker does not wait for it."""
+    for name in {"start", ALGORITHM}:
+        build(name)
+
+
+def solver():
+    """The chosen algorithm. Where it finds no valid marker in its time, the starting
+    solver lays one, so that a single hard marker does not cost a whole plan."""
+    main, spare = algorithm(ALGORITHM), algorithm("start")
+    if main is spare:
+        return main
+
+    def nest(data, ratio, mode, *, seconds, cancel=None, start=None, **more):
+        old = {"start": start} if start and goes_on(main) else {}
+        items = main(data, ratio, mode, seconds=seconds, cancel=cancel, **old, **more)
+        if items or (cancel and cancel()):
+            return items
+        short = max(2, 0.3 * seconds)
+        return spare(data, ratio, mode, seconds=short, cancel=cancel, **more)
+
+    return nest
+
+
+def solve_marker(data, settings, ratio, locks, seconds, tell, cancel, start=None):
+    """One marker of known kits. `tell` receives every better layout. `start` is the
+    marker on the screen, which may have been changed by hand."""
     limits, rules = settings.given(), settings.rules()
 
     def show(best):
         tell(live=dict(ratio=ratio, **best))
 
     out = run(
-        algorithm(ALGORITHM),
+        solver(),
         data,
         ratio,
         max_length=limits.get("max_length"),
@@ -316,6 +343,7 @@ def solve_marker(data, settings, ratio, locks, seconds, tell, cancel):
         seconds=seconds,
         report=show,
         cancel=cancel,
+        start=start,
         **rules,
     )
     if not out["ok"]:
@@ -340,7 +368,7 @@ def solve_marker(data, settings, ratio, locks, seconds, tell, cancel):
 def solve_plan(data, settings, seconds, tell, cancel):
     """At least three plans when the limits allow, best first, and a note if fewer."""
     begin, limits, rules = time.monotonic(), settings.given(), settings.rules()
-    nest, done, steps = algorithm(ALGORITHM), {}, []
+    nest, done, steps = solver(), {}, []
 
     def step(ratio):
         for s in steps:
@@ -386,7 +414,7 @@ def solve_plan(data, settings, seconds, tell, cancel):
         return items
 
     def attempt(asked, budget):
-        for plan in candidates(data, asked, PLANS):
+        for plan in candidates(data, asked, PLANS, rules["margin"]):
             for ratio, _ in plan:
                 step(ratio)
         tell(steps=steps)
@@ -405,7 +433,9 @@ def solve_plan(data, settings, seconds, tell, cancel):
     # A marker that does not fit the table takes its plan away. Try smaller markers.
     while len(plans) < PLANS and not cancel():
         failed = [sum(s["ratio"].values()) for s in steps if s["state"] == "fail"]
-        left = seconds - (time.monotonic() - begin)
+        gone = time.monotonic() - begin
+        # Markers that do not fit may have used all the time. A plan is worth a bit more.
+        left = max(seconds - gone, 0.3 * seconds) if gone < 1.5 * seconds else 0
         most = min([*failed, asked.get("max_sets", MAX_SETS + 1)]) - 1
         if not failed or most < 1 or left < 2:
             break

@@ -1,27 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
-  ArrowUp,
-  BadgeCheck,
-  ChartNoAxesColumn,
   CircleAlert,
   CircleCheck,
-  ClipboardList,
-  Clock3,
   Download,
-  FileCheck2,
   FileJson2,
-  Gauge,
   Info as InfoIcon,
-  Layers3,
   Link2,
   Maximize2,
-  ScanLine,
   Search,
-  Sparkles,
   Trash2,
   Upload,
-  Wallet,
 } from "lucide-react";
 import {
   api,
@@ -79,7 +68,9 @@ const Order = ({ order }: { order: Ratio }) => (
 
 export function Metrics({ desk }: { desk: Desk }) {
   const live = desk.busy ? desk.job?.live : null,
-    m = desk.metrics,
+    // Old numbers must not stand there while a new plan is on its way.
+    fresh = desk.busy && desk.job?.kind === "plan" && !live,
+    m = fresh ? null : desk.metrics,
     marker = desk.report?.markers[0];
   const rows: [string, string, string, string][] =
     desk.kind === "plan" && !live
@@ -99,7 +90,7 @@ export function Metrics({ desk }: { desk: Desk }) {
           ["Vải thừa", m ? fmt(m.waste, 2) : "—", "m", ""],
           [
             "Thời gian chạy",
-            fmt(desk.doc?.minutes ?? 0, 2),
+            fresh ? "—" : fmt(desk.doc?.minutes ?? 0, 2),
             "phút",
             desk.docs.length + " phương án",
           ],
@@ -151,12 +142,13 @@ export function Metrics({ desk }: { desk: Desk }) {
 export function Compare({
   desk,
   choose,
-  onExpand,
+  open,
   wide = false,
 }: {
   desk: Desk;
   choose: (i: number) => void;
-  onExpand?: () => void;
+  /** To the full table, or from there to the drawing. */
+  open: () => void;
   wide?: boolean;
 }) {
   const rows = desk.docs.map((d, i) => ({
@@ -190,14 +182,18 @@ export function Compare({
   return (
     <section className="glass panel">
       <div className="title">
-        <h2>
-          <ChartNoAxesColumn />
-          So sánh phương án
-        </h2>
-        <button onClick={exportTable} title="Tải bảng CSV" className="link">
-          <Download />
-          CSV
-        </button>
+        <h2>So sánh phương án</h2>
+        <div className="tools">
+          <button onClick={exportTable} title="Tải bảng CSV" className="link">
+            <Download />
+            CSV
+          </button>
+          {wide && (
+            <button className="link" onClick={open}>
+              Mở sơ đồ <ArrowRight />
+            </button>
+          )}
+        </div>
       </div>
       <div className="chart" role="radiogroup" aria-label="Chọn phương án">
         {rows.map(({ i, name, m, errors }) => (
@@ -215,7 +211,7 @@ export function Compare({
           >
             <span>
               {name}
-              {i === desk.best && m && <BadgeCheck aria-label={AUTO} />}
+              {i === desk.best && m && <small>Đề xuất</small>}
             </span>
             <div className="bar">
               <i style={{ width: Math.max(0.3, m?.efficiency ?? 0) + "%" }} />
@@ -227,7 +223,6 @@ export function Compare({
       </div>
       {best?.m && (
         <div className="hint success">
-          {saved > 0.005 ? <ArrowUp /> : <Sparkles />}
           {AUTO} {best.name}
           {saved > 0.005 &&
             `, ít hơn ${fmt(saved, 2)} m vải so với phương án tốn vải nhất`}
@@ -239,8 +234,8 @@ export function Compare({
           {desk.note}
         </p>
       )}
-      {!wide && onExpand && (
-        <button className="link all-results" onClick={onExpand}>
+      {!wide && (
+        <button className="link all-results" onClick={open}>
           Xem chi tiết {rows.length} phương án <ArrowRight />
         </button>
       )}
@@ -302,10 +297,7 @@ export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
   return (
     <section className="glass panel">
       <div className="title">
-        <h2>
-          <Wallet />
-          Hiệu quả sản xuất
-        </h2>
+        <h2>Hiệu quả sản xuất</h2>
         <span
           className="chip subtle"
           title="Tính theo chiều dài vải của phương án đang xem và đơn giá bạn nhập."
@@ -334,7 +326,6 @@ export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
       </div>
       {m ? (
         <>
-          {" "}
           <div className="kv">
             <span>Định mức bình quân</span>
             <b>{fmt(m.consumption, 4)} m/sản phẩm</b>
@@ -363,7 +354,7 @@ export function Economics({ desk, order }: { desk: Desk; order: Ratio }) {
   );
 }
 
-function Shape({ piece }: { piece: Piece }) {
+export function Shape({ piece }: { piece: Pick<Piece, "vertices"> }) {
   const { x0, y0, x1, y1 } = box(piece.vertices);
   return (
     <svg
@@ -396,17 +387,11 @@ export function Pieces({
     <section className="glass panel">
       <div className="title">
         <h2>
-          <Layers3 />
           Các mảnh trong bộ <span className="chip">{list.length} loại</span>
         </h2>
         <Order order={data.order} />
       </div>
-      {free && (
-        <p className="note">
-          Để Tự động thì phần mềm chọn 0° hoặc 180° cho từng mảnh. 0° là chiều
-          trong tệp rập.
-        </p>
-      )}
+      {free && <p className="note">0° là chiều trong tệp rập</p>}
       <div className="pieces">
         {list.map((p) => {
           const same = data.pieces.filter((q) => q.id === p.id);
@@ -462,10 +447,7 @@ export function PlanTable({
   const used = sizes.filter((s) => order[s]);
   return (
     <section className="glass panel plan-table">
-      <h2>
-        <ClipboardList />
-        Kế hoạch cắt
-      </h2>
+      <h2>Kế hoạch cắt</h2>
       <div className="tablebox">
         <table>
           <thead>
@@ -607,42 +589,33 @@ export function Proposed({
       typed: limits.max_layers,
       value: suggested.max_layers,
       unit: "lớp",
-      why: "Mỗi lớp dài như nhau nên số lớp không đổi hiệu suất.",
     },
     {
       name: "Số bộ tối đa trên một sơ đồ",
       typed: limits.max_sets,
       value: suggested.max_sets,
       unit: "bộ",
-      why: "Số bộ lớn nhất trên các sơ đồ của phương án này.",
     },
     {
       name: "Chiều dài bàn cắt",
       typed: limits.max_length,
       value: suggested.max_length,
       unit: "mm",
-      why: "Vừa đủ cho sơ đồ dài nhất của phương án này.",
     },
   ];
   return (
     <section className="glass panel proposed">
-      <h2>
-        <Sparkles />
-        Giá trị đề xuất
-      </h2>
+      <h2>Giá trị đề xuất</h2>
       <dl>
         {rows.map((r) => (
           <div key={r.name}>
             <dt>
               {r.name}
-              <span className={"chip " + (r.typed ? "" : "auto")}>
-                {r.typed ? "Bạn nhập" : AUTO}
-              </span>
+              {r.typed && <span className="source">Bạn nhập</span>}
             </dt>
             <dd>
               {fmt(r.typed ?? r.value)} <em>{r.unit}</em>
             </dd>
-            {!r.typed && <p className="note">{r.why}</p>}
           </div>
         ))}
       </dl>
@@ -699,17 +672,14 @@ export function Indicators({ metrics: m }: { metrics: Numbers }) {
   ];
   return (
     <section className="glass panel indicators">
-      <h2>
-        <Gauge />
-        Bảng chỉ tiêu
-      </h2>
+      <h2>Bảng chỉ tiêu</h2>
       <div className="tablebox">
         <table>
           <thead>
             <tr>
               <th>STT</th>
               <th>Chỉ tiêu</th>
-              <th className="num">Giá trị</th>
+              <th>Giá trị</th>
               <th>Đơn vị</th>
             </tr>
           </thead>
@@ -718,9 +688,7 @@ export function Indicators({ metrics: m }: { metrics: Numbers }) {
               <tr key={name}>
                 <td>{i + 1}</td>
                 <td>{name}</td>
-                <td className="num">
-                  {typeof value === "string" ? <b>{value}</b> : value}
-                </td>
+                <td>{typeof value === "string" ? <b>{value}</b> : value}</td>
                 <td>{unit}</td>
               </tr>
             ))}
@@ -781,10 +749,7 @@ export function Library({
     <div className="library">
       <section className="glass panel">
         <div className="title">
-          <h2>
-            <FileJson2 />
-            Tệp mẫu
-          </h2>
+          <h2>Tệp mẫu</h2>
           <span className="chip">{list.length} tệp</span>
         </div>
         <label className="search">
@@ -893,15 +858,10 @@ export function History({
   return (
     <section className="glass panel">
       <div className="title">
-        <h2>
-          <Clock3 />
-          Các lượt chạy
-        </h2>
+        <h2>Các lượt chạy</h2>
         <span className="chip">{rows.length} lượt</span>
       </div>
-      <p className="note">
-        Chỉ trình duyệt này xem được. Máy chủ giữ 10 lượt gần nhất.
-      </p>
+      <p className="note">Giữ 10 lượt gần nhất, chỉ trình duyệt này xem được</p>
       <div className="tablebox">
         <table>
           <thead>
@@ -977,25 +937,34 @@ export function Verify({
     [settings, file, whole],
   );
   const name = file?.name ?? "Sơ đồ đang chọn";
+  // Only the latest check may write its answer.
+  const turn = useRef(0);
   async function go(open = file) {
+    const mine = ++turn.current;
     setBusy(true);
     setMessage("");
     setReport(undefined);
     try {
-      setReport(
-        await api<Report>("check", {
-          data: source.data,
-          settings: open ? effective(settings, "plan") : rules,
-          result: open ? open.text : toResult(markers!),
-          whole: open ? true : whole,
-        }),
-      );
+      const next = await api<Report>("check", {
+        data: source.data,
+        settings: open ? effective(settings, "plan") : rules,
+        result: open ? open.text : toResult(markers!),
+        whole: open ? true : whole,
+      });
+      if (mine === turn.current) setReport(next);
     } catch (e) {
-      setMessage(errorText(e));
+      if (mine === turn.current) setMessage(errorText(e));
     } finally {
-      setBusy(false);
+      if (mine === turn.current) setBusy(false);
     }
   }
+  // Opening the page is already the request to check what is on the board.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !markers) return;
+    opened.current = true;
+    void go();
+  });
   const drawn = useMemo(
     () =>
       !report?.metrics
@@ -1009,10 +978,7 @@ export function Verify({
     <>
       <section className="glass panel">
         <div className="title">
-          <h2>
-            <FileCheck2 />
-            Kiểm tra tọa độ
-          </h2>
+          <h2>Kiểm tra tọa độ</h2>
           <div className="tools wrap">
             <label className="btn">
               <Upload />
@@ -1022,7 +988,6 @@ export function Verify({
                 type="file"
                 aria-label="Tệp kết quả"
                 accept=".json,application/json"
-                disabled={busy}
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
@@ -1079,10 +1044,7 @@ export function Verify({
       {drawn.map((m, i) => (
         <section className="glass panel" key={m.marker_id}>
           <div className="title">
-            <h2>
-              <ScanLine />
-              Sơ đồ {m.marker_id}
-            </h2>
+            <h2>Sơ đồ {m.marker_id}</h2>
             <span className="dim">
               {ratioText(m.ratio)} ·{" "}
               {fmt(report!.metrics!.markers[i].length, 3)} m ·{" "}

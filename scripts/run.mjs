@@ -135,7 +135,7 @@ if (action === "--solve") {
   } else {
     if (!existsSync("data/final")) run(process.execPath, ["scripts/data.mjs"]);
     // Compile the solvers now, so the first marker does not wait for it.
-    run(py, ["-c", "from core.start import build; build()"]);
+    run(py, ["-c", "from core.jobs import prepare; prepare()"]);
     if (action === "--ui-test") {
       run(py, ["tests/browser.py", ...args.slice(1)]);
       process.exit(0);

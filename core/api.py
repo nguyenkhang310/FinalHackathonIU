@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -22,10 +23,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field, StrictInt
+from pydantic import Field, FiniteFloat, StrictInt
 
+from . import cloth, tickets
 from . import jobs as work
-from . import tickets
 from .check import check_marker
 from .data import FINAL, SIZES, DataError, kit_areas, load, need
 from .jobs import Settings, Strict
@@ -122,8 +123,13 @@ async def guard(req: Request, call_next):
         resp.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=secure)
     if path.startswith("/api/") or path.endswith(("/", ".html")):
         resp.headers["Cache-Control"] = "no-store"
+    elif path.startswith("/assets/") and resp.status_code < 300:
+        # The name of such a file changes with its content.
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["X-Frame-Options"] = "DENY"
+    # Only the app on this address shows the 3D page in a frame.
+    own = path == "/show.html"
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN" if own else "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
 
@@ -144,6 +150,8 @@ def malformed(request, e):
         "seconds": "Thời gian tính",
         "ratio": "Số bộ từng cỡ",
         "mode": "Chế độ quay",
+        "width": "Khổ vải đo được",
+        "length": "Chiều dài vải",
     }
     for error in e.errors():
         for part in reversed(error["loc"]):
@@ -265,6 +273,37 @@ def nudge(req: Nudge):
     return dict(vertices=moved)
 
 
+# --- Cloth on the table ------------------------------------------------------
+
+Corner = tuple[FiniteFloat, FiniteFloat]
+eyes = threading.BoundedSemaphore(2)  # pictures measured at the same time
+
+
+class Base(Strict):
+    corners: list[Corner] = Field(min_length=4, max_length=4)
+    length: FiniteFloat = Field(ge=100, le=1e6)
+
+
+class Look(Strict):
+    """A picture, or the corners the user moved by hand on a picture of `size` pixels.
+    Corners are fractions of the picture, from the start of the marker at the lower edge."""
+
+    image: str = Field("", max_length=16_000_000)
+    size: Corner | None = None
+    corners: list[Corner] | None = Field(None, min_length=4, max_length=4)
+    W: FiniteFloat = Field(ge=100, le=1e5)
+    length: FiniteFloat | None = Field(None, ge=100, le=1e6)
+    span: FiniteFloat | None = Field(None, gt=0, le=1e6)
+    base: Base | None = None
+
+
+@app.post("/api/cloth")
+def look(req: Look):
+    """Where the marker goes on the cloth, and what changed since the first picture."""
+    with eyes:
+        return cloth.measure(**{k: getattr(req, k) for k in Look.model_fields})
+
+
 # --- Jobs -------------------------------------------------------------------
 
 
@@ -274,9 +313,11 @@ class Run(Suggest):
     seconds: float = Field(30, ge=2, le=600)
     ratio: dict[Literal[SIZES], StrictInt] | None = None
     locks: list[dict] = Field([], max_length=5000)
+    # The marker to go on from. Its faults are allowed, the solver mends them.
+    start: list[dict] = Field([], max_length=5000)
 
 
-def compute(job, settings, locks, stop, begin):
+def compute(job, settings, locks, start, stop, begin):
     def tell(**news):
         with mutex:
             for k, v in news.items():
@@ -296,7 +337,7 @@ def compute(job, settings, locks, stop, begin):
                 p["metrics"]["minutes"] = (time.monotonic() - begin) / 60
         else:
             out = work.solve_marker(
-                job.data, settings, job.ratio, locks, job.seconds, tell, cancel
+                job.data, settings, job.ratio, locks, job.seconds, tell, cancel, start
             )
             out["report"]["metrics"]["minutes"] = (time.monotonic() - begin) / 60
         tell(result=out, status="stopped" if cancel() else "done")
@@ -346,6 +387,8 @@ def create(req: Run, request: Request):
             need(s in data["order"], f"Đơn hàng không có cỡ {s}.")
         if req.locks:
             check_locks(data, req, ratio)
+        if req.start:
+            readable(data, req.start, req.settings)
     with mutex:
         # A new request replaces the one this browser is still waiting for.
         for job in [j for j in jobs.values() if j.owner == owner and j.id in live]:
@@ -365,9 +408,23 @@ def create(req: Run, request: Request):
         jobs[job.id] = job
         trim(owner)
         stop = threading.Event()
-        task = pool.submit(compute, job, req.settings, req.locks, stop, begin)
+        task = pool.submit(
+            compute, job, req.settings, req.locks, req.start, stop, begin
+        )
         live[job.id] = stop, task
     return dict(id=job.id)
+
+
+def readable(data, items, settings):
+    """The marker may break the rules, but it must be one."""
+    shape = "Sơ đồ đang xem thiếu thông tin. Hãy mở lại phương án."
+    need(all(set(p) == FIELDS - {"marker_id"} for p in items), shape)
+    try:
+        flat = [v for p in items for xy in p["vertices"] for v in (len(xy), *xy)]
+        need(all(math.isfinite(v) for v in flat) and set(flat[::3]) == {2}, shape)
+        check_marker(data, items, **settings.rules())
+    except (TypeError, ValueError) as e:
+        raise DataError(shape) from e
 
 
 def check_locks(data, req, ratio):
@@ -488,7 +545,7 @@ if (MOBILE / "index.html").is_file():
     @app.get("/mobile/{page}", include_in_schema=False)
     def mobile_page(page: str):
         file = MOBILE / page
-        if page in ("board", "work", "scan") or not file.is_file():
+        if page in ("board", "work", "scan", "fit", "film") or not file.is_file():
             file = MOBILE / "index.html"
         elif file.parent != MOBILE:
             raise HTTPException(404)

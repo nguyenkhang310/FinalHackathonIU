@@ -1,12 +1,18 @@
-import { memo } from "react";
-import { fmt, tint, type Item } from "./domain";
-import { box, spot, step, type Spot } from "./geometry";
+import { memo, useRef, useState } from "react";
+import { fmt, tint, type Item, type Size } from "./domain";
+import { box, conflicts, spot, step, type Spot } from "./geometry";
 
 // Average width of a letter over the font size. Names are bold capitals.
 const WIDE = 0.6,
   BOLD = 0.72;
 /** Name, size, kit and direction, as large as the piece allows up to `most` mm. */
-export function label(item: Item, at: Spot, most: number, least: number) {
+export function label(
+  item: Item,
+  at: Spot,
+  most: number,
+  least: number,
+  brief = false,
+) {
   const kit = item.size + " · bộ " + item.set_id;
   const upright = at.h > 1.7 * at.w;
   const w = upright ? at.h : at.w,
@@ -15,13 +21,14 @@ export function label(item: Item, at: Spot, most: number, least: number) {
   const arrow = (upright ? "↓↑" : "→←")[item.angle ? 1 : 0];
   const way = arrow + " " + item.angle + "°";
   let best = { lines: [] as string[], size: 0 };
-  for (const lines of [
+  const all = [
     [item.piece_id, kit, way],
     [item.piece_id, kit + "  " + way],
     [item.piece_id + "  " + kit + "  " + way],
     [item.piece_id, item.size + item.set_id + arrow],
     [item.piece_id + " " + item.size + item.set_id + arrow],
-  ]) {
+  ];
+  for (const lines of brief ? [[item.piece_id + " " + arrow]] : all) {
     const long = Math.max(...lines.map((s, i) => s.length * (i ? WIDE : BOLD)));
     const size = Math.min(
       most,
@@ -42,6 +49,8 @@ type Props = {
   dim?: boolean;
   active?: boolean;
   still?: boolean;
+  /** What stands on the piece: nothing, name and direction, or everything. */
+  text?: "none" | "short" | "full";
 };
 export const Cut = memo(function Cut({
   item,
@@ -51,10 +60,12 @@ export const Cut = memo(function Cut({
   dim,
   active,
   still,
+  text: told = "full",
 }: Props) {
   const [fill, ink] = tint[item.size],
     at = spot(item.vertices);
-  const text = label(item, at, most, least);
+  const text =
+    told === "none" ? null : label(item, at, most, least, told === "short");
   const pad = Math.min(most * 1.5, at.w * 0.3, at.h * 0.3);
   return (
     <g
@@ -114,38 +125,167 @@ export const Cut = memo(function Cut({
   );
 });
 
-/** A still drawing of one marker for the report and the file check. */
+/** Pieces of the chosen size float above the others. */
+export function Raised({
+  items,
+  size,
+  lift,
+  draw,
+}: {
+  items: Item[];
+  size?: Size | null;
+  /** How high they float, in mm of the drawing. */
+  lift: number;
+  draw: (item: Item, dim: boolean) => React.ReactNode;
+}) {
+  if (!size) return <>{items.map((p) => draw(p, false))}</>;
+  return (
+    <>
+      <g>{items.filter((p) => p.size !== size).map((p) => draw(p, true))}</g>
+      <g
+        className="raised"
+        key={size}
+        style={{ "--lift": lift + "px" } as React.CSSProperties}
+      >
+        {items.filter((p) => p.size === size).map((p) => draw(p, false))}
+      </g>
+    </>
+  );
+}
+
+type Grip = {
+  key: number;
+  /** Pointer at the start, in mm of the drawing. */
+  from: DOMPoint;
+  x: number;
+  y: number;
+  by: [number, number];
+  moved: boolean;
+  node: Element;
+};
+/** One marker with its rulers. With `onDrop` its pieces can be dragged. */
 export function Sheet({
   W,
   items,
   margin,
   length,
+  names = false,
+  size,
+  table = null,
+  bad,
+  onDrop,
 }: {
   W: number;
   items: Item[];
+  /** Names and directions on the larger pieces. */
+  names?: boolean;
   margin: { bottom: number; top: number };
   length: number;
+  /** The size to bring forward. */
+  size?: Size | null;
+  table?: number | null;
+  /** Indexes of the pieces that break a rule. */
+  bad?: number[];
+  onDrop?: (key: number, dx: number, dy: number, clear: boolean) => void;
 }) {
+  const plane = useRef<SVGGElement>(null),
+    grip = useRef<Grip | null>(null);
+  const [clash, setClash] = useState<number[]>([]),
+    [active, setActive] = useState<number | null>(null);
   // Aim at 1000 units across, whatever the length is.
   const k = 1000 / Math.max(length, W * 0.8),
     wide = Math.max(length, W * 0.8);
   const x = step(wide, 12),
     y = step(W, 4);
   const u = (n: number) => n / k;
+  const spot = (e: React.PointerEvent) =>
+    new DOMPoint(e.clientX, e.clientY).matrixTransform(
+      plane.current!.getScreenCTM()!.inverse(),
+    );
+  const down = (e: React.PointerEvent) => {
+    if (!onDrop || e.button > 0 || !e.isPrimary) return;
+    const node = (e.target as Element).closest("[data-piece]");
+    if (!node) return setActive(null);
+    const key = Number(node.getAttribute("data-piece")),
+      item = items.find((p) => p.key === key);
+    // A finger scrolls the drawing. It moves only the piece that was tapped first.
+    if (!item || item.lock) return;
+    if (e.pointerType !== "mouse" && active !== key) return setActive(key);
+    grip.current = {
+      key,
+      node,
+      from: spot(e),
+      x: e.clientX,
+      y: e.clientY,
+      by: [0, 0],
+      moved: false,
+    };
+  };
+  const move = (e: React.PointerEvent) => {
+    const g = grip.current;
+    if (!g) return;
+    if (!g.moved) {
+      if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5) return;
+      g.moved = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setActive(g.key);
+    }
+    const at = spot(e);
+    g.by = [at.x - g.from.x, at.y - g.from.y];
+    g.node.setAttribute("transform", `translate(${g.by[0]} ${g.by[1]})`);
+    g.node.classList.add("moving");
+    const found = conflicts(items, g.key, g.by, W, margin, table);
+    setClash((c) => (c.join() === found.join() ? c : found));
+  };
+  const up = (done: boolean) => {
+    const g = grip.current;
+    grip.current = null;
+    if (!g) return;
+    g.node.removeAttribute("transform");
+    g.node.classList.remove("moving");
+    setClash([]);
+    if (!g.moved) return setActive(active === g.key ? null : g.key);
+    if (done)
+      onDrop!(
+        g.key,
+        ...g.by,
+        !conflicts(items, g.key, g.by, W, margin, table).length,
+      );
+  };
+  const wrong = new Set(bad?.map((i) => items[i]?.key));
   return (
     <svg
-      className="sheet-drawing"
+      className={"sheet-drawing" + (onDrop ? " free" : "")}
       viewBox={`${u(-42)} ${u(-8)} ${wide + u(56)} ${W + u(34)}`}
       role="img"
       aria-label={`Sơ đồ dài ${fmt(length)} mm, khổ ${fmt(W)} mm`}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={() => up(true)}
+      onPointerCancel={() => up(false)}
     >
-      <g transform={`translate(0 ${W}) scale(1 -1)`}>
+      <g ref={plane} transform={`translate(0 ${W}) scale(1 -1)`}>
         <rect className="cloth" width={length} height={W} />
         <Edges W={W} length={length} margin={margin} />
-        {items.map((item) => (
-          <Cut key={item.key} item={item} most={u(13)} least={u(4.5)} still />
-        ))}
         <rect className="outline" width={length} height={W} />
+        <Raised
+          items={items}
+          size={size}
+          lift={u(3.5)}
+          draw={(item, dim) => (
+            <Cut
+              key={item.key}
+              item={item}
+              most={u(13)}
+              least={u(8)}
+              text={names ? "short" : "none"}
+              dim={dim}
+              active={item.key === active}
+              bad={clash.includes(item.key) || wrong.has(item.key)}
+              still={!onDrop}
+            />
+          )}
+        />
       </g>
       <g className="ruler" fontSize={u(11)}>
         {Array.from({ length: Math.floor(wide / x) + 1 }, (_, i) => (

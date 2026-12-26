@@ -12,6 +12,8 @@ import {
   FileCheck2,
   Sun,
   Moon,
+  Scan,
+  Clapperboard,
 } from "lucide-react";
 import { useSidebarMotion } from "./useSidebarMotion";
 
@@ -23,6 +25,8 @@ export const pages = [
   ["Kiểm tra", FileCheck2],
   ["Báo cáo", FileText],
   ["Lịch sử", HistoryIcon],
+  ["Căn vải", Scan],
+  ["Cắt 3D", Clapperboard],
 ] as const;
 
 export function Sidebar({
@@ -133,7 +137,7 @@ export function Sidebar({
           </span>
         </button>
         <nav aria-label="Điều hướng chính">
-          {[0, 1, 2].map(nav)}
+          {[0, 1, 8, 7, 2].map(nav)}
           <hr />
           {[3, 4, 5, 6].map(nav)}
         </nav>

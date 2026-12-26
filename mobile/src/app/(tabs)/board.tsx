@@ -270,6 +270,11 @@ export default function Board() {
               <Icon name="flag-outline" color={c.accent} />
             </Press>
           )}
+          {picked === null && (
+            <Press label="Căn lên vải" onPress={() => router.navigate("/fit")}>
+              <Icon name="camera-outline" color={c.accent} />
+            </Press>
+          )}
           <Press label="Thu nhỏ" onPress={() => animate(1 / 1.7)}>
             <Icon name="remove" />
           </Press>
@@ -384,6 +389,18 @@ export default function Board() {
             )}
           </View>
         </GestureDetector>
+        <Glass style={{ position: "absolute", left: 10, bottom: 10 }}>
+          <Press
+            label="Xem cắt 3D"
+            style={{ ...line, gap: 7, paddingHorizontal: 14 }}
+            onPress={() => router.navigate("/film")}
+          >
+            <Icon name="cube-outline" size={20} color={c.accent} />
+            <Txt size={15} weight="600">
+              3D
+            </Txt>
+          </Press>
+        </Glass>
       </View>
       <View
         style={{ ...apart, justifyContent: "center", gap: 3, minHeight: 53 }}

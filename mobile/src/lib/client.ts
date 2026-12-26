@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import { fetch } from "expo/fetch";
-import type { Progress, Sheet } from "./model";
+import type { Look, Progress, Sheet, XY } from "./model";
 /** The server is set at build time. While developing, it is the computer that serves
  * the app. A scanned code never chooses the server. */
 function server() {
@@ -9,7 +9,7 @@ function server() {
   const host = Constants.expoConfig?.hostUri?.split(":")[0];
   return host ? `http://${host}:8786` : "";
 }
-const base = server().replace(/\/$/, "");
+export const base = server().replace(/\/$/, "");
 export class TicketError extends Error {
   constructor(
     message: string,
@@ -18,18 +18,18 @@ export class TicketError extends Error {
     super(message);
   }
 }
-async function request(token: string, extra: string, change?: Progress) {
+async function request(token: string, path: string, change?: object) {
   if (!base && process.env.EXPO_OS !== "web")
     throw new TicketError("Bản cài này chưa đặt địa chỉ máy chủ.", 0);
   const c = new AbortController();
   const timer = setTimeout(() => c.abort(), 35000);
   try {
-    const r = await fetch(base + "/api/ticket" + extra, {
+    const r = await fetch(base + "/api/" + path, {
       method: change ? "POST" : "GET",
       signal: c.signal,
       credentials: "omit",
       headers: {
-        Authorization: "Bearer " + token,
+        ...(token ? { Authorization: "Bearer " + token } : {}),
         ...(change ? { "Content-Type": "application/json" } : {}),
       },
       body: change ? JSON.stringify(change) : undefined,
@@ -48,9 +48,23 @@ async function request(token: string, extra: string, change?: Progress) {
   }
 }
 export const receive = (token: string): Promise<Sheet> =>
-  request(token, "?plan=true");
+  request(token, "ticket?plan=true");
 export const update = (
   token: string,
   { revision, issue, issueAt, completed }: Progress,
 ): Promise<Progress> =>
-  request(token, "", { revision, issue, issueAt, completed });
+  request(token, "ticket", { revision, issue, issueAt, completed });
+/** Width measured at the table, or null when the cloth has its full width. */
+export const tellWidth = (
+  token: string,
+  width: number | null,
+): Promise<Progress> => request(token, "ticket/cloth", { width });
+/** Find the cloth in a picture, or measure corners moved by hand. No picture is kept. */
+export const look = (body: {
+  image?: string;
+  size?: XY;
+  corners?: XY[];
+  W: number;
+  span: number;
+  base: { corners: XY[]; length: number } | null;
+}): Promise<Look> => request("", "cloth", body);

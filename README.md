@@ -25,20 +25,30 @@ npm start                                                 # mở web ở http://
 
 | Biến môi trường | Tác dụng |
 |---|---|
-| `ALGORITHM=tv1_khang npm start` | Chọn thuật toán theo tên thư mục trong `algorithms/`, mặc định `start` |
+| `ALGORITHM=start npm start` | Chọn thuật toán theo tên thư mục trong `algorithms/`, mặc định `tv3_nghia`. `start` là bộ giải khởi điểm |
+| `TV3_WORKERS=4 npm start` | Số tiến trình TV3 chạy cho một sơ đồ. Web mặc định dùng cả máy, vì mỗi lúc chỉ giác một sơ đồ |
 | `PORT=9000 npm start` | Đổi cổng |
 | `HOST=0.0.0.0 npm start` | Cho điện thoại cùng Wi-Fi mở web bằng địa chỉ IP của máy |
 
 ## Dùng web
 
-1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp trong Thư viện mẫu.
+1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp ở ô Mẫu cắt.
 2. **Tối ưu:** chọn chế độ quay, để trống các giới hạn nếu muốn phần mềm đề xuất, rồi bấm Tối ưu. Ở ô Cần tính, chọn Một sơ đồ để giác riêng một sơ đồ với số bộ tự nhập hoặc được gợi ý.
-3. **Chỉnh tay:** kéo, xoay, khóa hoặc bỏ mảnh. Lỗi hiện ngay dưới sơ đồ. Giác lại phần còn lại giữ nguyên mảnh đã khóa.
-4. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
+   Mỗi chế độ quay giữ kết quả riêng. Trang So sánh đặt ba chế độ cạnh nhau, và Tính cả 3 chế độ chạy lần lượt rồi chọn chế độ ít tốn vải nhất.
+3. **Chỉnh tay:** bấm Chỉnh sửa trên một sơ đồ ở Tổng quan để mở trang Sơ đồ cắt, rồi kéo, xoay, khóa hoặc bỏ mảnh. Lỗi hiện ngay dưới sơ đồ. Giác lại phần còn lại giữ nguyên mảnh đã khóa và làm tiếp từ sơ đồ đang xem. Nút Tên mảnh hiện tên và chiều đặt trên hình.
+4. **Căn vải:** mở camera hoặc chọn ảnh bàn cắt thấy đủ bốn góc vải. Phần mềm tìm góc vải và đặt sơ đồ lên ảnh. Ảnh đầu tiên làm mốc. Khi vải dời, xoay hoặc hẹp đi, ảnh chụp từ cùng vị trí cho biết lệch bao nhiêu, và một nút giác lại theo khổ còn dùng được. `W` trong đề không đổi, phần hẹp đi được cộng vào biên trên.
+5. **Cắt 3D:** xem đơn hàng từ lúc trải vải đến thành phẩm: từng lớp vải, đường dao, chồng vải tách lớp, một bộ được lấy ra và ghép thành quần hoặc áo. Phương án và sơ đồ chọn ở đây trùng với trang Sơ đồ cắt. Cảnh là một xưởng cắt đã làm mờ phía sau, nên mắt dồn vào vải. Kéo thanh thời gian để dừng ở bất kỳ lúc nào, kéo Tách lớp để mở chồng vải. Từ cảnh Ghép trở đi, kéo Bung chi tiết để tháo sản phẩm ra: mỗi chi tiết có một sợi nối về đúng chỗ nó được cắt, rê chuột vào để xem tên, cỡ và bộ.
+6. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
 ## App cho tổ cắt
 
 `npm run app` cài gói và đóng gói app vào `mobile/dist`. Mở lại `npm start`, web sẽ có nút Giao việc dưới sơ đồ: quét mã để xem sơ đồ trên điện thoại, đánh dấu bàn trải đã cắt và báo lỗi. Tiến độ hiện lại trên web.
+
+Tab Sơ đồ có nút Căn lên vải: chụp bàn cắt, xem sơ đồ nằm trên vải thật rồi gửi khổ vải đo được về web để giác lại. Trên trình duyệt, camera chỉ mở được qua HTTPS hoặc localhost, nếu không thì chọn ảnh. Ảnh chỉ được xử lý trên máy chủ của nhóm và không được lưu.
+
+Nút 3D trên sơ đồ mở cảnh cắt của đúng bàn trải đó.
+
+**Độ chính xác:** đo trên ảnh dựng sẵn có góc biết trước, vải khác màu bàn lệch dưới 3 điểm ảnh. Vải gần trùng màu bàn hoặc có sọc sát mép cần kéo lại góc bằng tay. Chưa đo trên vải thật.
 
 Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile start`. Bản cài riêng cần đặt `EXPO_PUBLIC_API_URL` là địa chỉ máy chủ khi đóng gói.
 
@@ -50,7 +60,10 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `algorithms/` | Bốn thuật toán giác sơ đồ của bốn thành viên |
 | `baseline/` | Hai bộ giải chỉ dùng góc 0° và 0°/180°, điểm khởi đầu chung |
 | `core/api.py`, `core/jobs.py` | API của web: tính ngầm, kiểm tra, chỉnh tay, xuất tệp |
+| `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |
 | `web/` | Giao diện web (React) |
+| `web/blender/` | Mã Blender dựng xưởng và máy cho cảnh 3D, xuất ra `web/src/show/hall/`. Tự dựng toàn bộ, không dùng mô hình của người khác. Cách chạy ghi ở đầu `hall.py`, `paint.py`, `machines.py` |
+| `web/src/show/` | Cảnh 3D (three.js), dùng chung cho web và app. Hình quần áo dựng từ đường bao chi tiết trong tệp, không theo tên tệp. Tệp không nhận ra dáng thì ghép thành bảng rập phẳng |
 | `mobile/` | App cho tổ cắt (Expo), chạy trên iOS, Android và trình duyệt |
 | `engine/` | Bộ giải Vòng loại, giữ để đối chiếu |
 | `docs/PHAN-CONG.md` | Mốc thời gian, chia việc, đối chiếu yêu cầu của đề |

@@ -1,0 +1,216 @@
+/* The look shared with SmartLens: system letters, white cards, round buttons
+   and a line drawing behind the page. Layout stays in styles.css and final.css. */
+:root {
+  --round: 26px;
+  --card: #fffffff7;
+  --line: #c9a46a;
+  --rule: #3c3c4340;
+  font-family: -apple-system, BlinkMacSystemFont, "Be Vietnam Pro", sans-serif;
+  letter-spacing: -0.012em;
+}
+:root:not([data-theme="dark"]) {
+  --ink: #0c1322;
+  --sub: #60636c;
+  --muted: #7b7e87;
+  --paper: #f2f2f7;
+  --stroke: #3c3c4324;
+  --soft: #7676801c;
+  --accent: #0a5fd6;
+}
+:root[data-theme="dark"] {
+  --card: #141416f2;
+  --line: #ffb774;
+  --rule: #ffffff40;
+}
+
+/* --- Header --- */
+header .greet {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+header .greet img {
+  flex-shrink: 0;
+  width: auto;
+  height: 44px;
+}
+header .greet > div {
+  min-width: 0;
+  margin-left: 20px;
+  padding-left: 20px;
+  border-left: 1px solid var(--rule);
+}
+header h1 b {
+  white-space: nowrap;
+}
+header h1 {
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+header .greet h1 {
+  font-weight: 500;
+}
+header h1 b {
+  font-weight: 700;
+  color: #e8710a;
+}
+header .greet p {
+  font-size: 14px;
+  color: var(--sub);
+}
+
+/* --- Backdrop --- */
+:root:not([data-theme="dark"]) .backdrop {
+  background:
+    radial-gradient(ellipse at 100% 92%, #ffd9b38c, transparent 38%),
+    radial-gradient(ellipse at 8% 6%, #bcd9ffb0, transparent 44%), #f2f2f7;
+}
+svg.motif.motif {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.42;
+}
+.motif .threads {
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.motif .form {
+  fill: var(--line);
+  stroke: none;
+  opacity: 0.6;
+}
+.motif .scales {
+  stroke: none;
+  opacity: 0.6;
+}
+.motif #scales {
+  stroke-width: 1.2;
+}
+.motif #scales circle {
+  stroke: var(--line);
+}
+[data-theme="dark"] svg.motif.motif {
+  opacity: 0.13;
+}
+
+/* --- Cards --- */
+.glass {
+  border: 0;
+  border-radius: var(--round);
+  background: var(--card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 1px 2px #1b25400a;
+}
+[data-theme="dark"] .glass {
+  box-shadow: inset 0 0 0 1px var(--stroke);
+}
+.stats {
+  padding: 0;
+  border-radius: var(--round);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  font-family: inherit;
+}
+.stats dl,
+[data-theme="dark"] .stats dl {
+  border: 0;
+  border-radius: var(--round);
+  background: var(--card);
+  box-shadow: 0 1px 2px #1b25400a;
+  color: var(--ink);
+}
+[data-theme="dark"] .stats dl {
+  box-shadow: inset 0 0 0 1px var(--stroke);
+}
+.stat {
+  padding: 17px 24px;
+}
+.stat dt {
+  font-size: 13px;
+  color: var(--sub);
+}
+.stat dd {
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+.stat:not(:last-child)::after {
+  background: var(--stroke);
+}
+h2 {
+  font-weight: 650;
+}
+
+/* --- Buttons and fields --- */
+.btn {
+  border-radius: 999px;
+}
+:root:not([data-theme="dark"]) .btn:not(.primary, .export, .stop) {
+  border-color: transparent;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px #0000000f,
+    0 4px 14px #1b254014;
+}
+.config :is(input, select),
+.segments {
+  border-radius: 13px;
+}
+.segments button {
+  border-radius: 10px;
+}
+:root:not([data-theme="dark"]) .segments button[aria-checked="true"] {
+  background: #fff;
+}
+
+@media (max-width: 1300px) {
+  .motif .needle {
+    display: none;
+  }
+}
+@media (max-width: 1140px) {
+  header h1 {
+    font-size: 24px;
+  }
+}
+@media (max-width: 900px) {
+  header .greet img {
+    height: 34px;
+  }
+  header .greet > div {
+    margin-left: 13px;
+    padding-left: 13px;
+  }
+  header .greet h1 {
+    font-size: 19px;
+  }
+  header .greet p {
+    display: none;
+  }
+}
+@media (max-width: 690px) {
+  :root {
+    --round: 22px;
+  }
+  header h1:not(.greet h1) {
+    font-size: 22px;
+  }
+}
+@media print {
+  .glass,
+  .stats dl {
+    box-shadow: none;
+  }
+}

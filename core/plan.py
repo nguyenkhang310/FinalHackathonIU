@@ -71,13 +71,14 @@ def estimate(plan, area, width):
     )
 
 
-def candidates(data, limits, count=3):
+def candidates(data, limits, count=3, margin=None):
     """The most promising plans, each with a different set of ratios."""
     area, width = kit_areas(data), data["W"]
     most = limits.get("max_sets") or MAX_SETS
     if limits.get("max_length"):
         # 0.75 is a cautious efficiency for a marker that must fit on the table.
-        room = 0.75 * limits["max_length"] * width
+        free = width - sum((margin or {}).values())  # the margins hold no piece
+        room = 0.75 * limits["max_length"] * free
         most = max(1, min(most, int(room / max(area.values()))))
     found = {}
     for plan in two_markers(data["order"], most):
@@ -115,7 +116,7 @@ def make_plans(
     """At least three feasible plans when the limits allow, the best one first."""
     begin = time.monotonic()
     limits = {k: v for k, v in (limits or {}).items() if v}
-    plans = candidates(data, limits, count)
+    plans = candidates(data, limits, count, margin)
     ratios = {tuple(sorted(r.items())): r for plan in plans for r, _ in plan}
     done = {
         key: run(

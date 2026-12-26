@@ -2,19 +2,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   ChevronUp,
-  Clock3,
-  FileJson2,
   LockKeyhole,
-  RotateCw,
-  Ruler,
   Scissors,
   SlidersHorizontal,
-  Sparkles,
   Square,
-  Target,
 } from "lucide-react";
 import {
   AUTO,
+  bare,
   fmt,
   modes,
   sizes,
@@ -34,7 +29,7 @@ function read(text: string) {
     return Number(s.replaceAll(".", "").replace(",", "."));
   return Number(s.replace(",", "."));
 }
-function NumberField({
+export function NumberField({
   label,
   name,
   value,
@@ -130,15 +125,18 @@ type Props = {
   stopping: boolean;
   run: () => void;
   stop: () => void;
-  library: () => void;
+  samples: string[];
+  pick: (name: string) => void;
+  setMode: (m: Mode) => void;
 };
-/** The setup strip: the first line as before, then the limits of the exam. */
+/** The setup strip: pattern, scope, rotation and time, then the limits. */
 export function Config(p: Props) {
   const { source, settings, ratio, busy } = p,
     { limits, margin } = settings,
     plan = p.kind === "plan",
     order = source?.data.order ?? {},
     W = source?.data.W;
+  const sample = source ? bare(source.name) : "";
   const [expanded, setExpanded] = useState(true);
   const fold = expanded ? "" : " hide-mobile";
   const limit = (next: Partial<Settings["limits"]>) =>
@@ -158,60 +156,44 @@ export function Config(p: Props) {
       </button>
       <div className={"control-row" + fold}>
         <label>
-          <span>
-            <FileJson2 />
-            Mẫu cắt
-          </span>
-          <button
+          <span>Mẫu cắt</span>
+          <select
+            aria-label="Mẫu cắt"
             title={source?.name}
-            className="file-select"
-            onClick={p.library}
+            disabled={busy || p.loading}
+            value={sample}
+            onChange={(e) => p.pick(e.target.value)}
           >
-            <span>{source?.name || "Chọn mẫu"}</span>
-            <ChevronDown />
-          </button>
-        </label>
-        <label>
-          <span>
-            <Target />
-            Cần tính
-          </span>
-          <select
-            aria-label="Cần tính"
-            value={p.kind}
-            onChange={(e) => p.setKind(e.target.value as Kind)}
-          >
-            <option value="plan">Cả đơn hàng</option>
-            <option value="marker">Một sơ đồ</option>
-          </select>
-        </label>
-        <label title={modes[settings.mode][1]}>
-          <span>
-            <RotateCw />
-            Chế độ quay
-          </span>
-          <select
-            aria-label="Chế độ quay"
-            value={settings.mode}
-            onChange={(e) =>
-              p.setSettings({ ...settings, mode: e.target.value as Mode })
-            }
-          >
-            {Object.entries(modes).map(([id, [name]]) => (
-              <option key={id} value={id}>
+            {!p.samples.includes(sample) && (
+              <option value={sample} disabled={!source}>
+                {sample || "Chọn mẫu"}
+              </option>
+            )}
+            {p.samples.map((name) => (
+              <option key={name} value={name}>
                 {name}
               </option>
             ))}
           </select>
         </label>
         <label>
-          <span>
-            <Clock3 />
-            Thời gian
-          </span>
+          <span>Cần tính</span>
+          <select
+            aria-label="Cần tính"
+            value={p.kind}
+            disabled={busy}
+            onChange={(e) => p.setKind(e.target.value as Kind)}
+          >
+            <option value="plan">Cả đơn hàng</option>
+            <option value="marker">Một sơ đồ</option>
+          </select>
+        </label>
+        <label>
+          <span>Thời gian</span>
           <select
             aria-label="Thời gian"
             value={p.seconds}
+            disabled={busy}
             onChange={(e) => p.setSeconds(+e.target.value)}
           >
             {times[p.kind].map((t) => (
@@ -221,6 +203,23 @@ export function Config(p: Props) {
             ))}
           </select>
         </label>
+        <div className="modes">
+          <span id="modes">Chế độ quay</span>
+          <div className="segments" role="radiogroup" aria-labelledby="modes">
+            {(Object.keys(modes) as Mode[]).map((m) => (
+              <button
+                key={m}
+                role="radio"
+                aria-checked={m === settings.mode}
+                disabled={busy || p.loading}
+                title={modes[m][1]}
+                onClick={() => m !== settings.mode && p.setMode(m)}
+              >
+                {modes[m][0]}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
       {busy ? (
         <button className="btn run stop" onClick={p.stop} disabled={p.stopping}>
@@ -241,10 +240,7 @@ export function Config(p: Props) {
       )}
       <div className={`control-row limits ${p.kind}${fold}`}>
         <label title="Khổ vải cố định theo tệp mẫu, không sửa được">
-          <span>
-            <LockKeyhole />
-            Khổ vải (mm)
-          </span>
+          <span>Khổ vải (mm)</span>
           <input
             aria-label="Khổ vải"
             readOnly
@@ -287,6 +283,8 @@ export function Config(p: Props) {
                 </span>
                 <input
                   type="number"
+                  className={p.proposed && order[s] ? "chosen" : ""}
+                  title={p.proposed && order[s] ? AUTO : undefined}
                   min={0}
                   max={99}
                   aria-label={"Số bộ cỡ " + s}
@@ -310,19 +308,12 @@ export function Config(p: Props) {
               onClick={p.suggest}
               title="Phần mềm chọn số bộ từng cỡ theo đơn hàng"
             >
-              <Sparkles />
               Gợi ý số bộ
             </button>
-            {p.proposed && <small className="auto">{AUTO}</small>}
           </div>
         )}
         <NumberField
-          label={
-            <>
-              <Ruler />
-              Bàn cắt (mm)
-            </>
-          }
+          label="Bàn cắt (mm)"
           name="Chiều dài bàn cắt"
           value={limits.max_length}
           onChange={(n) => limit({ max_length: n })}

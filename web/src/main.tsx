@@ -1,11 +1,18 @@
 import { createRoot } from "react-dom/client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  type ComponentProps,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { motion, MotionConfig, AnimatePresence } from "motion/react";
 import {
   AlertTriangle,
-  Box,
+  Clapperboard,
   Download,
-  Info as InfoIcon,
   LoaderCircle,
   Menu,
   RefreshCw,
@@ -21,20 +28,24 @@ import {
   download,
   errorText,
   fmt,
+  modes,
   ratioText,
   toResult,
   type Info,
   type Input,
   type Job,
+  type Mode,
   type Ratio,
   type Row,
   type Settings,
   type Source,
 } from "./domain";
 import { pages, Sidebar } from "./Sidebar";
+import { Cloth } from "./Cloth";
 import { Config, type Kind } from "./Config";
 import { Studio } from "./Studio";
-import { Dispatch } from "./Dispatch";
+import { Dispatch, type Pass } from "./Dispatch";
+import { Layouts, Modes, PlanSelect } from "./Overview";
 import {
   Compare,
   Economics,
@@ -49,8 +60,25 @@ import {
 } from "./Panels";
 import { Report } from "./Report";
 import { effective, useDesk, type Desk } from "./useDesk";
+import { Backdrop } from "./Backdrop";
 import "./styles.css";
 import "./final.css";
+import "./look.css";
+import "./show/player.css";
+
+// three.js is loaded when the 3D view is opened.
+let ready: typeof import("./show/Player").default | undefined;
+const film = () =>
+  import("./show/Player").then((m) => {
+    ready = m.default;
+    return m;
+  });
+const Late = lazy(film);
+/** Shown at once when it is there. React holds back a lazy one for a while. */
+function Player(p: ComponentProps<typeof Late>) {
+  const [View] = useState(() => ready ?? Late);
+  return <View {...p} />;
+}
 
 function App() {
   const [page, setPage] = useState(0),
@@ -96,7 +124,7 @@ function App() {
   const plan = useDesk("plan", source, settings, ratio, info.layers, notify),
     single = useDesk("marker", source, settings, ratio, info.layers, notify);
   // Comparing plans and the report always speak about the whole order.
-  const desk = kind === "marker" && page !== 3 && page !== 5 ? single : plan;
+  const desk = kind === "marker" && ![3, 5, 7].includes(page) ? single : plan;
 
   function go(i: number) {
     setPage(i);
@@ -163,7 +191,51 @@ function App() {
       setLoading(false);
     }
   }
-  const running = plan.busy || single.busy;
+  // --- Rotation modes. Each keeps its own result.
+  const [tour, setTour] = useState<{ now: Mode | null; left: Mode[] } | null>(
+    null,
+  );
+  const running = plan.busy || single.busy || !!tour;
+  function changeMode(mode: Mode) {
+    if (mode === settings.mode) return;
+    plan.swap(mode);
+    single.swap(mode);
+    setSettings({ ...settings, mode });
+  }
+  /** All three modes on the same order, then the one that needs least cloth. */
+  function runAll() {
+    setKind("plan");
+    setTour({ now: null, left: Object.keys(modes) as Mode[] });
+  }
+  useEffect(() => {
+    if (!tour || plan.busy || !plan.settled) return;
+    if (tour.now) {
+      if (plan.job?.status === "stopped") return setTour(null);
+      // Not started yet: the settings of this mode have just arrived.
+      if (!plan.job) return void plan.launch(seconds.plan);
+    }
+    const [next, ...left] = tour.left;
+    if (next) {
+      setTour({ now: next, left });
+      if (next !== settings.mode) changeMode(next);
+      else void plan.launch(seconds.plan);
+      return;
+    }
+    setTour(null);
+    const list = (Object.keys(modes) as Mode[]).filter((m) => plan.reached[m]);
+    if (!list.length) return;
+    const best = list.reduce((a, b) =>
+      plan.reached[b]!.fabric < plan.reached[a]!.fabric ? b : a,
+    );
+    changeMode(best);
+    notify(
+      `Chế độ ${modes[best][0]} ít tốn vải nhất, hiệu suất ${fmt(plan.reached[best]!.efficiency, 2)}%.`,
+    );
+  });
+  const halt = () => {
+    setTour(null);
+    void desk.stop();
+  };
   async function upload(f: File) {
     if (running) {
       notify("Hãy dừng lượt hiện tại trước khi mở tệp khác.");
@@ -238,6 +310,22 @@ function App() {
     }
   }
   useEffect(() => void boot(), []);
+  // The 3D view is made ready while nobody waits for it.
+  const drawn = desk.busy ? undefined : desk.doc;
+  useEffect(() => {
+    if (!drawn || !source || page === 8) return;
+    const { data } = source;
+    const id = setTimeout(
+      () =>
+        void film()
+          .then((m) =>
+            m.warm({ ...data, markers: drawn.markers }, dark, desk.at),
+          )
+          .catch(() => {}),
+      900,
+    );
+    return () => clearTimeout(id);
+  }, [drawn, source, dark]);
   useEffect(() => {
     if (page === 6) list().catch((e) => notify(errorText(e)));
   }, [page, plan.busy, single.busy, list, notify]);
@@ -269,15 +357,49 @@ function App() {
       });
     else run();
   }
+  function askAll() {
+    if (!plan.docs.some((d) => d.past.length)) return runAll();
+    setAsk({
+      title: "Tính cả 3 chế độ?",
+      text: "Các sơ đồ đang chỉnh tay sẽ được thay bằng kết quả mới.",
+      yes: "Tính cả 3 chế độ",
+      go: runAll,
+    });
+  }
   // Settings changed and the user asked for automatic nesting.
   const go_ = useRef(run);
   go_.current = run;
-  const waits = auto && desk.stale && !wrong.length;
+  const waits = auto && !tour && desk.stale && !wrong.length;
   useEffect(() => {
     if (!waits) return;
     const timer = setTimeout(() => go_.current(), 900);
     return () => clearTimeout(timer);
   }, [waits, desk.made, desk.kind]);
+
+  // --- Cloth narrower than the order says: a wider top margin, then nest again.
+  const [trim, setTrim] = useState({ top: 0, by: 0 }),
+    [refit, setRefit] = useState(false),
+    [pass, setPass] = useState<Pass | null>(null);
+  const own =
+    settings.margin.top - (settings.margin.top === trim.top ? trim.by : 0);
+  function narrow(width: number) {
+    const by = Math.max(0, (source?.data.W ?? 0) - width),
+      top = own + by;
+    setTrim({ top, by });
+    setSettings({ ...settings, margin: { ...settings.margin, top } });
+    setKind("plan");
+    setRefit(true);
+  }
+  // Waits for the new margin, which the solver reads from the settings.
+  useEffect(() => {
+    if (!refit || !plan.doc) return;
+    setRefit(false);
+    void plan.launch(Math.min(seconds.plan, 20), {
+      doc: plan.doc.id,
+      markers: plan.doc.markers.map((_, i) => i),
+      replan: seconds.plan,
+    });
+  }, [refit, plan, seconds.plan]);
 
   async function save() {
     if (!source || !desk.doc) return;
@@ -339,6 +461,36 @@ function App() {
       Nhập JSON
     </button>
   );
+  const handoff = source &&
+    desk.kind === "plan" &&
+    info.mobile &&
+    desk.doc &&
+    !desk.live && (
+      <Dispatch
+        ready={ready}
+        pass={pass}
+        setPass={setPass}
+        top={settings.margin.top}
+        own={own}
+        refit={narrow}
+        source={source}
+        settings={effective(settings, "plan")}
+        result={toResult(desk.doc.markers)}
+        notify={notify}
+        inspect={(at) => {
+          let left = at;
+          desk.doc!.markers.forEach((m, i) => {
+            const p = left >= 0 && m.items[left];
+            if (p) {
+              go(1);
+              desk.setAt(i);
+              setTimeout(() => setFocus({ key: p.key }), 60);
+            }
+            left -= m.items.length;
+          });
+        }}
+      />
+    );
   return (
     <div
       className={menu ? "shell menu" : "shell"}
@@ -357,6 +509,7 @@ function App() {
       <div className="backdrop" aria-hidden="true">
         <div />
         <div className="wave" />
+        <Backdrop />
       </div>
       <button
         className="veil"
@@ -385,7 +538,19 @@ function App() {
             >
               <Menu />
             </button>
-            <h1>{pages[page][0]}</h1>
+            {page === 0 ? (
+              <div className="greet">
+                <img src="/ppj.png" alt="PPJ Group" width={498} height={142} />
+                <div>
+                  <h1>
+                    {greeting(new Date().getHours())}, <b>PPJ GROUP</b>
+                  </h1>
+                  <p>Giác sơ đồ và lập kế hoạch cắt vải</p>
+                </div>
+              </div>
+            ) : (
+              <h1>{pages[page][0]}</h1>
+            )}
           </div>
           <div className="actions">
             {openButton}
@@ -437,7 +602,7 @@ function App() {
             </button>
           </div>
         )}
-        {page < 2 && (
+        {page === 0 && (
           <Config
             {...{
               kind,
@@ -461,17 +626,27 @@ function App() {
             }}
             suggest={() => source && void suggest(source.data, settings)}
             suggested={plan.doc?.suggested ?? null}
+            samples={info.samples}
+            pick={(name) => void pick(name)}
+            setMode={changeMode}
             seconds={seconds[kind]}
             setSeconds={(n) => setSeconds({ ...seconds, [kind]: n })}
-            busy={desk.busy}
+            busy={running}
             stopping={desk.stopping}
             run={start}
-            stop={() => void desk.stop()}
-            library={() => go(2)}
+            stop={halt}
           />
         )}
-        {page < 2 && source && (
-          <Notices desk={desk} source={source} auto={auto} locked={locked} />
+        {(page < 2 || page === 7 || (page === 3 && running)) && source && (
+          <Notices
+            desk={desk}
+            source={source}
+            auto={auto}
+            locked={locked}
+            mode={settings.mode}
+            stop={page === 0 ? undefined : halt}
+            start={wrong.length ? undefined : start}
+          />
         )}
         <motion.div
           className="flow content"
@@ -480,48 +655,34 @@ function App() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
-          {page < 2 && source && shown && (
+          {page === 0 && source && shown && (
             <>
               <Metrics desk={desk} />
-              <Studio
+              <Layouts
                 desk={desk}
                 source={source}
                 settings={effective(settings, desk.kind)}
                 auto={auto}
                 seconds={seconds[desk.kind]}
                 notify={notify}
-                focus={focus}
-                page={page}
-                go={go}
+                edit={(at) => {
+                  desk.setAt(at);
+                  go(1);
+                }}
               >
-                {desk.kind === "plan" && info.mobile && ready && desk.doc && (
-                  <Dispatch
-                    key={desk.doc.id}
-                    source={source}
-                    settings={effective(settings, "plan")}
-                    result={toResult(desk.doc.markers)}
-                    notify={notify}
-                    inspect={(at) => {
-                      let left = at;
-                      desk.doc!.markers.forEach((m, i) => {
-                        const p = left >= 0 && m.items[left];
-                        if (p) {
-                          desk.setAt(i);
-                          setTimeout(() => setFocus({ key: p.key }), 60);
-                        }
-                        left -= m.items.length;
-                      });
-                    }}
-                  />
-                )}
-              </Studio>
-              {page === 0 && desk.kind === "plan" && desk.doc && !desk.live && (
+                {handoff}
+                <button className="link film" onClick={() => go(8)}>
+                  <Clapperboard />
+                  Xem cắt 3D
+                </button>
+              </Layouts>
+              {desk.kind === "plan" && desk.doc && !desk.busy && (
                 <>
                   <div className="duo">
                     <Compare
                       desk={plan}
                       choose={plan.setIndex}
-                      onExpand={() => go(3)}
+                      open={() => go(3)}
                     />
                     <Economics desk={plan} order={source.data.order} />
                   </div>
@@ -530,23 +691,33 @@ function App() {
                       <PlanTable
                         metrics={plan.metrics}
                         order={source.data.order}
-                        current={plan.at}
-                        choose={plan.setAt}
                       />
-                      <div className="duo">
-                        <Indicators metrics={plan.metrics} />
-                        {plan.doc?.suggested && (
-                          <Proposed
-                            suggested={plan.doc.suggested}
-                            settings={settings}
-                          />
-                        )}
-                      </div>
+                      {plan.doc?.suggested && (
+                        <Proposed
+                          suggested={plan.doc.suggested}
+                          settings={settings}
+                        />
+                      )}
+                      <Indicators metrics={plan.metrics} />
                     </>
                   )}
                 </>
               )}
             </>
+          )}
+          {page === 1 && source && shown && (
+            <Studio
+              desk={desk}
+              source={source}
+              settings={effective(settings, desk.kind)}
+              auto={auto}
+              seconds={seconds[desk.kind]}
+              notify={notify}
+              focus={focus}
+              go={go}
+            >
+              {handoff}
+            </Studio>
           )}
           {page === 2 && (
             <Library
@@ -557,18 +728,29 @@ function App() {
               notify={notify}
             />
           )}
-          {page === 3 && source && plan.doc && (
+          {page === 3 && source && (
             <>
-              <Compare
-                desk={plan}
-                choose={(i) => {
-                  setKind("plan");
-                  plan.setIndex(i);
-                  go(1);
-                }}
-                wide
+              <Modes
+                current={settings.mode}
+                reached={plan.reached}
+                busy={running || !!wrong.length}
+                choose={changeMode}
+                all={askAll}
               />
-              <Economics desk={plan} order={source.data.order} />
+              {plan.doc && (
+                <>
+                  <Compare
+                    desk={plan}
+                    choose={plan.setIndex}
+                    open={() => {
+                      setKind("plan");
+                      go(1);
+                    }}
+                    wide
+                  />
+                  <Economics desk={plan} order={source.data.order} />
+                </>
+              )}
             </>
           )}
           {page === 4 && source && (
@@ -589,6 +771,36 @@ function App() {
               suggested={plan.doc.suggested}
               title={"Phương án " + (plan.index + 1)}
             />
+          )}
+          {page === 7 && source && plan.doc && (
+            <Cloth
+              key={source.name}
+              desk={plan}
+              source={source}
+              settings={settings}
+              own={own}
+              refit={narrow}
+            />
+          )}
+          {page === 8 && source && desk.doc && !desk.busy && (
+            <section className="film-page">
+              <Suspense
+                fallback={
+                  <div className="film-wait">
+                    <LoaderCircle className="spin" />
+                  </div>
+                }
+              >
+                <Player
+                  key={desk.kind + desk.doc.id}
+                  dark={dark}
+                  first={desk.at}
+                  onMarker={desk.setAt}
+                  lead={desk.kind === "plan" && <PlanSelect desk={desk} />}
+                  film={{ ...source.data, markers: desk.doc.markers }}
+                />
+              </Suspense>
+            </section>
           )}
           {page === 6 && (
             <History
@@ -613,11 +825,13 @@ function App() {
           )}
           {(page < 2
             ? !source || !shown
-            : page === 3
+            : page === 7
               ? !plan.doc
-              : page === 4
+              : page === 3 || page === 4
                 ? !source
-                : page === 5 && !plan.metrics) && (
+                : page === 8
+                  ? !desk.doc || desk.busy
+                  : page === 5 && !plan.metrics) && (
             <section className="glass panel blank">
               {loading || desk.busy ? (
                 <>
@@ -630,7 +844,6 @@ function App() {
                 </>
               ) : !source ? (
                 <>
-                  <Box />
                   <h2>Chưa có mẫu cắt</h2>
                   <p className="note">
                     Kéo tệp JSON vào đây, hoặc chọn một tệp mẫu.
@@ -644,7 +857,6 @@ function App() {
                 </>
               ) : (
                 <>
-                  <Box />
                   <h2>
                     {page === 5 && plan.doc
                       ? "Kế hoạch đang có lỗi"
@@ -683,7 +895,7 @@ function App() {
                 data={source.data}
                 settings={settings}
                 setAngles={setAngles}
-                busy={desk.busy}
+                busy={running}
               />
             )}
         </motion.div>
@@ -748,17 +960,33 @@ function App() {
   );
 }
 
+const greeting = (hour: number) =>
+  hour < 11
+    ? "Chào buổi sáng"
+    : hour < 13
+      ? "Chào buổi trưa"
+      : hour < 18
+        ? "Chào buổi chiều"
+        : "Chào buổi tối";
+
 /** What is running, and what the user should know about the result. */
 function Notices({
   desk,
   source,
   auto,
   locked,
+  mode,
+  stop,
+  start,
 }: {
   desk: Desk;
   source: Source;
   auto: boolean;
   locked: boolean;
+  mode: Mode;
+  /** Only where the setup strip with its own button is not on the page. */
+  stop?: () => void;
+  start?: () => void;
 }) {
   const { job, doc } = desk;
   if (desk.busy && job) {
@@ -786,8 +1014,13 @@ function Notices({
           />
         </div>
         <span>
-          {fmt(job.elapsed)} / {fmt(job.seconds)} giây
+          {modes[mode][0]} · {fmt(job.elapsed)} / {fmt(job.seconds)} giây
         </span>
+        {stop && (
+          <button className="link stop" disabled={desk.stopping} onClick={stop}>
+            Dừng xếp
+          </button>
+        )}
       </div>
     );
   }
@@ -801,23 +1034,18 @@ function Notices({
       )}
       {job?.status === "stopped" && !desk.error && doc && (
         <p className="hint">
-          <InfoIcon />
           Đã dừng. Đang hiện kết quả tốt nhất tìm được trước lúc dừng.
         </p>
       )}
-      {source.note && !doc && (
-        <p className="hint">
-          <InfoIcon />
-          {source.note}
-        </p>
-      )}
+      {source.note && !doc && <p className="hint">{source.note}</p>}
       {desk.stale && !auto && (
         <p className="hint">
-          <InfoIcon />
           {desk.report?.errors.length
             ? "Thiết lập đã đổi, sơ đồ hiện tại không còn phù hợp."
             : "Thiết lập đã đổi. Sơ đồ hiện tại vẫn hợp lệ."}{" "}
-          Chọn {locked ? "Xếp lại" : "Tối ưu"} để cập nhật.
+          <button className="link" disabled={!start} onClick={start}>
+            {locked ? "Xếp lại, giữ mảnh khóa" : "Tính lại"}
+          </button>
         </p>
       )}
     </>

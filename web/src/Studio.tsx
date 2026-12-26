@@ -3,9 +3,8 @@ import {
   AlertTriangle,
   ArrowLeftToLine,
   ArrowRight,
-  CircleCheck,
+  Clapperboard,
   Download,
-  LoaderCircle,
   LockKeyhole,
   LockKeyholeOpen,
   Plus,
@@ -13,16 +12,14 @@ import {
   RefreshCw,
   RotateCw,
   Ruler,
-  ScanLine,
   Trash2,
   Undo2,
 } from "lucide-react";
 import {
-  api,
   bare,
   download,
-  errorText,
   fmt,
+  ranked,
   ratioText,
   vectorFile,
   type Item,
@@ -33,9 +30,11 @@ import {
 } from "./domain";
 import { box, shift, turn } from "./geometry";
 import { Tag } from "./Panels";
+import { PlanSelect, Verdict } from "./Overview";
 import { Board } from "./Board";
 import { reach } from "./Drawing";
 import type { Desk } from "./useDesk";
+import { useDrop } from "./useDrop";
 
 /** The cutting board with everything that can be done to it by hand. */
 export function Studio({
@@ -46,7 +45,6 @@ export function Studio({
   seconds,
   notify,
   focus,
-  page,
   go,
   children,
 }: {
@@ -58,7 +56,6 @@ export function Studio({
   notify: (s: string) => void;
   /** A piece reported from the cutting table. */
   focus?: { key: number } | null;
-  page: number;
   go: (page: number) => void;
   /** Extra tools at the foot of the board. */
   children?: ReactNode;
@@ -67,87 +64,33 @@ export function Studio({
     { W, pieces } = source.data;
   const shown = desk.live ?? desk.marker;
   const [selected, select] = useState<number | null>(null),
-    [moving, setMoving] = useState(false);
-  const [replay, ask] = useState(0); // asks for a new nesting after a drop
+    [reveal, show] = useState(0);
+  const hand = useDrop({ desk, source, settings, auto, seconds, notify });
   const items = shown?.items ?? [],
-    editable = !busy && !moving && !!doc;
+    editable = !busy && !hand.moving && !!doc;
   const item = editable ? items.find((p) => p.key === selected) : undefined;
   const judged = report?.markers[desk.at],
-    errors = useMemo(() => {
-      // An incomplete kit comes first, then the marker on the screen.
-      const here = `Sơ đồ ${shown?.marker_id}:`;
-      const rank = (e: string) =>
-        (e.includes("thiếu") ? 0 : 2) + (e.startsWith(here) ? 0 : 1);
-      return busy
-        ? []
-        : [...(report?.errors ?? [])].sort((a, b) => rank(a) - rank(b));
-    }, [busy, report, shown?.marker_id]);
+    errors = useMemo(
+      () => (busy ? [] : ranked(report?.errors ?? [], shown?.marker_id)),
+      [busy, report, shown?.marker_id],
+    );
   const { mode, margin } = settings;
   const fixed = item && mode === "free" ? settings.angles[item.piece_id] : null;
   const locks = items.filter((p) => p.lock).length;
 
   useEffect(() => select(null), [doc?.id, desk.at, busy]);
   useEffect(() => {
-    if (focus) select(focus.key);
+    if (!focus) return;
+    select(focus.key);
+    show((n) => n + 1);
   }, [focus]);
-  const update = (next: (list: Item[]) => Item[]) =>
-    desk.edit((list) =>
-      list.map((m, i) => (i === desk.at ? { ...m, items: next(m.items) } : m)),
-    );
+  const update = (next: (list: Item[]) => Item[]) => hand.update(desk.at, next);
   const place = (key: number, vertices: XY[]) =>
-    update((list) => list.map((p) => (p.key === key ? { ...p, vertices } : p)));
-  const again = () => {
-    if (doc)
-      void desk.launch(Math.min(seconds, 20), {
-        doc: doc.id,
-        markers: [desk.at],
-      });
-  };
-  // Nest the rest around the piece that was just dropped.
-  useEffect(() => {
-    if (!replay) return;
-    ask(0);
-    again();
-  }, [replay]);
-  const settle = async (key: number, vertices: XY[], slide = false) => {
-    setMoving(true);
-    try {
-      const index = items.findIndex((p) => p.key === key);
-      const list = items.map(({ set_id, size, piece_id, ...p }, i) => ({
-        set_id,
-        size,
-        piece_id,
-        vertices: i === index ? vertices : p.vertices,
-      }));
-      const { vertices: moved } = await api<{ vertices: XY[] | null }>(
-        "nudge",
-        { data: source.data, settings, items: list, index, slide },
-      );
-      if (!moved)
-        notify("Không còn chỗ trống gần đó. Mảnh đang chồng lên mảnh khác.");
-      return moved;
-    } catch (e) {
-      notify(errorText(e));
-      return null;
-    } finally {
-      setMoving(false);
-    }
-  };
-  async function drop(key: number, dx: number, dy: number, clear: boolean) {
-    const old = items.find((p) => p.key === key)!;
-    const target = shift(old.vertices, dx, dy);
-    const moved = clear ? target : ((await settle(key, target)) ?? target);
-    place(key, moved);
-    if (auto) {
-      update((list) =>
-        list.map((p) => (p.key === key ? { ...p, lock: true } : p)),
-      );
-      ask(Date.now());
-    }
-  }
+    hand.place(desk.at, key, vertices);
+  const again = () => hand.again(desk.at);
   async function slide() {
     if (!item || item.lock) return;
-    const moved = await settle(item.key, item.vertices, true);
+    const moved = await hand.settle(items, item.key, item.vertices, true);
     if (moved) place(item.key, moved);
   }
   function rotate() {
@@ -204,6 +147,7 @@ export function Studio({
       },
     ]);
     select(key);
+    show((n) => n + 1);
   }
   function keys(e: React.KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey,
@@ -222,6 +166,7 @@ export function Studio({
           n = items.length;
         const to = i < 0 ? 0 : (i + (k === "]" ? 1 : n - 1)) % n;
         select(items[to].key);
+        show((n) => n + 1);
       });
     if (k === "escape") return select(null);
     if (!item) return;
@@ -248,6 +193,7 @@ export function Studio({
     const piece = error.match(/: (\S+) cỡ/)?.[1];
     const mine = items.filter((p) => !set || p.set_id === set);
     select((mine.find((p) => p.piece_id === piece) ?? mine[0])?.key ?? null);
+    show((n) => n + 1);
   }
 
   const missing = busy ? [] : (judged?.missing ?? []);
@@ -264,48 +210,12 @@ export function Studio({
         : undefined;
   if (!shown) return null;
   const long = reach(items);
-  const rate = (i: number) => {
-    const m = desk.docs[i].report?.metrics;
-    return m ? fmt(m.efficiency, 2) + "%" : "có lỗi";
-  };
   return (
-    <section
-      className={"glass panel mainboard " + (page === 1 ? "studio" : "")}
-      aria-label="Sơ đồ cắt"
-    >
+    <section className="glass panel mainboard studio" aria-label="Sơ đồ cắt">
       <div className="title">
         <div className="tools wrap">
-          <h2>
-            <ScanLine />
-            {page === 0 ? "Sơ đồ cắt vải" : "Vị trí các mảnh"}
-          </h2>
-          <div role="status">
-            {busy ? (
-              <span className="chip sky">
-                <LoaderCircle className="spin" />
-                {desk.live ? "Sơ đồ tốt nhất đang có" : "Đang giác lại"}
-              </span>
-            ) : errors.length ? (
-              <span className="chip danger">
-                <AlertTriangle />
-                {errors.length} lỗi
-              </span>
-            ) : desk.checking || !report ? (
-              <span className="chip">
-                <LoaderCircle className="spin" />
-                Đang kiểm tra
-              </span>
-            ) : (
-              <button
-                className="chip mint"
-                onClick={() => go(4)}
-                title="Kiểm tra tọa độ"
-              >
-                <CircleCheck />
-                Hợp lệ
-              </button>
-            )}
-          </div>
+          <h2>Vị trí các mảnh</h2>
+          <Verdict desk={desk} />
         </div>
         <div className="tools">
           <span className="dim">
@@ -326,21 +236,8 @@ export function Studio({
             <Download />
             SVG
           </button>
-          {desk.kind === "plan" && desk.docs.length > 0 && !desk.live && (
-            <select
-              className="strategy"
-              value={desk.index}
-              aria-label="Phương án đang xem"
-              disabled={busy}
-              onChange={(e) => desk.setIndex(+e.target.value)}
-            >
-              {desk.docs.map((d, i) => (
-                <option key={d.id} value={i}>
-                  {i === desk.best ? "Đề xuất · " : ""}Phương án {i + 1} ·{" "}
-                  {rate(i)}
-                </option>
-              ))}
-            </select>
+          {desk.kind === "plan" && !desk.live && (
+            <PlanSelect desk={desk} busy={busy} />
           )}
         </div>
       </div>
@@ -358,10 +255,12 @@ export function Studio({
         ].join()}
         bad={bad}
         selected={item ? selected : null}
+        reveal={reveal}
         onSelect={(k) => editable && select(k)}
-        onMove={drop}
+        onMove={(...move) => void hand.drop(desk.at, ...move)}
         onKey={keys}
         editable={editable}
+        busy={busy}
         tabs={
           desk.kind === "plan" &&
           !desk.live && (
@@ -406,6 +305,11 @@ export function Studio({
           </>
         }
       >
+        {!item && !busy && (
+          <p className="note picked idle">
+            Chọn một mảnh để kéo, xoay hoặc khóa
+          </p>
+        )}
         {item && (
           <div className="selected picked" role="group" aria-label="Chỉnh tay">
             <b title={item.piece_id}>
@@ -507,25 +411,17 @@ export function Studio({
           <RefreshCw />
           Giác lại phần còn lại
         </button>
-        {page === 0 ? (
-          <button className="link push" onClick={() => go(1)}>
-            Mở sơ đồ
-            <ArrowRight />
-          </button>
-        ) : (
-          <button className="link push" onClick={() => go(4)}>
-            Kiểm tra tọa độ
-            <ArrowRight />
+        {!!doc && !busy && (
+          <button className="link film" onClick={() => go(8)}>
+            <Clapperboard />
+            Xem cắt 3D
           </button>
         )}
+        <button className="link push" onClick={() => go(4)}>
+          Kiểm tra tọa độ
+          <ArrowRight />
+        </button>
       </div>
-      {!busy && !item && (
-        <p className="note">
-          Chọn một mảnh để kéo, xoay hoặc khóa.{" "}
-          <span className="touch">Chụm hai ngón để phóng to.</span>
-          <span>Giữ Ctrl và lăn chuột để phóng to.</span>
-        </p>
-      )}
     </section>
   );
 }

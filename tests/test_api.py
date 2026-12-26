@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from core import api, jobs, tickets
 from core.check import validate
 from core.data import MODES, load
+from core.nest import MEMBERS
 
 
 def grown(size, k):
@@ -190,6 +191,70 @@ def test_marker_edit_renest_export(web, mode):
     assert validate({**load(DATA), "order": order}, out, **rules) == []
 
 
+def packed(items):
+    return max(x for p in items for x, _ in p["vertices"])
+
+
+def test_nesting_again_goes_on_from_the_marker_on_screen(web):
+    a, _ = web
+    settings = dict(mode="free", margin=dict(bottom=10, top=20))
+    old = bare(marker(a, settings=settings)["result"]["result"]["placements"])
+    rules = jobs.Settings(**settings).rules()
+    data = {**load(DATA), "order": {"S": 2, "M": 1}}
+
+    # From a good marker with one locked piece the answer is never longer.
+    more = dict(settings=settings, locks=old[:1], start=old)
+    new = marker(a, **more)["result"]["result"]
+    assert old[0] in bare(new["placements"])
+    assert packed(new["placements"]) <= packed(old) + 0.01
+    assert validate(data, new, **rules) == []
+
+    # A piece dropped on others, out of the cloth, or missing is mended.
+    one, two = [p for p in old if (p["piece_id"], p["size"]) == ("A", "S")][:2]
+    rest = [p for p in old if p is not one]
+    low = [[x, y - 400] for x, y in one["vertices"]]
+    for broken in (
+        [{**one, "vertices": two["vertices"]}, *rest],
+        [{**one, "vertices": low}, *rest],
+        rest,
+    ):
+        new = marker(a, settings=settings, start=broken)["result"]["result"]
+        assert validate(data, new, **rules) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        lambda p: {},
+        lambda p: {**p, "marker_id": 1},
+        lambda p: {**p, "vertices": 5},
+        lambda p: {**p, "vertices": [[0, "x"]]},
+        lambda p: {**p, "vertices": [[0]]},
+        lambda p: {**p, "piece_id": "?"},
+        lambda p: {**p, "piece_id": ["A"]},
+        lambda p: {**p, "size": {}},
+        lambda p: {**p, "set_id": 99},
+    ],
+)
+def test_a_marker_to_go_on_from_that_makes_no_sense(web, bad):
+    items = bare(marker(web[0])["result"]["result"]["placements"])
+    r = start(web[0], ratio={"S": 2, "M": 1}, start=[bad(items[0]), *items[1:]])
+    if r.status_code != 422:  # readable, so the solver has to cope with it
+        job = wait(web[0], r.json()["id"])
+        assert job["status"] == "done" and job["result"]["report"]["errors"] == []
+
+
+@pytest.mark.parametrize("who", ["start", *MEMBERS])
+def test_every_algorithm_nests_again(web, monkeypatch, who):
+    """Only some take the marker on the screen. The others lay a new one."""
+    monkeypatch.setattr(jobs, "ALGORITHM", who)
+    jobs.prepare()
+    old = bare(marker(web[0])["result"]["result"]["placements"])
+    new = marker(web[0], locks=old[:1], start=old)["result"]
+    assert new["report"]["errors"] == []
+    assert old[0] in bare(new["result"]["placements"])
+
+
 def test_marker_without_every_ordered_size(web):
     a, _ = web
     result = marker(a, ratio={"S": 2, "M": 0})["result"]["result"]
@@ -200,10 +265,10 @@ def test_marker_without_every_ordered_size(web):
 
 def test_locks_are_checked_before_solving(web):
     items = bare(marker(web[0])["result"]["result"]["placements"])
-    twice = [items[0], {**items[1], "vertices": items[0]["vertices"]}]
-    if items[0]["piece_id"] == items[1]["piece_id"]:
-        r = start(web[0], ratio={"S": 2, "M": 1}, locks=twice)
-        assert r.status_code == 422 and "chồng" in r.json()["detail"]
+    one, two = [p for p in items if (p["piece_id"], p["size"]) == ("A", "S")][:2]
+    twice = [one, {**two, "vertices": one["vertices"]}]
+    r = start(web[0], ratio={"S": 2, "M": 1}, locks=twice)
+    assert r.status_code == 422 and "chồng" in r.json()["detail"]
     r = start(web[0], ratio={"M": 1}, locks=[p for p in items if p["size"] == "S"][:1])
     assert r.status_code == 422 and "nhiều hơn số bộ" in r.json()["detail"]
 
@@ -339,3 +404,28 @@ def test_samples(web):
         text = web[0].get("/api/sample/" + name).text
         assert web[0].post("/api/inspect", json=dict(text=text)).status_code == 200
     assert web[0].get("/api/sample/..%2F..%2Fpackage").status_code == 404
+
+
+def test_a_marker_the_algorithm_cannot_lay_does_not_cost_a_plan(monkeypatch):
+    real, asked = jobs.algorithm, []
+
+    def never(data, ratio, mode, **more):
+        asked.append(ratio)
+
+    monkeypatch.setattr(jobs, "ALGORITHM", "never")
+    monkeypatch.setattr(jobs, "algorithm", lambda n: never if n == "never" else real(n))
+    data = load(DATA)
+    out = jobs.solve_plan(data, jobs.Settings(), 8, lambda **_: None, lambda: False)
+    assert asked and (len(out["plans"]) >= 3 or out["note"])
+    for plan in out["plans"]:
+        assert validate(data, plan["result"], "free") == []
+
+
+def test_wide_margins_on_a_short_table_still_give_three_plans():
+    data = load(DATA)
+    settings = jobs.Settings(margin={"top": 380}, limits={"max_length": 2000})
+    out = jobs.solve_plan(data, settings, 8, lambda **_: None, lambda: False)
+    assert len(out["plans"]) == 3
+    for plan in out["plans"]:
+        given = dict(limits={"max_length": 2000}, margin={"top": 380, "bottom": 0})
+        assert validate(data, plan["result"], "free", **given) == []

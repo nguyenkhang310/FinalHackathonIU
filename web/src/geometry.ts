@@ -56,6 +56,30 @@ export function clashes(v: XY[], others: XY[][]) {
   return out;
 }
 
+/** The pieces in conflict when one of them is moved by dx, dy. */
+export function conflicts(
+  items: { key: number; vertices: XY[] }[],
+  key: number,
+  by: XY,
+  W: number,
+  margin: { bottom: number; top: number },
+  table: number | null,
+) {
+  const mine = shift(items.find((p) => p.key === key)!.vertices, ...by),
+    rest = items.filter((p) => p.key !== key),
+    b = box(mine);
+  const hit = clashes(
+    mine,
+    rest.map((p) => p.vertices),
+  ).map((i) => rest[i].key);
+  const out =
+    b.x0 < -0.01 ||
+    b.y0 < margin.bottom - 0.01 ||
+    b.y1 > W - margin.top + 0.01 ||
+    (table !== null && b.x1 > table + 0.01);
+  return hit.length || out ? [key, ...hit] : [];
+}
+
 export type Spot = { x: number; y: number; w: number; h: number };
 const spots = new WeakMap<XY[], Spot>();
 function room(v: XY[], at: number, value: number, axis: 0 | 1) {

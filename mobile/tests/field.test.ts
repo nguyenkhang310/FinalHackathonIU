@@ -10,12 +10,15 @@ import {
   keepSnapshot,
   kitsOf,
   layersOf,
+  layOn,
   nextProgress,
   products,
+  readWidth,
   spot,
   tokenOf,
   viewOf,
   whole,
+  type Look,
   type Sheet,
   type XY,
 } from "../src/lib/model";
@@ -188,4 +191,41 @@ test("only a pristine practice sheet follows an updated sample", () => {
       keepSnapshot({ ...sample, sheet: { ...sample.sheet, ...patch } }),
     );
   }
+});
+
+test("the marker lands on the picture and pieces off the cloth are found", () => {
+  const view = viewOf(fixture, fixture.markers[0].marker_id);
+  // One millimetre is one thousandth of a picture of 1000 × 500, y pointing up.
+  const look: Look = {
+    size: [1000, 500],
+    corners: [],
+    sure: 1,
+    matrix: [0.001, 0, 0, 0, -0.002, 1, 0, 0, 1],
+    length: view.L,
+    lost: 0,
+    angle: 0,
+    shift: [0, 0],
+    blur: 0,
+    out: false,
+  };
+  const all = layOn(view, look, view.W, 0);
+  assert.deepEqual(all.off, []);
+  assert.ok(all.frame.startsWith("M0.0 500.0L"));
+  const top = Math.max(
+    ...view.items.flatMap((i) => i.piece.vertices.map(([, y]) => y)),
+  );
+  const off = layOn(view, look, top - 1, 0).off;
+  assert.ok(off.length > 0 && off.length <= view.items.length);
+  assert.deepEqual(layOn(view, look, top, 1).off, off);
+  assert.equal(
+    layOn(view, { ...look, length: 1 }, view.W, 0).off.length,
+    view.items.length,
+  );
+});
+
+test("a typed width is read the Vietnamese way", () => {
+  assert.equal(readWidth("1.470"), 1470);
+  assert.equal(readWidth("1470,5"), 1470.5);
+  assert.ok(Number.isNaN(readWidth(" ")));
+  assert.ok(Number.isNaN(readWidth("abc")));
 });

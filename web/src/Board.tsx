@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Grid2X2,
+  Type,
   Maximize,
   Minimize,
   Move,
@@ -21,8 +22,8 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { fmt, sizes, tint, type Item, type Size } from "./domain";
-import { box, clashes, shift, step } from "./geometry";
-import { Cut, Edges, reach } from "./Drawing";
+import { box, conflicts, step } from "./geometry";
+import { Cut, Edges, Raised, reach } from "./Drawing";
 
 type View = { s: number; x: number; y: number };
 type Drag = {
@@ -43,10 +44,12 @@ export function Board({
   fit,
   bad,
   selected,
+  reveal,
   onSelect,
   onMove,
   onKey,
   editable,
+  busy,
   tabs,
   tools,
   children,
@@ -60,10 +63,14 @@ export function Board({
   fit: string;
   bad: number[];
   selected: number | null;
+  /** Counts the choices made without pointing at the piece, which may be out of sight. */
+  reveal: number;
   onSelect: (key: number | null) => void;
   onMove?: (key: number, dx: number, dy: number, clear: boolean) => void;
   onKey?: (e: React.KeyboardEvent) => void;
   editable: boolean;
+  /** The solver is running, so the marker may change its length. */
+  busy: boolean;
   tabs?: ReactNode;
   tools?: ReactNode;
   /** Shown right under the cloth, also when it fills the screen. */
@@ -75,6 +82,7 @@ export function Board({
     [view, setView] = useState<View>({ s: 0.1, x: 0, y: 0 }),
     [large, setLarge] = useState(false),
     [grid, setGrid] = useState(true),
+    [told, setTold] = useState(false),
     [only, setOnly] = useState<{ size?: Size; set?: number; id?: string }>({}),
     [shownCount, setCount] = useState<number | null>(null),
     [playing, setPlaying] = useState(false),
@@ -87,7 +95,7 @@ export function Board({
   // While the solver runs it also follows a marker that outgrows the frame.
   const grown =
     length > shape.current.length || length < shape.current.length * 0.9;
-  if (shape.current.fit !== fit || (!editable && grown))
+  if (shape.current.fit !== fit || (busy && grown))
     shape.current = { fit, length };
   const start = shape.current.length;
 
@@ -181,8 +189,8 @@ export function Board({
         x: v.x + area.w / 2 - cx,
         y: v.y + area.h / 2 - cy,
       });
-    // Only when the choice changes. Moving a piece must not move the view.
-  }, [selected]);
+    // A piece that was clicked is in sight already. The view must not move then.
+  }, [reveal]);
   // Replay the marker from the start of the cloth to its end.
   const n = items.length,
     count = Math.min(shownCount ?? n, n);
@@ -222,10 +230,6 @@ export function Board({
   const fingers = useRef(new Map<number, [number, number]>()),
     drag = useRef<Drag | null>(null),
     pan = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const others = useMemo(
-    () => new Map(items.map((p) => [p.key, p.vertices])),
-    [items],
-  );
   const spread = () => {
     const [a, b] = [...fingers.current.values()];
     const r = stage.current!.getBoundingClientRect();
@@ -283,7 +287,9 @@ export function Board({
       p = pan.current;
     if (!p) return;
     if (!p.moved) {
-      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
+      // A shaky click on a piece must not move it. The chosen piece follows sooner.
+      const slack = d && d.key !== selected ? 10 : 5;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < slack) return;
       p.moved = true;
       stage.current!.setPointerCapture(e.pointerId);
       if (d) onSelect(d.key);
@@ -307,21 +313,8 @@ export function Board({
     const found = touching(d);
     setClash((c) => (c.join() === found.join() ? c : found));
   };
-  const touching = (d: Drag) => {
-    const mine = shift(others.get(d.key)!, d.dx, d.dy),
-      b = box(mine);
-    const rest = [...others].filter(([k]) => k !== d.key);
-    const hit = clashes(
-      mine,
-      rest.map(([, v]) => v),
-    ).map((i) => rest[i][0]);
-    const out =
-      b.x0 < -0.01 ||
-      b.y0 < margin.bottom - 0.01 ||
-      b.y1 > W - margin.top + 0.01 ||
-      (table !== null && b.x1 > table + 0.01);
-    return hit.length || out ? [d.key, ...hit] : [];
-  };
+  const touching = (d: Drag) =>
+    conflicts(items, d.key, [d.dx, d.dy], W, margin, table);
   const up = (e: React.PointerEvent, done: boolean) => {
     fingers.current.delete(e.pointerId);
     const p = pan.current;
@@ -351,6 +344,7 @@ export function Board({
     () => [...new Set(items.map((p) => p.piece_id))].sort(),
     [items],
   );
+  const wrong = new Set(bad.map((i) => items[i]?.key));
   const id = useId();
   const present = sizes.filter((s) => items.some((p) => p.size === s));
   const x = step(area.w / view.s, area.w / 76),
@@ -406,6 +400,15 @@ export function Board({
         </div>
         <div className="tools">
           {tools}
+          <button
+            className="icon"
+            title="Tên và chiều đặt trên từng mảnh"
+            aria-label="Tên mảnh"
+            aria-pressed={told}
+            onClick={() => setTold(!told)}
+          >
+            <Type />
+          </button>
           <button
             className="icon"
             title="Lưới đo 100 mm"
@@ -516,25 +519,28 @@ export function Board({
                 height={W}
                 vectorEffect="non-scaling-stroke"
               />
-              {items.map(
-                (item, i) =>
-                  rank.get(item.key)! < count && (
-                    <Cut
-                      key={item.key}
-                      item={item}
-                      most={13 / level}
-                      least={6 / level}
-                      bad={bad.includes(i) || clash.includes(item.key)}
-                      active={item.key === selected}
-                      dim={
-                        (!!only.size && only.size !== item.size) ||
-                        (!!only.set && only.set !== item.set_id) ||
-                        (!!only.id && only.id !== item.piece_id)
-                      }
-                      still={!editable}
-                    />
-                  ),
-              )}
+              <Raised
+                items={items.filter((p) => rank.get(p.key)! < count)}
+                size={only.size}
+                lift={4 / view.s}
+                draw={(item, away) => (
+                  <Cut
+                    key={item.key}
+                    item={item}
+                    most={13 / level}
+                    least={(level < 2.5 ? 8 : 6) / level}
+                    text={!told ? "none" : level < 2.5 ? "short" : "full"}
+                    bad={wrong.has(item.key) || clash.includes(item.key)}
+                    active={item.key === selected}
+                    dim={
+                      away ||
+                      (!!only.set && only.set !== item.set_id) ||
+                      (!!only.id && only.id !== item.piece_id)
+                    }
+                    still={!editable}
+                  />
+                )}
+              />
               {table !== null && (
                 <path
                   className="table-end"
