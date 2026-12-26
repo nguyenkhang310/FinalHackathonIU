@@ -437,12 +437,13 @@ def solve_plan(data, settings, seconds, tell, cancel):
         )
         return [p for p in found if not p["errors"]]
 
+    left = max(1, seconds - (time.monotonic() - begin))  # the first planner loads scipy
     if own:  # it tries smaller markers by itself
-        rest = dict(seconds=seconds, count=PLANS, cancel=cancel)
+        rest = dict(seconds=left, count=PLANS, cancel=cancel)
         found = own(data, watched, limits, **rest, **rules)
         plans = [p for p in found if not p["errors"]]
     else:
-        plans = attempt(limits, seconds)
+        plans = attempt(limits, left)
     asked = dict(limits)
     # A marker that does not fit the table takes its plan away. Try smaller markers.
     while not own and len(plans) < PLANS and not cancel():
