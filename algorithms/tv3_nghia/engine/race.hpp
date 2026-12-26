@@ -10,6 +10,7 @@ struct Race {
     double rank() const { return loss * (1 + .5 * visits); }
   };
   static constexpr size_t most = 5;
+  static constexpr double hopeless = 60; // mm2 of overlap
   Solver &z;
   const double limit;
   mt19937 rng;
@@ -102,6 +103,9 @@ struct Race {
         if (e.loss)
           add(std::move(e));
       }
+      // So much overlap never goes away. A longer cloth is the better goal then.
+      if (!again && !pool.empty() && pool[0].loss > hopeless && cut > .0005)
+        cut *= .6, again = true;
     }
   }
   // Repair a layout on the raster until it is some mm shorter, then press it.
