@@ -415,7 +415,7 @@ export function Pieces({
                 <b>{p.id}</b>
                 <small>
                   Cỡ {inOrder(same.map((q) => q.size)).join(", ")} ·{" "}
-                  {fmt(area(p.vertices) / 100)} cm²
+                  {fmt(area(p.vertices) / 100)}&nbsp;cm²
                 </small>
                 {free && (
                   <select

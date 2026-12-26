@@ -439,7 +439,10 @@ def phone(browser, url):
         fits(page)
         page.get_by_label("Chỉnh sửa sơ đồ 1").click()
         fits(page)
-        page.locator(SOLID).first.tap()
+        # A long marker goes on beyond the edge of a phone. Take a piece that is seen.
+        boxes = [piece.bounding_box() for piece in page.locator(SOLID).all()]
+        seen = [b["x"] > 30 and b["x"] + b["width"] < 360 for b in boxes]
+        page.locator(SOLID).nth(seen.index(True)).tap()
         expect(page.get_by_role("button", name="Bỏ mảnh")).to_be_visible()
         fits(page)
         for name in [
@@ -888,7 +891,10 @@ def everything(page, go):
     expect(page.get_by_role("button", name="Dừng xếp")).to_be_visible()
     table = page.get_by_label("So sánh chế độ quay")
     expect(table.get_by_text("Trung bình")).to_be_visible(timeout=3 * SOLVE)
-    row = table.locator("tbody tr", has_text="Toàn đơn hàng")
+    # The overview has the cards on top and the numbers at the end, once.
+    lines = page.locator(".trio tbody tr")
+    row = lines.filter(has_text="Toàn đơn hàng")
+    expect(row).to_have_count(1)
     told = [
         re.search(
             r"Toàn đơn hàng\s*([\d,]+)", row.locator("td").nth(1 + i).inner_text()
@@ -903,7 +909,7 @@ def everything(page, go):
     )
     assert abs(mean - sum(rates) / 3) < 0.02, (mean, rates)
     # What a rule costs is measured against the mode with the least cloth.
-    more = table.locator("tbody tr", has_text="Tốn thêm").locator("td")
+    more = lines.filter(has_text="Tốn thêm").locator("td")
     assert "0,00" in [more.nth(1 + i).inner_text() for i in range(3)]
     menu(page, "Tổng quan")
     valid(page)
@@ -918,6 +924,8 @@ def trio(browser, url):
         page.get_by_label("Thời gian", exact=True).select_option("10")
         page.get_by_role("radio", name="Cả 3 chế độ").click()
         expect(page.get_by_role("radio", name="Cả 3 chế độ")).to_be_checked()
+        # Nothing has run, so there is nothing to compare, and one button to start.
+        expect(page.locator(".trio")).to_have_count(0)
         run = page.get_by_role("button", name="Tối ưu", exact=True)
         rates = everything(page, run.click)
         fits(page)

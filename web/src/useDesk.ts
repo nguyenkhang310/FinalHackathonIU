@@ -424,7 +424,7 @@ export function useDesk(
     [source, docs, kind, ratio, rules, made, mode, follow, notify, put],
   );
   /** The whole order in all three rotation modes. They run next to each other when the
-   * server has machines for that, otherwise one after another. */
+   * server has machines for that, otherwise one after another, the shown one first. */
   const launchAll = useCallback(
     async (seconds: number) => {
       if (!source) return false;
@@ -432,6 +432,8 @@ export function useDesk(
         .getRandomValues(new Uint8Array(16))
         .reduce((s, n) => s + n.toString(16).padStart(2, "0"), "");
       setStopping(false);
+      let ahead = () => {};
+      const first = new Promise<void>((go) => (ahead = go));
       const done = await Promise.all(
         MODES.map(async (m) => {
           const mine = ++turn.current[m],
@@ -439,10 +441,12 @@ export function useDesk(
           const waits = asked("plan", source.name, seconds);
           put({ job: { ...waits, group }, error: "" }, m);
           try {
+            if (m !== settings.mode) await first;
+            if (mine !== turn.current[m]) return null;
             const { id } = await api<{ id: string }>("jobs", {
               ...{ kind: "plan", name: source.name, data: source.data },
               ...{ settings: wish, seconds, group },
-            });
+            }).finally(() => m === settings.mode && ahead());
             if (mine !== turn.current[m]) return null;
             put(({ job }) => ({ job: job && { ...job, id } }), m);
             return await follow(

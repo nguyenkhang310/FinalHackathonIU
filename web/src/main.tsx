@@ -731,8 +731,9 @@ function App() {
       Nhập JSON
     </button>
   );
-  const trio = (
+  const trio = (part?: "cards" | "table") => (
     <AllModes
+      part={part}
       desk={plan}
       current={settings.mode}
       choose={changeMode}
@@ -742,6 +743,8 @@ function App() {
       price={cost.paid}
     />
   );
+  // Three empty cards say nothing before the first run.
+  const tried = MODES.some((m) => plan.reached[m] || plan.jobs[m]);
   const handoff = source &&
     desk.kind === "plan" &&
     info.mobile &&
@@ -955,7 +958,7 @@ function App() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
-          {page === 0 && source && all && trio}
+          {page === 0 && source && all && tried && trio("cards")}
           {page === 0 && source && shown && (
             <>
               <Metrics desk={desk} />
@@ -1009,7 +1012,11 @@ function App() {
                           settings={settings}
                         />
                       )}
-                      <Indicators metrics={plan.metrics} />
+                      {all ? (
+                        trio("table")
+                      ) : (
+                        <Indicators metrics={plan.metrics} />
+                      )}
                     </>
                   )}
                 </>
@@ -1041,7 +1048,7 @@ function App() {
           )}
           {page === 3 && source && (
             <>
-              {trio}
+              {trio()}
               {plan.doc && (
                 <>
                   <Compare
@@ -1107,7 +1114,7 @@ function App() {
                   {!useSlip && desk.docs.length > 1 && (
                     <label>
                       <span>Phương án</span>
-                      <PlanSelect desk={desk} />
+                      <PlanSelect desk={desk} short />
                     </label>
                   )}
                 </>
@@ -1389,14 +1396,15 @@ function App() {
   );
 }
 
+/** The same hours as in the phone app, mobile/src/lib/model.ts. */
 const greeting = (hour: number) =>
-  hour < 11
-    ? "Chào buổi sáng"
-    : hour < 13
-      ? "Chào buổi trưa"
-      : hour < 18
-        ? "Chào buổi chiều"
-        : "Chào buổi tối";
+  hour < 5 || hour >= 18
+    ? "Chào buổi tối"
+    : hour < 11
+      ? "Chào buổi sáng"
+      : hour < 14
+        ? "Chào buổi trưa"
+        : "Chào buổi chiều";
 
 /** What is running, and what the user should know about the result. */
 function Notices({
