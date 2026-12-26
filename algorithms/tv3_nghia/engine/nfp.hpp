@@ -74,17 +74,18 @@ struct Form { // an outline without needless vertices, counterclockwise, around 
   }
 };
 struct Table {
-  static inline float blur = 0, keepShare = .1f;
-  static inline bool root = false;
   static constexpr float unit = 1 / 16.f; // mm of one step of the numbers
-  static inline float step = 2;          // one step of the coarse numbers
   static constexpr int pitch = 16;        // mm between the nodes of the coarse copy
+  static constexpr float step = .25f;      // cost of one step in the coarse copy
   float x0 = 0, y0 = 0, cell = 0, inv = 0;
   int nx = 0, ny = 0;
   vector<int16_t> v;
   int cx = 0, cy = 0, stride = 0; // the coarse copy, and the part of each of its rows that is not empty
   vector<uint8_t> coarse[2];
   vector<pair<int, int>> part[2];
+  // What a depth costs. The first millimetre is the dearest, so one deep overlap is better than many
+  // small ones, and the piece that causes it moves out.
+  static float cost(float depth) { return 3 * sqrt(depth); }
   // Depth of the second piece at d = its middle - the middle of the first one. Negative when apart.
   float at(float dx, float dy) const {
     const float a = (dx - x0) * inv, b = (dy - y0) * inv;
@@ -156,10 +157,9 @@ struct Table {
         int from = cx, to = 0;
         for (int i = 0; i < cx; ++i) {
           const int row = turned ? cy - 1 - j : j, col = turned ? cx - 1 - i : i;
-          float d = float(max<int16_t>(0, v[size_t(row) * skip * nx + col * skip])) * unit;
-          d = d < blur ? d * keepShare : d - blur * (1 - keepShare);
-          if (root)
-            d = 3 * sqrt(d);
+          // A piece that is some mm away from a tight gap must still see it, so 8 mm hardly count.
+          const float full = float(max<int16_t>(0, v[size_t(row) * skip * nx + col * skip])) * unit;
+          const float d = cost(full < 8 ? full / 10 : full - 7.2f);
           coarse[turned][size_t(j) * stride + i] = uint8_t(min(255.f, d / step + .9f));
           if (d > 0)
             from = min(from, i), to = i + 1;

@@ -2,11 +2,6 @@
 // look for the place where they overlap the least, anywhere in the cloth. Pairs that stay in each
 // other cost more and more, so in the end one of the two leaves (guided local search). Needs nfp.hpp
 // and the globals of nest.cpp.
-static double knob(const char *name, double normal) {
-  const char *t = getenv(name);
-  return t ? atof(t) : normal;
-}
-#define KNOB(name, normal) ([] { static const double v = knob(#name, normal); return v; }())
 struct Apart {
   struct Item {
     int form;
@@ -29,7 +24,6 @@ struct Apart {
   vector<float> halfW, halfH;        // of the boxes, once more
   vector<int> hits;
   mt19937 rng;
-  long scans = 0, tries = 0, rounds = 0;
 
   Apart(const vector<Shape> &shapes, const vector<Pose> &poses, size_t held, unsigned seed) : rng(977 * seed + 5) {
     vector<pair<int, bool>> of;
@@ -60,8 +54,6 @@ struct Apart {
       }
       of.push_back({f, flip});
     }
-    Table::blur = float(KNOB(BLUR, 8)), Table::step = KNOB(ROOT, 1) > 0 ? .25f : 1.5f, Table::keepShare = float(KNOB(SHARE, .1));
-    Table::root = KNOB(ROOT, 1) > 0;
     tables.open();
     n = int(poses.size());
     for (int i = 0; i < n; ++i) {
@@ -75,7 +67,7 @@ struct Apart {
     base.assign(size_t(n) * n, 1);
     for (int i = 0; i < n; ++i)
       for (int j = 0; j < n; ++j)
-        base[size_t(i) * n + j] = float(pow(items[i].area * items[j].area, KNOB(SIZE, 1) / 4) / 100);
+        base[size_t(i) * n + j] = float(pow(items[i].area * items[j].area, .25) / 100);
     set(poses);
   }
   void set(const vector<Pose> &poses) {
@@ -124,21 +116,6 @@ struct Apart {
     }
     return many;
   }
-  // The same as gather() and price() for a place that is asked only once.
-  float probe(int i, bool ai, float x, float y, float bound) {
-    ++tries;
-    const float *cost = weight.data() + size_t(i) * n, *much = base.data() + size_t(i) * n;
-    const int many = touching(i, x, y, 0);
-    float sum = 0;
-    for (int k = 0; k < many && sum < bound; ++k) {
-      const int j = hits[k];
-      float sign;
-      const Table &t = between(i, ai, j, sign);
-      const float d = ask(link(t, sign, s.x[j], s.y[j], 0, j), x, y);
-      sum += cost[j] * much[j] * (Table::root ? 3 * sqrt(d) : d);
-    }
-    return sum;
-  }
   void gather(int i, bool ai, float x, float y, float around) {
     close.clear();
     const float *cost = weight.data() + size_t(i) * n, *much = base.data() + size_t(i) * n;
@@ -162,11 +139,10 @@ struct Apart {
     return max(0.f, (low + v * (high - low)) * Table::unit - slack);
   }
   float price(float x, float y, float bound) {
-    ++tries;
     float sum = 0;
     for (auto &c : close) {
       const float d = ask(c, x, y);
-      sum += c.w * (Table::root ? 3 * sqrt(d) : d);
+      sum += c.w * Table::cost(d);
       if (sum >= bound)
         break;
     }
@@ -196,7 +172,6 @@ struct Apart {
   // Only the part of the cloth where the middle of the piece is `reach` or less from x.
   void scan(int i, bool ai, size_t most, float x, float reach) {
     constexpr int pitch = Table::pitch;
-    ++scans;
     const float lx = max(items[i].w, x - reach), ly = items[i].h, right = min(len - items[i].w, x + reach);
     const int kx = max(1, int(lround((right - lx) / pitch)) + 1), ky = max(1, int(lround((wide - 2 * ly) / pitch)) + 1);
     const int across = kx + 8;
@@ -288,49 +263,30 @@ struct Apart {
     best.v = descend(i, best.x, best.y, before, 8, 1.5f);
     spots.clear();
     const bool both = p.turn && !even[p.form];
-    const size_t many = size_t(KNOB(MANY, 8));
-    const int samples = int(KNOB(SAMPLES, 0)), keep = int(KNOB(KEEP, 3));
-    if (best.v > 0 && samples > 0) {
-      auto dice = [&] { return float(rng() / 4294967296.); };
-      for (int k = 0; k < samples; ++k) {
-        const bool a = both && rng() % 2 ? !s.a[i] : s.a[i] != 0;
-        const float wx = len - 2 * p.w, wy = wide - 2 * p.h;
-        float x = p.w + wx * dice(), y = p.h + wy * dice();
-        if (k % 3 == 0)
-          x = min(max(s.x[i] + (dice() - dice()) * 2 * p.w, p.w), len - p.w), y = min(max(s.y[i] + (dice() - dice()) * 2 * p.h, p.h), wide - p.h);
-        const float bound = int(spots.size()) < keep ? 1e30f : spots.back().v, v = probe(i, a, x, y, bound);
-        if (v >= bound)
-          continue;
-        size_t at = spots.size();
-        while (at > 0 && spots[at - 1].v > v)
-          --at;
-        spots.insert(spots.begin() + ptrdiff_t(at), Spot{v, x, y, a});
-        if (int(spots.size()) > keep)
-          spots.pop_back();
-      }
-    } else if (best.v > 0) {
-      const float span = float(KNOB(SPAN, 400)), low = p.w, high = len - p.w;
+    if (best.v > 0) {
+      // All of a short cloth, or a part of it: around the piece or somewhere else.
+      constexpr float span = 400;
+      const float low = p.w, high = len - p.w;
       const bool whole = high - low < 4 * span;
       const float mid = whole ? len / 2 : rng() % 2 ? s.x[i] : low + (high - low) * float(rng() / 4294967296.);
-      scan(i, s.a[i], many, mid, whole ? len : span);
+      scan(i, s.a[i], 8, mid, whole ? len : span);
       if (both)
-        scan(i, !s.a[i], many, mid, whole ? len : span);
-    }
-    if (samples <= 0 && KNOB(EXACT, 4) > 0) { // the grid is off by some mm, so ask again for the best ones
+        scan(i, !s.a[i], 8, mid, whole ? len : span);
+      // The grid is off by some mm, so ask again.
       for (auto &c : spots) {
         gather(i, c.a, c.x, c.y, 0);
         c.v = price(c.x, c.y, 1e30f);
       }
       sort(spots.begin(), spots.end(), [](auto &a, auto &b) { return a.v < b.v; });
-      if (spots.size() > size_t(KNOB(EXACT, 4)))
-        spots.resize(size_t(KNOB(EXACT, 4)));
+      if (spots.size() > 4)
+        spots.resize(4);
     }
     for (auto &c : spots) {
       if (best.v <= 0)
         break;
       gather(i, c.a, c.x, c.y, reach);
       c.x = min(max(c.x, p.w), len - p.w), c.y = min(max(c.y, p.h), wide - p.h);
-      c.v = descend(i, c.x, c.y, price(c.x, c.y, 1e30f), samples > 0 ? 16 : 8, 1.5f);
+      c.v = descend(i, c.x, c.y, price(c.x, c.y, 1e30f), 8, 1.5f);
       if (c.v < best.v)
         best = c;
     }
@@ -362,17 +318,14 @@ struct Apart {
     }
     s.x[i] = best.x, s.y[i] = best.y, s.a[i] = best.a;
   }
+  // Pairs that overlap get dearer, the deepest ones most. The others slowly forget.
   void reweigh() {
-    float most = 0;
-    for (float d : deep)
-      most = max(most, d);
-    const float up = float(KNOB(UP, .15)) / max(most, 1e-6f), low = 1 + float(KNOB(LOW, .05)), fade = float(KNOB(FADE, .95));
-    const float add = float(KNOB(ADD, 0));
+    const float up = .15f / max(*max_element(deep.begin(), deep.end()), 1e-6f);
     float *__restrict w = weight.data();
     const float *__restrict d = deep.data();
     const size_t all = weight.size();
     for (size_t k = 0; k < all; ++k)
-      w[k] = d[k] > 0 ? (add > 0 ? w[k] + add * d[k] / most : min(1e6f, w[k] * (low + up * d[k]))) : max(1.f, w[k] * fade);
+      w[k] = d[k] > 0 ? min(1e6f, w[k] * (1.05f + up * d[k])) : max(1.f, w[k] * .95f);
   }
   void begin() {
     clampAll();
@@ -386,7 +339,7 @@ struct Apart {
     double best = total();
     State keep = s;
     vector<int> turnOf;
-    for (int old = 0; best > 0 && old < patience && Clock::now() < until; ++rounds) {
+    for (int old = 0; best > 0 && old < patience && Clock::now() < until;) {
       turnOf.clear();
       for (int i = 0; i < n; ++i)
         if (!items[i].held) {
@@ -407,14 +360,159 @@ struct Apart {
       old = now < best * .98 ? 0 : old + 1;
       if (now < best) {
         best = now, keep = s;
-        if (now <= 0 || (now < KNOB(NEAR, 30) && done()))
+        if (now <= 0 || (now < 30 && done()))
           return 0;
       }
       reweigh();
-      if (KNOB(SHOW, 0) > 0 && rounds % 20 == 0)
-        cerr << rounds << ":" << int(now) << "(" << turnOf.size() << ") ";
     }
     s = std::move(keep);
     return best;
+  }
+};
+// The large pieces decide the length of a layout. Alone they are few, so a search with overlap turns
+// them over quickly. Pack them first, then look for a place for all small ones between them, in a
+// cloth clearly shorter than the best layout. The race presses whatever comes out of it.
+struct Skeleton {
+  using Race = Solver::Race;
+  struct Try {
+    Apart::State s;
+    double score; // length or overlap, less is better
+  };
+  Solver &z;
+  Race &race;
+  Apart search;
+  mt19937 rng;
+  vector<int> large, small; // the small ones by size
+  Skeleton(Race &r, unsigned seed) : z(r.z), race(r), search(z.shapes, r.top, z.locked.size(), seed), rng(seed) {
+    double most = 0;
+    for (auto &p : search.items)
+      most = max(most, p.held ? 0 : p.area);
+    for (int i = 0; i < search.n; ++i)
+      if (!search.items[i].held)
+        (search.items[i].area > .15 * most ? large : small).push_back(i);
+    stable_sort(small.begin(), small.end(), [&](int a, int b) { return search.items[a].area > search.items[b].area; });
+  }
+  double dice() { return rng() / 4294967296.; }
+  // Take the small pieces out of the cloth, each one to a place of its own.
+  void park(bool away) {
+    for (int i : small) {
+      search.items[i].held = away;
+      if (away)
+        search.s.x[i] = -1e6f - 1e4f * float(i);
+    }
+  }
+  // Move everything behind a random line to the left, so that it fits into the new length.
+  void shorten(double from) {
+    auto &s = search.s;
+    const float by = float(from - L), line = float(dice() * L);
+    for (int i = 0; i < search.n; ++i)
+      if (!search.items[i].held && s.x[i] > line)
+        s.x[i] -= by;
+    search.len = float(L), search.wide = float(W);
+  }
+  // Two pieces of about the same size change places.
+  void swapAlike() {
+    auto &s = search.s;
+    const auto &p = search.items;
+    const int i = large[rng() % large.size()];
+    vector<pair<float, int>> like;
+    for (int j : large)
+      if (p[j].form != p[i].form)
+        like.push_back({abs(p[i].w - p[j].w) + abs(p[i].h - p[j].h), j});
+    if (like.empty())
+      return;
+    sort(like.begin(), like.end());
+    const int j = like[rng() % min(like.size(), size_t(12))].second;
+    swap(s.x[i], s.x[j]), swap(s.y[i], s.y[j]);
+    if (p[i].turn && p[j].turn)
+      swap(s.a[i], s.a[j]);
+  }
+  // Shorter and shorter layouts of the large pieces alone, the shortest first.
+  vector<Try> pack(Clock::time_point until) {
+    auto &s = search.s;
+    search.set(race.top), park(true);
+    auto right = [&] {
+      float x = 0;
+      for (int i : large)
+        x = max(x, s.x[i] + search.items[i].w);
+      return double(x);
+    };
+    vector<Try> cores{{s, right()}}, open;
+    double cut = .01;
+    auto aim = [&] {
+      s = cores[0].s, L = cores[0].score * (1 - cut), shorten(cores[0].score), search.begin(), open.clear();
+    };
+    aim();
+    for (int fails = 0; Clock::now() < until;) {
+      const double loss = search.separate(50, until, [] { return false; });
+      if (loss < 3) { // so little goes away later
+        cores.insert(cores.begin(), {s, right()}), fails = 0;
+        if (cores.size() > 5)
+          cores.pop_back();
+        aim();
+        continue;
+      }
+      if (++fails % 12 == 0) {
+        cut = max(.001, cut * .6), aim();
+        continue;
+      }
+      open.push_back({s, loss});
+      sort(open.begin(), open.end(), [](auto &a, auto &b) { return a.score < b.score; });
+      if (open.size() > 6)
+        open.pop_back();
+      const double u = dice();
+      s = open[size_t(u * u * double(open.size()))].s, swapAlike(), search.begin();
+    }
+    return cores;
+  }
+  // A whole layout around the large pieces of a core. They keep their places, or spread a little.
+  void fillUp(const Try &core) {
+    auto &s = search.s;
+    park(true), s = core.s;
+    const float wide = float(1 + (L / core.score - 1) * dice());
+    for (int i : large)
+      s.x[i] = search.items[i].w + (s.x[i] - search.items[i].w) * wide;
+    park(false);
+    fill(search.weight.begin(), search.weight.end(), 1.f);
+    for (int i : small)
+      s.x[i] = -1e6f - 1e4f * float(i);
+    for (int i : small)
+      search.insert(i);
+  }
+  void run() {
+    const auto now = Clock::now();
+    const double left = chrono::duration<double>(deadline - now).count();
+    if (left < 4 || large.size() < 4 || race.done()) // the tables alone take up to a second
+      return;
+    const auto half = chrono::microseconds(int64_t(1e6 * .15 * left));
+    const vector<Try> cores = pack(now + half);
+    const auto until = now + 2 * half;
+    vector<Pose> v = race.top;
+    double cut = .02;
+    bool won = false;
+    for (int k = 0, fails = 0; Clock::now() < until && !race.done() && cut > .003; ++k) {
+      const double old = race.best;
+      L = max(race.floor, old * (1 - cut));
+      search.len = float(L);
+      if (won && k % 2) // go on from the last layout
+        search.set(race.top), shorten(old);
+      else
+        fillUp(cores[size_t(fails) % cores.size()]);
+      search.begin();
+      Race::Entry e;
+      bool good = false;
+      auto press = [&] {
+        search.get(search.s, v), e.fit = z.startFit(v, W);
+        return good = race.press(e, 18);
+      };
+      search.separate(50, until, press);
+      if (good || press()) {
+        v = race.top, won = true, fails = 0;
+        continue;
+      }
+      race.add(std::move(e)); // the race may get rid of the rest
+      if (++fails % 4 == 0)
+        cut *= .6;
+    }
   }
 };
