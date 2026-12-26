@@ -27,6 +27,17 @@ Khóa ngẫu nhiên một phần sơ đồ rồi giác lại 8 giây, 1 nhân, 1
 | 50% số mảnh | −8,06 | +0,01 |
 | Kéo một mảnh lệch 60 mm rồi khóa | −0,89 | −0,48 |
 
+## Kế hoạch cắt cho cả đơn
+
+`plan.py` chia đơn hàng thành nhiều sơ đồ nhỏ. Lý do: sơ đồ 4 đến 5 bộ đã khít gần bằng sơ đồ 8 bộ mà giác xong trong vài chục giây, còn hai lần giác cùng một sơ đồ lệch nhau tới 1%. Vì vậy giác nhiều, giữ bản may nhất và ghép lại thì lợi hơn dồn hết giờ cho một sơ đồ.
+
+1. Liệt kê các tỷ lệ cỡ (tới 5 bộ với đơn 4 cỡ, tới 24 bộ với đơn 1 cỡ), bỏ tỷ lệ vượt số bộ hoặc chiều dài bàn cắt.
+2. Giác song song. Sau mỗi lượt, cập nhật dự đoán độ dài của mọi tỷ lệ rồi chọn tỷ lệ đáng giác nhất tiếp theo.
+3. Quy hoạch nguyên (HiGHS trong SciPy) chọn tổ hợp phủ **đúng bằng** đơn hàng mà tốn ít vải nhất.
+4. 30% giờ cuối: rút ngắn tiếp các sơ đồ của phương án tốt nhất.
+
+Giới hạn chặt có thể chỉ để lại một cách chia. Khi đó phương án 2 và 3 là cách chia lớp khác, hoặc cách xếp khác của cùng tỷ lệ cỡ.
+
 ## Kết quả
 
 Hiệu suất chung là tổng diện tích chi tiết chia tổng diện tích vải của cả 33 sơ đồ (11 tệp × 3 chế độ, 8 bộ mỗi sơ đồ). Đo trên máy chủ Modal, mỗi lượt đo có số nhân riêng, mọi sơ đồ đều hợp lệ.
