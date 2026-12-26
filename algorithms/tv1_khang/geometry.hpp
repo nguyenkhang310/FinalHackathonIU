@@ -259,6 +259,34 @@ struct Outline {
     return std::sqrt(std::min(std::min(best[0], best[1]), std::min(best[2], best[3])));
   }
 
+  // The shortest separating move itself.
+  bool push(float px, float py, float &ux, float &uy) const {
+    if (px <= x0 || px >= x1 || py <= y0 || py >= y1)
+      return false;
+    V4 qx = {px, px, px, px}, qy = {py, py, py, py};
+    V4 best = {1e30f, 1e30f, 1e30f, 1e30f}, bx = {}, by = {}, zero = {}, one = {1, 1, 1, 1};
+    I4 odd = {};
+    for (const Block &b : blocks) {
+      V4 rx = qx - b.ax, ry = qy - b.ay;
+      odd ^= ((b.ay > qy) != (b.by > qy)) & (rx < ry * b.slope);
+      V4 t = (rx * b.dx + ry * b.dy) * b.inv;
+      t = t > zero ? t : zero;
+      t = t < one ? t : one;
+      rx -= t * b.dx, ry -= t * b.dy;
+      V4 d = rx * rx + ry * ry;
+      I4 near = d < best;
+      best = near ? d : best, bx = near ? rx : bx, by = near ? ry : by;
+    }
+    if (!((odd[0] ^ odd[1] ^ odd[2] ^ odd[3]) & 1))
+      return false;
+    int k = 0;
+    for (int i = 1; i < 4; ++i)
+      if (best[i] < best[k])
+        k = i;
+    ux = -bx[k], uy = -by[k];
+    return true;
+  }
+
   // The same in double precision, with the push that separates the pair.
   double depthExact(Pt q, Pt *push = nullptr) const {
     if (exact.empty())
@@ -284,46 +312,56 @@ struct Outline {
 
 // Outline of the union of A_i + B_j over all convex parts.
 inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b) {
+  struct Side {
+    double nx, ny, c; // positive inside
+  };
   struct Convex {
     Poly p;
+    std::vector<Side> sides;
     double x0, x1, y0, y1;
   };
   std::vector<Convex> all;
   for (const Poly &u : a)
     for (const Poly &v : b) {
-      Convex c{minkowskiConvex(u, v), 1e300, -1e300, 1e300, -1e300};
+      Convex c{minkowskiConvex(u, v), {}, 1e300, -1e300, 1e300, -1e300};
+      for (size_t i = 0; i < c.p.size(); ++i) {
+        Pt w = c.p[(i + 1) % c.p.size()] - c.p[i];
+        double l = std::hypot(w.x, w.y);
+        if (l >= 1e-9)
+          c.sides.push_back({-w.y / l, w.x / l, (w.y * c.p[i].x - w.x * c.p[i].y) / l});
+      }
       for (Pt q : c.p) {
         c.x0 = std::min(c.x0, q.x), c.x1 = std::max(c.x1, q.x);
         c.y0 = std::min(c.y0, q.y), c.y1 = std::max(c.y1, q.y);
       }
       all.push_back(std::move(c));
     }
+  // Large parts hide the most, so look at them first.
+  auto size = [](const Convex &c) { return (c.x1 - c.x0) * (c.y1 - c.y0); };
+  std::sort(all.begin(), all.end(), [&](auto &u, auto &v) { return size(u) > size(v); });
   const double eps = 1e-7;
   Outline out;
   std::vector<std::pair<double, double>> cover;
   for (size_t k = 0; k < all.size(); ++k)
     for (size_t e = 0; e < all[k].p.size(); ++e) {
-      Pt s = all[k].p[e], t = all[k].p[(e + 1) % all[k].p.size()], d = t - s;
-      double len = std::hypot(d.x, d.y);
+      const Pt s = all[k].p[e], t = all[k].p[(e + 1) % all[k].p.size()], d = t - s;
+      const double len = std::hypot(d.x, d.y);
       if (len < 1e-9)
         continue;
       cover.clear();
-      double lx = std::min(s.x, t.x), hx = std::max(s.x, t.x);
-      double ly = std::min(s.y, t.y), hy = std::max(s.y, t.y);
-      for (size_t l = 0; l < all.size(); ++l) {
+      const double lx = std::min(s.x, t.x) - eps, hx = std::max(s.x, t.x) + eps;
+      const double ly = std::min(s.y, t.y) - eps, hy = std::max(s.y, t.y) + eps;
+      bool hidden = false;
+      for (size_t l = 0; l < all.size() && !hidden; ++l) {
         const Convex &c = all[l];
-        if (l == k || hx < c.x0 - eps || lx > c.x1 + eps || hy < c.y0 - eps || ly > c.y1 + eps)
+        if (hx < c.x0 || lx > c.x1 || hy < c.y0 || ly > c.y1 || l == k)
           continue;
         double from = 0, to = 1;
-        for (size_t i = 0; i < c.p.size() && from < to; ++i) {
-          Pt u = c.p[i], v = c.p[(i + 1) % c.p.size()], w = v - u;
-          double wl = std::hypot(w.x, w.y);
-          if (wl < 1e-9)
-            continue;
-          double g = cross(w, s - u) / wl, h = cross(w, t - u) / wl; // inside when > 0
+        for (const Side &w : c.sides) {
+          const double g = w.nx * s.x + w.ny * s.y + w.c, h = w.nx * t.x + w.ny * t.y + w.c;
           if (std::fabs(g) <= eps && std::fabs(h) <= eps) {
             // On the same line. A twin edge counts once, a facing edge is interior.
-            if (dot(w, d) > 0 && l > k)
+            if (w.ny * d.x - w.nx * d.y > 0 && l > k)
               from = 2;
             continue;
           }
@@ -333,10 +371,15 @@ inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b)
             from = std::max(from, g / (g - h));
           else if (h < 0)
             to = std::min(to, g / (g - h));
+          if (from >= to)
+            break;
         }
         if (from < to)
           cover.push_back({from, to});
+        hidden = from <= 0 && to >= 1;
       }
+      if (hidden)
+        continue;
       std::sort(cover.begin(), cover.end());
       double at = 0;
       auto keep = [&](double u, double v) {

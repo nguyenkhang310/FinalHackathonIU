@@ -16,10 +16,16 @@
 #include <mutex>
 #include <numeric>
 #include <random>
+#include <string>
+#include <tuple>
 #include <thread>
 
 using Clock = std::chrono::steady_clock;
 static Clock::time_point t0;
+static double env(const char *k, double v) {
+  const char *s = getenv(k);
+  return s ? atof(s) : v;
+}
 static double now() { return std::chrono::duration<double>(Clock::now() - t0).count(); }
 
 struct Shape {
@@ -64,6 +70,20 @@ struct Model {
       std::swap(a, b);
     return minus ? opposite[a * T + b].depth(-qx, -qy) : opposite[a * T + b].depth(qx, qy);
   }
+  // Move of the piece at (x, y) that separates it from j.
+  bool push(const Item &j, int type, bool turned, float x, float y, float &ux, float &uy) const {
+    int a = j.type, b = type;
+    bool minus = j.turned;
+    const bool alike = turned == j.turned;
+    if (a > b)
+      std::swap(a, b), minus = alike ? !minus : minus;
+    const Outline &o = (alike ? same : opposite)[a * T + b];
+    const float k = minus ? -1.f : 1.f;
+    if (!o.push(k * (x - j.x), k * (y - j.y), ux, uy))
+      return false;
+    ux *= k, uy *= k;
+    return true;
+  }
   double depthExact(const Item &j, const Item &i, Pt p, Pt q) const {
     Pt d = q - p;
     int a = j.type, b = i.type;
@@ -78,14 +98,11 @@ struct Model {
     return opposite[a * T + b].depthExact(minus ? d * -1.0 : d);
   }
 
-  void build(int threads) {
+  void build(int threads, bool mixed) {
     T = int(shapes.size());
     same.assign(T * T, {});
     opposite.assign(T * T, {});
     std::vector<std::pair<int, int>> jobs;
-    bool any = false;
-    for (auto &s : shapes)
-      any |= s.turns;
     for (int a = 0; a < T; ++a)
       for (int b = a; b < T; ++b)
         jobs.push_back({a, b});
@@ -96,7 +113,7 @@ struct Model {
         for (size_t k; (k = next++) < jobs.size();) {
           auto [a, b] = jobs[k];
           same[a * T + b] = outlineOf(shapes[a].plain, shapes[b].turned);
-          if (any)
+          if (mixed)
             opposite[a * T + b] = outlineOf(shapes[a].plain, shapes[b].plain);
         }
       });
@@ -111,6 +128,8 @@ struct Shared {
   std::atomic<double> length{1e300};
   double end = 0;
   long fits = 0;
+  std::atomic<double> step{0.001};
+  std::atomic<int> tried[8]{}, won[8]{};
 };
 
 struct Search {
@@ -171,6 +190,48 @@ struct Search {
     float x, y, f;
     bool turned;
   };
+
+  // Jump straight to the border of the worst collision, or to the corner of the two worst.
+  void escape(int i, Spot &p) {
+    const Shape &s = m.shapes[at[i].type];
+    const float x0 = float(s.hw), x1 = float(L - s.hw), y0 = float(s.hh), y1 = float(m.W - s.hh);
+    const float *wi = &w[size_t(i) * N];
+    for (int round = 0; round < 8 && p.f > 0; ++round) {
+      ++evals;
+      float f0 = 0, f1 = 0, u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+      for (int j = 0; j < N; ++j) {
+        if (std::fabs(cx[j] - p.x) >= hw[j] + s.bw || std::fabs(cy[j] - p.y) >= hh[j] + s.bh || j == i)
+          continue;
+        float u, v;
+        if (!m.push(at[j], at[i].type, p.turned, p.x, p.y, u, v))
+          continue;
+        float f = wi[j] * std::sqrt(u * u + v * v);
+        if (f > f0)
+          f1 = f0, u1 = u0, v1 = v0, f0 = f, u0 = u, v0 = v;
+        else if (f > f1)
+          f1 = f, u1 = u, v1 = v;
+      }
+      if (f0 <= 0)
+        return;
+      const Spot from = p;
+      auto go = [&](float u, float v) {
+        float k = 1 + 2e-4f / std::max(1e-3f, std::sqrt(u * u + v * v)); // just past the border
+        float x = std::clamp(from.x + k * u, x0, x1), y = std::clamp(from.y + k * v, y0, y1);
+        float f = loss(i, x, y, p.turned, p.f);
+        if (f < p.f)
+          p = {x, y, f, p.turned};
+      };
+      go(u0, v0);
+      if (f1 > 0 && p.f > 0) {
+        go(u1, v1);
+        float a = u0 * u0 + v0 * v0, b = u1 * u1 + v1 * v1, z = u0 * v1 - v0 * u1;
+        if (std::fabs(z) > 0.05f * std::sqrt(a * b))
+          go((a * v1 - b * v0) / z, (b * u0 - a * u1) / z);
+      }
+      if (p.f >= from.f)
+        return;
+    }
+  }
 
   // Improve a position along the axes and diagonals with shrinking steps.
   void descend(int i, Spot &p, double first, double last) {
@@ -257,10 +318,14 @@ struct Search {
     const double size = 2 * std::min(s.hw, s.hh);
     Spot best{at[i].x, at[i].y, now, at[i].turned};
     for (int k = 0; k < n; ++k) {
-      descend(i, top[k], 0.25 * size, 0.02 * size);
+      if (useEscape)
+        escape(i, top[k]);
+      descend(i, top[k], firstStep * size, 0.02 * size);
       if (top[k].f < best.f)
         best = top[k];
     }
+    if (useEscape)
+      escape(i, best);
     descend(i, best, 0.01 * size, 0.0005 * size + 1e-3);
     if (best.f >= now)
       return false;
@@ -293,16 +358,18 @@ struct Search {
       if (in[i] && !at[i].fixed)
         bad.push_back(i);
     if (learn && sum > 0) {
-      for (float &v : w)
-        v = std::max(1.f, v * 0.95f);
+      if (shapeW) for (int i = 0; i < N; ++i) for (int j = 0; j < N; ++j) { float &v = w[size_t(i) * N + j]; v = std::max(scale(i, j), v * float(forget)); }
+      else for (float &v : w)
+        v = std::max(1.f, v * float(forget));
       for (auto [k, d] : hits) {
         int i = k / N, j = k % N;
-        float v = w[size_t(i) * N + j] / 0.95f * float(1.2 + 0.8 * d / high);
+        float v = w[size_t(i) * N + j] / float(forget) * float(1.2 + learnUp * d / high);
         w[size_t(i) * N + j] = w[size_t(j) * N + i] = v;
       }
     }
     return sum;
   }
+  float scale(int i, int j) const { return std::sqrt(std::min(hw[i], hh[i]) * std::min(hw[j], hh[j])) / 50; }
   std::vector<char> flag;
   static constexpr float kTouch = 5e-4f;
 
@@ -311,9 +378,10 @@ struct Search {
   // Remove all overlap at the present length. Keeps the least bad state on failure.
   bool separate(int patience, int strikes, double &left) {
     std::fill(w.begin(), w.end(), 1.f);
+    if (shapeW) for (int i = 0; i < N; ++i) for (int j = 0; j < N; ++j) w[size_t(i) * N + j] = scale(i, j);
     double low = measure(false);
     std::vector<Item> kept = at;
-    for (int strike = 0; low > 0 && strike < strikes; ++strike) {
+    for (int strike = 0; low > 0 && strike < strikes;) {
       double begin = low;
       for (int idle = 0; idle < patience;) {
         if (late() || shared.length.load() <= L + 1e-9) {
@@ -322,7 +390,7 @@ struct Search {
         }
         std::shuffle(bad.begin(), bad.end(), rng);
         for (int i : bad)
-          replace(i, wide, near, 3);
+          replace(i, wide, near, keepN);
         ++sweeps;
         double v = measure(true);
         if (v <= 0)
@@ -335,13 +403,18 @@ struct Search {
       }
       restore(kept);
       measure(false);
-      if (low > 0.98 * begin && strike)
-        break;
+      strike = low > 0.98 * begin ? strike + 1 : 0;
     }
     left = low;
     return low <= 0;
   }
-  int wide = 40, near = 20;
+  int wide = int(env("WIDE", 40)), near = int(env("NEAR", 20));
+  const int keepN = int(env("KEEP", 3)), patience1 = int(env("PAT", 200)), strikes1 = int(env("STR", 3));
+  const double grow = env("GROW", 1), learnUp = env("UP", 0.8), forget = env("DEC", 0.95), shareE = env("EXP", 0.8);
+  const bool shapeW = env("SHAPE", 1) > 0, useEscape = env("ESC", 1) > 0;
+  const std::string opMask = getenv("OPS") ? getenv("OPS") : "0";
+  const unsigned fromBest = unsigned(env("FB", 0));
+  const double firstStep = env("FS", 0.25);
 
   void restore(const std::vector<Item> &from) {
     for (int i = 0; i < N; ++i)
@@ -361,38 +434,96 @@ struct Search {
     }
   }
 
-  // Exchange two large pieces of different shape and let the search repair the rest.
-  void disturb() {
+  void put(int i, double x, double y, bool turned) {
+    const Shape &s = m.shapes[at[i].type];
+    move(i, float(std::clamp<double>(x, s.hw, L - s.hw)),
+         float(std::clamp<double>(y, s.hh, m.W - s.hh)), s.turns ? turned : at[i].turned);
+  }
+
+  // Exchange two large pieces of different shape. Small pieces that end up inside a large
+  // one move to the room it left behind.
+  void swapLarge() {
     std::vector<int> big;
+    double all = 0, sum = 0;
     for (int i = 0; i < N; ++i)
       if (!at[i].fixed)
-        big.push_back(i);
-    if (big.size() < 2)
-      return;
+        big.push_back(i), all += m.shapes[at[i].type].area;
     std::sort(big.begin(), big.end(), [&](int a, int b) {
       return m.shapes[at[a].type].area > m.shapes[at[b].type].area;
     });
-    double all = 0, sum = 0;
-    for (int i : big)
-      all += m.shapes[at[i].type].area;
     size_t n = 0;
     while (n < big.size() && sum < 0.75 * all)
       sum += m.shapes[at[big[n++]].type].area;
     n = std::max<size_t>(n, 2);
     for (int tries = 0; tries < 50; ++tries) {
-      int a = big[below(int(n))], b = big[below(int(n))];
+      const int a = big[below(int(n))], b = big[below(int(n))];
       if (a == b || (at[a].type == at[b].type && at[a].turned == at[b].turned))
         continue;
-      Item p = at[a], q = at[b];
-      auto put = [&](int i, const Item &t) {
-        const Shape &s = m.shapes[at[i].type];
-        move(i, float(std::clamp<double>(t.x, s.hw, L - s.hw)),
-             float(std::clamp<double>(t.y, s.hh, m.W - s.hh)),
-             s.turns ? t.turned : at[i].turned);
-      };
-      put(a, q), put(b, p);
+      const Item p = at[a], q = at[b];
+      put(a, q.x, q.y, q.turned), put(b, p.x, p.y, p.turned);
+      for (auto [k, from, to] : {std::tuple{a, q, p}, std::tuple{b, p, q}})
+        for (int j = 0; j < N; ++j) {
+          if (j == a || j == b || at[j].fixed)
+            continue;
+          const float half = std::min(hw[j], hh[j]);
+          if (half < 0.5f * std::min(hw[k], hh[k]) &&
+              m.depth(at[k], at[j].type, at[j].turned, at[j].x, at[j].y) > half)
+            put(j, at[j].x - from.x + to.x, at[j].y - from.y + to.y, at[j].turned);
+        }
       return;
     }
+  }
+
+  // Take a slice of the strip out and put it back somewhere else, neighbours included.
+  void moveSlice() {
+    const double w = uniform(0.05, 0.35) * L, a = uniform(0, L - w), to = uniform(0, L - w);
+    for (int i = 0; i < N; ++i) {
+      if (at[i].fixed)
+        continue;
+      double x = at[i].x;
+      if (x >= a && x < a + w)
+        x += to - a;
+      else {
+        if (x >= a + w)
+          x -= w;
+        if (x >= to)
+          x += w;
+      }
+      put(i, x, at[i].y, at[i].turned);
+    }
+  }
+
+  // Turn a slice by 180 degrees. Pieces that may not turn keep their angle.
+  void turnSlice() {
+    const double w = uniform(0.1, 0.5) * L, a = uniform(0, L - w);
+    for (int i = 0; i < N; ++i)
+      if (!at[i].fixed && at[i].x >= a && at[i].x < a + w)
+        put(i, 2 * a + w - at[i].x, m.W - at[i].y, !at[i].turned);
+  }
+
+  // Scatter the small pieces of one region over the strip.
+  void scatter() {
+    const double w = uniform(0.05, 0.2) * L, a = uniform(0, L - w);
+    std::vector<double> area;
+    for (const Item &i : at)
+      area.push_back(m.shapes[i.type].area);
+    std::nth_element(area.begin(), area.begin() + N / 2, area.end());
+    for (int i = 0; i < N; ++i)
+      if (!at[i].fixed && at[i].x >= a && at[i].x < a + w && m.shapes[at[i].type].area <= area[N / 2])
+        put(i, uniform(0, L), uniform(0, m.W), rng() & 1);
+  }
+
+  void disturb(int kind) {
+    if (kind == 0)
+      swapLarge();
+    else if (kind == 1)
+      moveSlice();
+    else if (kind == 2)
+      turnSlice();
+    else if (kind == 3)
+      scatter();
+    else
+      swapLarge(), swapLarge();
   }
 
   // Real length of a layout without overlaps, after moving everything to the left edge.
@@ -439,13 +570,14 @@ struct Search {
     };
     fresh();
     while (!late() && shared.length.load() > minimum + 1e-6) {
+      int kind = -1;
       const bool first = now() < explore;
       double base = shared.length.load();
       if (pooled != base)
         pool.clear(), pooled = base;
       double step;
       if (first)
-        step = 0.001 * (1 + id % 4);
+        step = shared.step.load() * (grow > 1 ? std::pow(2., id % 4 - 1) : 1 + id % 4);
       else {
         double k = (now() - explore) / std::max(1e-9, shared.end - explore);
         step = 0.0005 * std::pow(0.02, k) * (1 + id % 3);
@@ -458,14 +590,31 @@ struct Search {
         // Start again from one of the least bad failures.
         double z = std::fabs(std::normal_distribution<double>(0, 0.25)(rng));
         const Failed &f = pool[std::min(pool.size() - 1, size_t(z * double(pool.size())))];
-        load(f.l);
-        disturb();
+        if (rng() % 100 < fromBest)
+          fresh(), shorten(goal);
+        else
+          load(f.l);
+        disturb(kind = opMask[below(int(opMask.size()))] - '0');
+        ++shared.tried[kind];
       }
       double left = 0;
-      if (separate(first ? 200 : 100, first ? 3 : 5, left))
+      const long s0 = sweeps; const double c0 = now();
+      auto note = [&](int ok) { if (env("LOG", 0) > 0) fprintf(stderr, "A %d %d %ld %.3f %.4f %.1f\n", kind, ok, sweeps - s0, now() - c0, left, L); };
+      if (separate(first ? patience1 : 100, first ? strikes1 : 5, left))
+      {
+        if (grow > 1 && first) shared.step = std::min(0.02, std::max(shared.step.load(), step) * grow);
+        note(1);
+        if (kind >= 0) ++shared.won[kind];
         publish();
-      else if (first && shared.length.load() == base) {
+      } else if (note(0), first && shared.length.load() == base) {
+        if (grow > 1) shared.step = std::max(0.0005, std::min(shared.step.load(), step) * 0.7);
         Failed f{left, {L, at}};
+        if (env("DUMP", 0) > 0) {
+          std::lock_guard<std::mutex> hold(shared.lock);
+          printf("F %.6f %.6f %.6f\n", left, L, base);
+          for (const Item &i : at)
+            printf("%d %.6f %.6f\n", int(i.turned), double(i.x), double(i.y));
+        }
         auto p = std::upper_bound(pool.begin(), pool.end(), left,
                                   [](double v, const Failed &g) { return v < g.left; });
         pool.insert(p, f);
@@ -477,9 +626,8 @@ struct Search {
 
   // First layout: large pieces first, each at the leftmost free place that sampling finds.
   void construct() {
-    double area = 0, longest = 0;
+    double longest = 0;
     for (const Item &i : at) {
-      area += m.shapes[i.type].area;
       longest = std::max(longest, 2 * m.shapes[i.type].hw);
       if (i.fixed)
         longest = std::max(longest, i.x + m.shapes[i.type].hw);
@@ -587,7 +735,11 @@ int main(int argc, char **argv) {
       first.items.push_back({t, turned != 0, fixed != 0, float(x), float(y)});
     }
   const int T = std::max(1, int(threads));
-  m.build(T);
+  // Pieces of opposite direction can meet when one may turn, or is given turned.
+  bool mixed = false;
+  for (const Item &i : first.items)
+    mixed |= i.turned || m.shapes[i.type].turns;
+  m.build(T, mixed);
   const double built = now();
   std::vector<std::thread> pool;
   std::vector<Search> all;
@@ -611,7 +763,7 @@ int main(int argc, char **argv) {
       minimum = std::max(minimum, i.x + m.shapes[i.type].hw);
   }
   const double made = now(), from = shared.length.load();
-  const double explore = made + 0.8 * (seconds - made);
+  const double explore = made + env("EXP", 0.8) * (seconds - made);
   for (int i = 0; i < T; ++i)
     pool.emplace_back([&, i] { all[i].run(i, explore, minimum); });
   for (auto &t : pool)
@@ -622,5 +774,9 @@ int main(int argc, char **argv) {
   if (argc > 1)
     fprintf(stderr, "pieces %d types %d outlines %.2fs start %.0f at %.2fs end %.1f fits %ld sweeps %ld evals %.1fM %s\n",
             m.N, m.T, built, from, made, shared.length.load(), shared.fits, sweeps, evals / 1e6, argv[1]);
+  if (argc > 1)
+    for (int k = 0; k < 5; ++k)
+      if (shared.tried[k])
+        fprintf(stderr, " op%d %d/%d", k, shared.won[k].load(), shared.tried[k].load());
   return 0;
 }
