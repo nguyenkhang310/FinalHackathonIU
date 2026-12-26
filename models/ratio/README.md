@@ -10,6 +10,8 @@ Khi máy có từ 24 tiến trình (web trên Modal) hoặc giới hạn chỉ c
 2. Thuật toán giác thật các tỷ lệ hứa hẹn nhất trước.
 3. Mỗi sơ đồ giác xong, thuật toán sửa lại dự đoán cho mọi tỷ lệ còn lại rồi chọn tiếp.
 
+Đơn trên 4 cỡ không dùng mô hình: ở đó tỷ lệ được liệt kê sẵn theo từng kế hoạch, và khi thử với 10 giây thì bản dùng mô hình hay thiếu phương án thứ ba (đạt 2 trên 16 lần, không dùng thì 15 trên 16).
+
 Đơn thường trên máy ít nhân đi qua `core/plan.py`, nơi mô hình chọn ngang công thức (xem dưới) nên không dùng. Thiếu tệp mô hình hoặc thiếu LightGBM thì dùng công thức cũ.
 
 ## Dữ liệu và huấn luyện
