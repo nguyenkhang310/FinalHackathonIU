@@ -28,7 +28,7 @@ from pydantic import Field, FiniteFloat, StrictInt
 from . import cloth, cutting_path, replanning, tickets
 from . import jobs as work
 from .check import check_marker
-from .data import FINAL, SIZES, DataError, kit_areas, load, need
+from .data import FINAL, DataError, in_order, kit_areas, load, need
 from .jobs import Settings, Strict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -208,11 +208,8 @@ def inspect(req: Text):
     raw = work.read_json(req.text)
     need(isinstance(raw, dict), "Đầu vào cần là một đối tượng JSON.")
     data = load(raw)
-    skipped = [
-        s
-        for s in SIZES
-        if s not in data["order"] and any(p.get("size") == s for p in raw["pieces"])
-    ]
+    drawn = {str(p["size"]) for p in raw["pieces"]}
+    skipped = in_order(drawn - data["order"].keys())
     note = ""
     if skipped:
         note = f"Đơn hàng không có cỡ {', '.join(skipped)} nên phần mềm bỏ qua cỡ đó."
@@ -314,7 +311,7 @@ class Run(Suggest):
     kind: Literal["plan", "marker"]
     name: str = Field(min_length=1, max_length=200)
     seconds: float = Field(30, ge=2, le=600)
-    ratio: dict[Literal[SIZES], StrictInt] | None = None
+    ratio: dict[str, StrictInt] | None = None
     locks: list[dict] = Field([], max_length=5000)
     # The marker to go on from. Its faults are allowed, the solver mends them.
     start: list[dict] = Field([], max_length=5000)

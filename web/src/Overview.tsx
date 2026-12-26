@@ -14,7 +14,7 @@ import {
   modes,
   ranked,
   ratioText,
-  sizes,
+  sizesOf,
   vectorFile,
   type Marker,
   type Mode,
@@ -133,21 +133,19 @@ export function Layouts({
               <div>
                 <dt>Số bộ</dt>
                 <dd className={"ratio" + (size ? " chosen" : "")}>
-                  {sizes
-                    .filter((s) => m.ratio[s])
-                    .map((s) => (
-                      <button
-                        key={s}
-                        aria-label={`Làm nổi cỡ ${s} trên sơ đồ ${m.marker_id}`}
-                        title={`Làm nổi các mảnh cỡ ${s}`}
-                        aria-pressed={size === s}
-                        onClick={() =>
-                          pick(size === s ? null : { size: s, at: i })
-                        }
-                      >
-                        <Tag size={s} /> {m.ratio[s]}
-                      </button>
-                    ))}
+                  {sizesOf(m.ratio).map((s) => (
+                    <button
+                      key={s}
+                      aria-label={`Làm nổi cỡ ${s} trên sơ đồ ${m.marker_id}`}
+                      title={`Làm nổi các mảnh cỡ ${s}`}
+                      aria-pressed={size === s}
+                      onClick={() =>
+                        pick(size === s ? null : { size: s, at: i })
+                      }
+                    >
+                      <Tag size={s} /> {m.ratio[s]}
+                    </button>
+                  ))}
                 </dd>
               </div>
             )}

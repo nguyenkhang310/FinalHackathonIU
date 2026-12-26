@@ -1,6 +1,30 @@
 export type XY = [number, number];
-export const sizes = ["S", "M", "L", "XL"] as const;
-export type Size = (typeof sizes)[number];
+export type Size = string;
+/** The usual sizes. A file may have any others. */
+export const usual: Size[] = ["S", "M", "L", "XL"];
+/** XS, S, M, L, XL, 2XL, then numbers, then other names, as in core/data.py. */
+function rank(size: Size): [number, number] {
+  const name = size.trim().toUpperCase(),
+    m = /^(\d*)(X*)([SML])$/.exec(name);
+  if (m) {
+    const [, many, x, base] = m;
+    if (base === "M" && !many && !x) return [0, 0];
+    if (base !== "M" && (x || !many)) {
+      const steps = 1 + (many ? +many : x.length);
+      return [0, base === "L" ? steps : -steps];
+    }
+  }
+  return /^\d+(\.\d+)?$/.test(name) ? [1, +name] : [2, 0];
+}
+function bySize(a: Size, b: Size) {
+  const [p, q] = [rank(a), rank(b)];
+  return p[0] - q[0] || p[1] - q[1] || (a < b ? -1 : a > b ? 1 : 0);
+}
+export const inOrder = (sizes: Iterable<Size>) =>
+  [...new Set(sizes)].sort(bySize);
+/** The sizes a ratio or an order really has. */
+export const sizesOf = (r: Ratio) =>
+  inOrder(Object.keys(r).filter((s) => r[s]));
 export type Ratio = Partial<Record<Size, number>>;
 export type Piece = {
   id: string;
@@ -194,23 +218,46 @@ export const states: Record<Status, string> = {
   stopped: "Đã dừng",
   failed: "Lỗi",
 };
-// The colours the exam slides give to the four sizes, and the text on them.
-export const tint: Record<Size, [string, string]> = {
+// The colours the exam slides give to the usual sizes, and the text on them.
+const fixed: Record<Size, [string, string]> = {
   S: ["#a8d3f5", "#0b2340"],
   M: ["#f5ae45", "#2b1a02"],
   L: ["#25796a", "#ffffff"],
   XL: ["#6a3d9f", "#ffffff"],
 };
+const shades: [string, string][] = [
+  ["#f3a6b8", "#3a0d1a"],
+  ["#1f4e8c", "#ffffff"],
+  ["#c9d86a", "#262b05"],
+  ["#b3413a", "#ffffff"],
+  ["#8fd6c4", "#07302a"],
+  ["#7a5230", "#ffffff"],
+  ["#d9b3f0", "#2c0f40"],
+  ["#4b5563", "#ffffff"],
+  ["#f2d766", "#332a02"],
+  ["#a3246e", "#ffffff"],
+  ["#c8c2b4", "#2a261c"],
+];
+/** Fill and text of a size. Neighbours in a row of sizes never look the same. */
+export function tint(size: Size): [string, string] {
+  if (fixed[size]) return fixed[size];
+  const [kind, at] = rank(size),
+    n = shades.length;
+  const i =
+    kind < 2
+      ? Math.floor(at)
+      : [...size].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 9973;
+  return shades[((i % n) + n) % n];
+}
 export const fmt = (n: number, places = 0) =>
   n.toLocaleString("vi-VN", {
     minimumFractionDigits: places,
     maximumFractionDigits: places,
   });
 export const total = (r: Ratio) =>
-  sizes.reduce((sum, s) => sum + (r[s] ?? 0), 0);
+  Object.values(r).reduce<number>((sum, n) => sum + (n ?? 0), 0);
 export const ratioText = (r: Ratio) =>
-  sizes
-    .filter((s) => r[s])
+  sizesOf(r)
     .map((s) => s + "×" + r[s])
     .join("  ");
 export const bare = (name: string) => name.replace(/\.json$/i, "");
@@ -287,7 +334,7 @@ export function download(
 export function vectorFile(W: number, length: number, items: Item[]) {
   const parts = items.map(
     (p) =>
-      `<polygon points="${p.vertices.join(" ")}" fill="${tint[p.size][0]}" ` +
+      `<polygon points="${p.vertices.join(" ")}" fill="${tint(p.size)[0]}" ` +
       `data-piece="${p.piece_id.replace(/["&<>]/g, "")}" data-size="${p.size}" data-set="${p.set_id}"/>`,
   );
   return (
@@ -361,11 +408,11 @@ export const toPlaced = (items: Item[]) =>
     piece_id,
     vertices,
   }));
-/** Kits are numbered S first, then M, L, XL. Keep locked kits on their size. */
+/** Kits are numbered from the smallest size on. Keep locked kits on their size. */
 export function renumber(items: Item[], from: Ratio, to: Ratio) {
   const start = (r: Ratio, size: Size) =>
-    sizes
-      .slice(0, sizes.indexOf(size))
+    Object.keys(r)
+      .filter((s) => bySize(s, size) < 0)
       .reduce((sum, s) => sum + (r[s] ?? 0), 1);
   return items.flatMap((p) => {
     const nth = p.set_id - start(from, p.size);

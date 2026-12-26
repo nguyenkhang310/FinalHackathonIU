@@ -43,6 +43,7 @@ import {
   type Row,
   type Settings,
   type Source,
+  sizesOf,
 } from "./domain";
 import { pages, Sidebar } from "./Sidebar";
 import { Cloth } from "./Cloth";
@@ -130,7 +131,7 @@ function App() {
     [ratio, setRatio] = useState<Ratio>({}),
     [proposed, setProposed] = useState(false),
     [kind, setKind] = useState<Kind>("plan"),
-    [seconds, setSeconds] = useState({ plan: 60, marker: 20 }),
+    [seconds, setSeconds] = useState({ plan: 585, marker: 20 }),
     [auto, setAuto] = useState(false),
     [wrong, setWrong] = useState<string[]>([]);
   const [loading, setLoading] = useState(true),
@@ -188,7 +189,13 @@ function App() {
         setProposed(true);
       } catch (e) {
         if (mine !== asked.current) return;
-        setRatio(data.order.S ? { S: 1 } : {});
+        setRatio(
+          Object.fromEntries(
+            sizesOf(data.order)
+              .slice(0, 1)
+              .map((s) => [s, 1]),
+          ),
+        );
         setProposed(false);
         notify(errorText(e));
       }
@@ -500,7 +507,7 @@ function App() {
     void plan.launch(Math.min(seconds.plan, 20), {
       doc: plan.doc.id,
       markers: plan.doc.markers.map((_, i) => i),
-      replan: seconds.plan,
+      replan: Math.min(seconds.plan, 60),
     });
   }, [refit, plan, seconds.plan]);
 

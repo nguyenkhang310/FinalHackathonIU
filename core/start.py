@@ -13,7 +13,7 @@ from pathlib import Path
 import shapely as sh
 
 from .check import check_marker, marker_length, pose
-from .data import SIZES, sets_of
+from .data import sets_of
 
 ROOT = Path(__file__).resolve().parents[1] / "baseline"
 FIRST = (14, 16, 17, 18, 11)  # quick constructions, any length
@@ -184,7 +184,7 @@ def nest_marker(
     build()
     end = time.monotonic() + seconds
     sets = sets_of(ratio)
-    kit = {s: 0.0 for s in SIZES}
+    kit = dict.fromkeys((p["size"] for p in data["pieces"]), 0.0)
     for p in data["pieces"]:
         kit[p["size"]] += sh.Polygon(p["vertices"]).area * p["quantity"]
     ideal = sum(kit[s] for s in sets.values()) / data["W"]

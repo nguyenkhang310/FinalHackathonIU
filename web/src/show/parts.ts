@@ -220,7 +220,7 @@ export function lay(
     wallIndex: number[] = [];
   items.forEach((item, i) => {
     const v = outlines[i],
-      colour = rgb(tint[item.size][0]),
+      colour = rgb(tint(item.size)[0]),
       mark = [item.set_id, end[i], i];
     const n = cap.p.length / 3;
     for (const [x, y] of v) {

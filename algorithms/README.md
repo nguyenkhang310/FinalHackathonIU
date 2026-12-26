@@ -21,6 +21,20 @@ Bốn người viết bốn thuật toán cho **cùng một hàm**, đo bằng c
 
 Trên máy chủ có đủ 4 nhân cho mỗi sơ đồ, TV3 đạt 87,04% trong 60 giây, trung bình sáu lượt. TV2 và TV4 ghi số đo trong README của nhánh, đo trên máy khác nên không đặt chung bảng.
 
+### Cả đơn hàng
+
+Một đơn phải giác nhiều sơ đồ trong cùng thời gian, nên số này thấp hơn số của một sơ đồ. Đo trên máy chủ, 4 nhân, cách lập kế hoạch trong `core/plan.py`.
+
+| Kế hoạch | Thời gian | Số trường hợp | Chung |
+|---|---|---:|---:|
+| Cách cũ | 60 giây | 33, hai lượt | 86,16% |
+| Hiện tại: thử ba phương án rồi dồn thời gian cho phương án tốt nhất | 60 giây | 33, hai lượt | **86,63%** |
+| Hiện tại | 300 giây | 33, một lượt | **87,33%** |
+
+Chạy lâu hơn thì kín hơn. Mười tệp ở `kit_one_way` và `free`: 87,62% trong 60 giây, 88,36% trong 300 giây (hai lượt), 88,51% trong 600 giây (một lượt).
+
+Đã thử mà không hơn khi chạy lại: bốn phương án thay vì ba, loại dần qua nhiều vòng, giác lại phương án tốt nhất từ đầu, ưu tiên số bộ chẵn cho quần dài, bỏ sơ đồ to với mẫu mảnh ngắn, một nhân cho mỗi sơ đồ nhưng lâu gấp bốn, dùng `algorithms/tv3_nghia/plan.py` cho mọi đơn. Dùng 16 nhân trong 60 giây chỉ hơn 4 nhân 0,17 điểm.
+
 ## Hàm phải viết
 
 Mỗi thuật toán là một thư mục có `algorithm.py`. `core/nest.py` tự tìm thấy thư mục mới. Giữ nguyên tên và tham số:
@@ -44,7 +58,7 @@ def nest_marker(data, ratio, mode, angles=None, max_length=None, locks=(),
 | `cancel()` | Trả `True` khi người dùng bấm dừng |
 | `start` | Không bắt buộc. Sơ đồ đang xem, để làm tiếp từ đó khi giác lại. Chỉ được gửi nếu hàm có tham số này |
 
-- Đánh số bộ bằng `core.data.sets_of(ratio)`: 1, 2, 3… theo thứ tự S, M, L, XL.
+- Đánh số bộ bằng `core.data.sets_of(ratio)`: 1, 2, 3… từ cỡ nhỏ tới cỡ lớn. Tệp có thể có cỡ bất kỳ (XS, 3XL, 38), nên đừng viết sẵn danh sách cỡ.
 - Chi tiết 180° là `[-x, -y]` rồi dời. Không lật, không đổi thứ tự đỉnh.
 - Không cần tự tính chiều dài hay biên vải. `core/nest.py` lo phần đó, kiểm tra lại từng kết quả và chỉ giữ sơ đồ hợp lệ ngắn nhất.
 - Xếp không được thì trả `None`. Đừng trả sơ đồ thiếu mảnh hoặc chồng mảnh.

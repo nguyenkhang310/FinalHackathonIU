@@ -11,7 +11,7 @@ import {
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { brandSpacing, scrollInsets } from "@/lib/insets";
-import { sizes, tint, type Ratio, type Size } from "@/lib/model";
+import { sizesOf, tint, type Ratio, type Size } from "@/lib/model";
 import { SystemIcon } from "./symbol";
 import type Ionicons from "@expo/vector-icons/Ionicons";
 import {
@@ -388,7 +388,7 @@ export function SizeTag({
   size: Size;
   children?: React.ReactNode;
 }) {
-  const [fill, ink] = tint[size];
+  const [fill, ink] = tint(size);
   return (
     <View
       style={{
@@ -426,13 +426,11 @@ export function Bar({ value }: { value: number }) {
 export function Kits({ ratio }: { ratio: Ratio }) {
   return (
     <View style={{ ...line, gap: 5, flexWrap: "wrap" }}>
-      {sizes
-        .filter((s) => ratio[s])
-        .map((s) => (
-          <SizeTag key={s} size={s}>
-            {s}×{ratio[s]}
-          </SizeTag>
-        ))}
+      {sizesOf(ratio).map((s) => (
+        <SizeTag key={s} size={s}>
+          {s}×{ratio[s]}
+        </SizeTag>
+      ))}
     </View>
   );
 }

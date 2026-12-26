@@ -33,7 +33,7 @@ export function Fabric({
       (vertical ? [y, x] : [x, W - y]).map((v) => +v.toFixed(2)).join(" ");
     for (const { piece, index } of items) {
       const focus = selected === null || piece.set_id === selected,
-        fill = index === picked ? "#ff5260" : tint[piece.size][0];
+        fill = index === picked ? "#ff5260" : tint(piece.size)[0];
       const key = fill + focus;
       const group = groups.get(key) ?? { fill, focus, path: "" };
       group.path += "M" + piece.vertices.map(point).join("L") + "Z";
@@ -99,7 +99,7 @@ export function Fabric({
             fontWeight="700"
             fontFamily={family}
             textAnchor="middle"
-            fill={index === picked ? "#fff" : tint[piece.size][1]}
+            fill={index === picked ? "#fff" : tint(piece.size)[1]}
           >
             {piece.piece_id}
           </Text>
@@ -109,7 +109,7 @@ export function Fabric({
             fontSize={size * 0.86}
             fontFamily={family}
             textAnchor="middle"
-            fill={index === picked ? "#fff" : tint[piece.size][1]}
+            fill={index === picked ? "#fff" : tint(piece.size)[1]}
           >
             {kit}
           </Text>

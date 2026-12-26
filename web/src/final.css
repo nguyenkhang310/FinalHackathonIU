@@ -72,6 +72,12 @@ h3 {
   gap: 8px;
   align-items: end;
 }
+.kits.many {
+  grid-template-columns: repeat(5, minmax(48px, 1fr));
+}
+.kits.many .suggest {
+  grid-column: span 2;
+}
 .kits .size-tag {
   min-width: 24px;
   padding: 0 5px;

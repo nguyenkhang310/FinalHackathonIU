@@ -23,9 +23,11 @@ import {
   fmt,
   modes,
   ratioText,
-  sizes,
+  inOrder,
+  sizesOf,
   states,
   tint,
+  type Size,
   toMarkers,
   toResult,
   total,
@@ -45,23 +47,21 @@ import { box } from "./geometry";
 import { reach, Sheet } from "./Drawing";
 import { effective, type Desk } from "./useDesk";
 
-export const Tag = ({ size }: { size: (typeof sizes)[number] }) => (
+export const Tag = ({ size }: { size: Size }) => (
   <i
     className="size-tag"
-    style={{ background: tint[size][0], color: tint[size][1] }}
+    style={{ background: tint(size)[0], color: tint(size)[1] }}
   >
     {size}
   </i>
 );
 const Order = ({ order }: { order: Ratio }) => (
   <span className="order">
-    {sizes
-      .filter((s) => order[s])
-      .map((s) => (
-        <span key={s}>
-          <Tag size={s} /> {fmt(order[s]!)}
-        </span>
-      ))}
+    {sizesOf(order).map((s) => (
+      <span key={s}>
+        <Tag size={s} /> {fmt(order[s]!)}
+      </span>
+    ))}
     <b>{fmt(total(order))} sản phẩm</b>
   </span>
 );
@@ -401,7 +401,7 @@ export function Pieces({
               <span>
                 <b>{p.id}</b>
                 <small>
-                  Cỡ {same.map((q) => q.size).join(", ")} ·{" "}
+                  Cỡ {inOrder(same.map((q) => q.size)).join(", ")} ·{" "}
                   {fmt(area(p.vertices) / 100)} cm²
                 </small>
                 {free && (
@@ -444,7 +444,7 @@ export function PlanTable({
   current?: number;
   choose?: (i: number) => void;
 }) {
-  const used = sizes.filter((s) => order[s]);
+  const used = sizesOf(order);
   return (
     <section className="glass panel plan-table">
       <h2>Kế hoạch cắt</h2>
@@ -658,12 +658,12 @@ export function Indicators({ metrics: m }: { metrics: Numbers }) {
       "Định mức bình quân và định mức từng cỡ",
       list([
         ["Bình quân", fmt(m.consumption, 4)],
-        ...sizes
-          .filter((s) => m.consumption_by_size[s] !== undefined)
-          .map((s): [string, string] => [
+        ...inOrder(Object.keys(m.consumption_by_size)).map(
+          (s): [string, string] => [
             "Cỡ " + s,
             fmt(m.consumption_by_size[s]!, 4),
-          ]),
+          ],
+        ),
       ]),
       "m/sản phẩm",
     ],

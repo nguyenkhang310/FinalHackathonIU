@@ -42,6 +42,8 @@ npm run test:ui                                           # thử cả luồng t
 7. **Điều chỉnh kế hoạch:** khi đơn đổi lúc đang cắt, sửa số lượng từng cỡ. Bàn đã cắt và đang cắt được giữ nguyên, phần còn thiếu được lập lại theo tối đa ba phương án để so. Áp dụng xong, phiếu cắt sang bản mới và mã QR giữ nguyên.
 8. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
+**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 10 phút cho cả đơn hàng, vì chạy lâu thì sơ đồ kín hơn. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
+
 **Thử khổ vải khác:** đề cố định `W`, nên ô Khổ vải bị khóa. Khi cần thử, mở web với `/?thu` ở cuối địa chỉ rồi nhập khổ mới và nhấn Enter. Tên mẫu và tệp xuất ra có thêm chữ "khổ thử". Để trống ô thì về khổ trong tệp. Đừng nộp kết quả của khổ thử.
 
 ## App cho tổ cắt

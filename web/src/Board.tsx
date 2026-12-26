@@ -21,7 +21,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { fmt, sizes, tint, type Item, type Size } from "./domain";
+import { fmt, inOrder, tint, type Item, type Size } from "./domain";
 import { box, conflicts, step } from "./geometry";
 import { Cut, Edges, Raised, reach } from "./Drawing";
 
@@ -346,7 +346,7 @@ export function Board({
   );
   const wrong = new Set(bad.map((i) => items[i]?.key));
   const id = useId();
-  const present = sizes.filter((s) => items.some((p) => p.size === s));
+  const present = inOrder(items.map((p) => p.size));
   const x = step(area.w / view.s, area.w / 76),
     y = step(area.h / view.s, area.h / 42);
   const lines = (from: number, to: number, by: number) => {
@@ -604,7 +604,7 @@ export function Board({
             aria-pressed={only.size === s}
             onClick={() => setOnly(only.size === s ? {} : { size: s })}
           >
-            <i style={{ background: tint[s][0] }} />
+            <i style={{ background: tint(s)[0] }} />
             Cỡ {s}
           </button>
         ))}

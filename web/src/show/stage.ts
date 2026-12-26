@@ -38,7 +38,8 @@ import {
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   area,
-  sizes,
+  inOrder,
+  total as products,
   tint,
   type Piece,
   type Ratio,
@@ -944,10 +945,10 @@ export class Stage {
       .filter(({ p }) => p.set_id === kit);
     const pattern = new Map(pieces.map((p) => [p.id + "|" + p.size, p]));
     const size = mine[0].p.size;
-    const there = sizes.filter(
-      (s) =>
-        s === size || pieces.some((p) => p.size === s && this.play.order[s]),
-    );
+    const there = inOrder([
+      size,
+      ...pieces.map((p) => p.size).filter((s) => this.play.order[s]),
+    ]);
     const start = (p: Put | undefined, v: XY[]): Start => {
       const middle = (w: XY[]) => {
         const c: XY = [0, 0];
@@ -999,7 +1000,7 @@ export class Stage {
       list.push({ s, kit, garment: assemble(kit) });
       yield;
     }
-    // Everybody stands in the order S, M, L, XL, on a phone in two rows.
+    // Everybody stands from the smallest size on, many of them in rows.
     const wide = Math.max(...list.map((g) => g.garment.half)) / 1000,
       own = there.indexOf(size);
     const x0 = MathUtils.clamp(
@@ -1007,7 +1008,7 @@ export class Stage {
       -this.L / 2 + 1,
       Math.max(-this.L / 2 + 1, this.L / 2 - 1),
     );
-    const across = this.tall && list.length > 2 ? 2 : list.length;
+    const across = Math.min(list.length, this.tall ? 2 : 5);
     const ready: Stage["bodies"] = [];
     for (const [i, { s, kit, garment }] of list.entries()) {
       const h = garment.height / 1000,
@@ -1193,8 +1194,8 @@ export class Stage {
       const el = document.createElement("span");
       el.textContent = text;
       if (size) {
-        el.style.background = tint[size][0];
-        el.style.color = tint[size][1];
+        el.style.background = tint(size)[0];
+        el.style.color = tint(size)[1];
       }
       this.tags.append(el);
       this.labels.push({ el, at, on, y });
@@ -1335,8 +1336,7 @@ export class Stage {
       case 5:
         return `${this.hero.body.count(this.sewn)}/${this.hero.body.total} chi tiết`;
       default: {
-        const all = sizes.reduce((s, k) => s + (this.play.gives[k] ?? 0), 0);
-        return `${n(all)} sản phẩm`;
+        return `${n(products(this.play.gives))} sản phẩm`;
       }
     }
   }

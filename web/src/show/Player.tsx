@@ -352,8 +352,8 @@ export default function Player({
             className="player-hit"
             style={{
               transform: `translate(${hit.x}px, ${hit.y}px) translate(-50%, -140%)`,
-              background: tint[hit.item.size][0],
-              color: tint[hit.item.size][1],
+              background: tint(hit.item.size)[0],
+              color: tint(hit.item.size)[1],
             }}
           >
             {hit.item.piece_id} · {hit.item.size} · bộ {hit.item.set_id}

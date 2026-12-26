@@ -1,13 +1,59 @@
 export type XY = [number, number];
-export type Size = "S" | "M" | "L" | "XL";
-export const sizes: Size[] = ["S", "M", "L", "XL"];
-/** Fill and text of every size, the same as on the web. */
-export const tint: Record<Size, [string, string]> = {
+export type Size = string;
+/** XS, S, M, L, XL, 2XL, then numbers, then other names, as in core/data.py. */
+function rank(size: Size): [number, number] {
+  const name = size.trim().toUpperCase(),
+    m = /^(\d*)(X*)([SML])$/.exec(name);
+  if (m) {
+    const [, many, x, base] = m;
+    if (base === "M" && !many && !x) return [0, 0];
+    if (base !== "M" && (x || !many)) {
+      const steps = 1 + (many ? +many : x.length);
+      return [0, base === "L" ? steps : -steps];
+    }
+  }
+  return /^\d+(\.\d+)?$/.test(name) ? [1, +name] : [2, 0];
+}
+function bySize(a: Size, b: Size) {
+  const [p, q] = [rank(a), rank(b)];
+  return p[0] - q[0] || p[1] - q[1] || (a < b ? -1 : a > b ? 1 : 0);
+}
+export const inOrder = (sizes: Iterable<Size>) =>
+  [...new Set(sizes)].sort(bySize);
+/** The sizes a ratio or an order really has. */
+export const sizesOf = (r: Ratio) =>
+  inOrder(Object.keys(r).filter((s) => r[s]));
+// The usual sizes look the same as on the web, and so do all others.
+const fixed: Record<Size, [string, string]> = {
   S: ["#a8d3f5", "#10243c"],
   M: ["#f5ae45", "#2b1a00"],
   L: ["#25796a", "#ffffff"],
   XL: ["#6a3d9f", "#ffffff"],
 };
+const shades: [string, string][] = [
+  ["#f3a6b8", "#3a0d1a"],
+  ["#1f4e8c", "#ffffff"],
+  ["#c9d86a", "#262b05"],
+  ["#b3413a", "#ffffff"],
+  ["#8fd6c4", "#07302a"],
+  ["#7a5230", "#ffffff"],
+  ["#d9b3f0", "#2c0f40"],
+  ["#4b5563", "#ffffff"],
+  ["#f2d766", "#332a02"],
+  ["#a3246e", "#ffffff"],
+  ["#c8c2b4", "#2a261c"],
+];
+/** Fill and text of a size. Neighbours in a row of sizes never look the same. */
+export function tint(size: Size): [string, string] {
+  if (fixed[size]) return fixed[size];
+  const [kind, at] = rank(size),
+    n = shades.length;
+  const i =
+    kind < 2
+      ? Math.floor(at)
+      : [...size].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 9973;
+  return shades[((i % n) + n) % n];
+}
 export const modes: Record<string, string> = {
   one_way: "Tất cả 1 chiều",
   kit_one_way: "Mỗi bộ 1 chiều",
@@ -133,8 +179,7 @@ export function viewOf(s: Sheet, marker_id: number): View {
 export const kitsOf = (v: View) =>
   [...new Set(v.items.map((i) => i.piece.set_id))].sort((a, b) => a - b);
 export const ratioText = (r: Ratio) =>
-  sizes
-    .filter((s) => r[s])
+  sizesOf(r)
     .map((s) => `${s}×${r[s]}`)
     .join(" ");
 
@@ -144,11 +189,14 @@ export function products(s: Sheet) {
   for (const { id, marker_id, layers } of s.spreads) {
     if (!s.completed.includes(id)) continue;
     const { ratio } = s.markers.find((m) => m.marker_id === marker_id)!;
-    for (const k of sizes) done[k] = (done[k] ?? 0) + (ratio[k] ?? 0) * layers;
+    for (const k of sizesOf(ratio))
+      done[k] = (done[k] ?? 0) + (ratio[k] ?? 0) * layers;
   }
-  return sizes
-    .filter((k) => s.order[k])
-    .map((k) => ({ size: k, want: s.order[k]!, done: done[k] ?? 0 }));
+  return sizesOf(s.order).map((k) => ({
+    size: k,
+    want: s.order[k]!,
+    done: done[k] ?? 0,
+  }));
 }
 export const layersOf = (s: Sheet, done: boolean) =>
   s.spreads.reduce(
@@ -306,13 +354,15 @@ export function layOn(view: View, look: Look, width: number, top: number) {
   const path = (v: XY[]) => "M" + v.map(at).join("L") + "Z";
   const end = look.length + look.blur,
     off: number[] = [],
-    paths = { S: "", M: "", L: "", XL: "", off: "" };
+    paths: Record<Size, string> = {};
+  let wrong = "";
   for (const { piece, index } of view.items) {
     const bad = piece.vertices.some(
       ([x, y]) => y > width - top + 0.01 || x > end,
     );
     if (bad) off.push(index);
-    paths[bad ? "off" : piece.size] += path(piece.vertices);
+    if (bad) wrong += path(piece.vertices);
+    else paths[piece.size] = (paths[piece.size] ?? "") + path(piece.vertices);
   }
   const frame = path([
     [0, 0],
@@ -320,7 +370,7 @@ export function layOn(view: View, look: Look, width: number, top: number) {
     [view.L, width],
     [0, width],
   ]);
-  return { off, paths, frame };
+  return { off, wrong, paths, frame };
 }
 /** 1.470 is one thousand four hundred and seventy in Vietnamese. */
 export function readWidth(text: string) {

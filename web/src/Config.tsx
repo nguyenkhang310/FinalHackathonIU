@@ -12,7 +12,8 @@ import {
   bare,
   fmt,
   modes,
-  sizes,
+  sizesOf,
+  usual,
   total,
   type Mode,
   type Ratio,
@@ -141,7 +142,8 @@ function WidthField(p: {
 }
 
 export const times = {
-  plan: [10, 30, 60, 120, 300],
+  // The exam gives ten minutes to a file, reading and saving it included.
+  plan: [10, 30, 60, 120, 300, 585],
   marker: [5, 10, 20, 60, 120],
 };
 export type Kind = "plan" | "marker";
@@ -179,6 +181,9 @@ export function Config(p: Props) {
     { limits, margin } = settings,
     plan = p.kind === "plan",
     order = source?.data.order ?? {},
+    ordered = sizesOf(order),
+    // The usual four stay in their places, also those that the order lacks.
+    shown = ordered.every((s) => usual.includes(s)) ? usual : ordered,
     W = source?.data.W;
   const sample = source ? bare(source.name) : "";
   const [expanded, setExpanded] = useState(true);
@@ -242,7 +247,7 @@ export function Config(p: Props) {
           >
             {times[p.kind].map((t) => (
               <option key={t} value={t}>
-                {t < 60 ? t + " giây" : t / 60 + " phút"}
+                {t < 60 ? t + " giây" : Math.round(t / 60) + " phút"}
               </option>
             ))}
           </select>
@@ -325,8 +330,12 @@ export function Config(p: Props) {
             />
           </>
         ) : (
-          <div className="kits" role="group" aria-label="Số bộ trên sơ đồ">
-            {sizes.map((s) => (
+          <div
+            className={"kits" + (shown.length > 4 ? " many" : "")}
+            role="group"
+            aria-label="Số bộ trên sơ đồ"
+          >
+            {shown.map((s) => (
               <label
                 key={s}
                 title={order[s] ? undefined : "Đơn hàng không có cỡ " + s}

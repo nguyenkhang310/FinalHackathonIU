@@ -17,7 +17,7 @@ import {
   api,
   errorText,
   fmt,
-  sizes,
+  inOrder,
   tint,
   type Settings,
   type Source,
@@ -250,7 +250,7 @@ export function Cloth({
     );
     return {
       off,
-      groups: sizes.map((s) => ({
+      groups: inOrder(marker.items.map((p) => p.size)).map((s) => ({
         s,
         d: marker.items
           .filter((p) => p.size === s && !off.includes(p))
@@ -337,7 +337,7 @@ export function Cloth({
               {!drag && (
                 <g className="laid">
                   {drawn.groups.map(({ s, d }) => (
-                    <path key={s} d={d} fill={tint[s][0]} />
+                    <path key={s} d={d} fill={tint(s)[0]} />
                   ))}
                   <path className="off" d={drawn.bad} />
                   <path className="frame" d={drawn.frame} />
