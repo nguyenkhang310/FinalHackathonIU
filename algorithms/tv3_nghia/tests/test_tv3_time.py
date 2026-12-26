@@ -4,7 +4,7 @@ import multiprocessing
 import os
 import time
 import uuid
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -60,14 +60,21 @@ def test_stop_button(nothing_left, after):
         assert got.items, "đã có 2,5 giây mà bấm dừng thì không còn sơ đồ nào"
 
 def alone(folder, seed):
-    """One solve in its own process, started from a folder that is not the repository."""
-    os.chdir(folder)
+    """One solve of its own, in a process that starts outside the repository."""
+    if folder:
+        os.chdir(folder)
     return len(probe.solve(load(garment(seed)), EIGHT, "free", 3).items)
 
-def test_two_at_once_do_not_disturb_each_other(tmp_path):
-    spawn = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(2, mp_context=spawn) as pool:
-        jobs = [pool.submit(alone, tmp_path, seed) for seed in (4, 5)]
+@pytest.mark.parametrize("where", ["processes", "threads"])
+def test_two_at_once_do_not_disturb_each_other(where, tmp_path):
+    """The web server runs its jobs in threads, the benchmark in processes."""
+    if where == "threads":
+        pool, folder = ThreadPoolExecutor(2), None
+    else:
+        spawn = multiprocessing.get_context("spawn")
+        pool, folder = ProcessPoolExecutor(2, mp_context=spawn), tmp_path
+    with pool:
+        jobs = [pool.submit(alone, folder, seed) for seed in (4, 5)]
         for seed, job in zip((4, 5), jobs, strict=True):
             kit = [p["quantity"] for p in load(garment(seed))["pieces"]]
             assert job.result(timeout=40) == 2 * sum(kit)

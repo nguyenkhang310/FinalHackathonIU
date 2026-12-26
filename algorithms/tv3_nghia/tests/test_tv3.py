@@ -74,11 +74,17 @@ def test_margins_with_and_without_locks():
     assert again["ok"], again["errors"]
     assert not inside(data, again, margin)
 
-@pytest.mark.parametrize("spare,ok", [(0, True), (-0.5, False)])
-def test_margin_leaves_exactly_or_not_quite_enough(spare, ok):
+@pytest.mark.parametrize(
+    "bottom,top,height,ok",
+    [
+        (15.25, 20.5, 664.25, True),
+        (12.7, 20.1, 667.2, True),  # 700 - 12.7 - 20.1 is 667.1999999999999
+        (15.25, 20.5, 664.75, False),
+    ],
+)
+def test_margins_leave_exactly_or_not_quite_enough(bottom, top, height, ok):
     """The piece passes core.data.load, then the margins take its room away."""
-    height = 700 - 15.25 - 20.5 - spare
     data = load(raw(700, {"S": 1}, [piece("R", rect(90, height), 2)]))
-    margin = {"bottom": 15.25, "top": 20.5}
+    margin = {"bottom": bottom, "top": top}
     out = run(nest_marker, data, {"S": 1}, "free", margin=margin, seconds=1)
     assert out["ok"] == ok, out["errors"]

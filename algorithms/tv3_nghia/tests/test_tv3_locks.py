@@ -35,7 +35,7 @@ CHOICES = {
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("which", CHOICES)
 def test_locks_do_not_move(which, mode):
-    probe.solve(DATA, RATIO, mode, locks=CHOICES[which](away(solved(mode))))
+    probe.solve(DATA, RATIO, mode, 1, locks=CHOICES[which](away(solved(mode))))
 
 def test_a_third_of_a_real_marker_stays():
     """What the web does: nest, let the user fix some pieces, nest the rest again."""
