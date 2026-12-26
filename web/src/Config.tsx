@@ -142,10 +142,13 @@ function WidthField(p: {
 }
 
 export const times = {
-  // The exam gives ten minutes to a file, reading and saving it included.
-  plan: [10, 30, 60, 120, 300, 585],
+  // The exam gives ten minutes to a file, for all three modes: 190 seconds each.
+  plan: [10, 30, 60, 120, 190, 300, 585],
   marker: [5, 10, 20, 60, 120],
 };
+/** 585 seconds leave time to read and save the file, so they count as ten minutes. */
+export const spell = (t: number) =>
+  t < 60 || t === 190 ? t + " giây" : Math.round(t / 60) + " phút";
 export type Kind = "plan" | "marker";
 type Props = {
   kind: Kind;
@@ -247,7 +250,7 @@ export function Config(p: Props) {
           >
             {times[p.kind].map((t) => (
               <option key={t} value={t}>
-                {t < 60 ? t + " giây" : Math.round(t / 60) + " phút"}
+                {spell(t)}
               </option>
             ))}
           </select>

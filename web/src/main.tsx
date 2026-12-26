@@ -131,7 +131,7 @@ function App() {
     [ratio, setRatio] = useState<Ratio>({}),
     [proposed, setProposed] = useState(false),
     [kind, setKind] = useState<Kind>("plan"),
-    [seconds, setSeconds] = useState({ plan: 585, marker: 20 }),
+    [seconds, setSeconds] = useState({ plan: 190, marker: 20 }),
     [auto, setAuto] = useState(false),
     [wrong, setWrong] = useState<string[]>([]);
   const [loading, setLoading] = useState(true),

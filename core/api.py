@@ -30,6 +30,7 @@ from . import jobs as work
 from .check import check_marker
 from .data import FINAL, DataError, in_order, kit_areas, load, need
 from .jobs import Settings, Strict
+from .solve import solve
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = Path(os.environ.get("SHIPCODE_JOBS", ROOT / ".cache/jobs"))
@@ -64,7 +65,8 @@ class Job:
 jobs: dict[str, Job] = {}
 live: dict[str, tuple[threading.Event, Future]] = {}
 mutex = threading.RLock()
-# The solver uses the whole machine. Jobs wait for one another.
+# The solver uses the whole machine. Jobs wait for one another. On Modal every job gets a
+# machine of its own: tools/modal/web.py puts a wider pool and another `solve` here.
 pool = ThreadPoolExecutor(max_workers=1)
 
 
@@ -336,15 +338,14 @@ def compute(job, settings, locks, start, stop, begin):
             raise DataError("Đã dừng trước khi bắt đầu tính.")
         tell(status="running")
         if job.kind == "plan":
-            out = work.solve_plan(job.data, settings, job.seconds, tell, cancel)
+            out = solve("plan", (job.data, settings, job.seconds), tell, cancel)
             for p in out["plans"]:
                 p["metrics"]["minutes"] = (time.monotonic() - begin) / 60
         elif job.kind == "replan":
             out = again(job, tell, cancel)
         else:
-            out = work.solve_marker(
-                job.data, settings, job.ratio, locks, job.seconds, tell, cancel, start
-            )
+            args = (job.data, settings, job.ratio, locks, job.seconds, start)
+            out = solve("marker", args, tell, cancel)
             out["report"]["metrics"]["minutes"] = (time.monotonic() - begin) / 60
         tell(result=out, status="stopped" if cancel() else "done")
     except DataError as e:
@@ -674,7 +675,7 @@ def again(job, tell, cancel):
         same(state, job.base)
         stored = tickets.drawings(folder, state)
     change = replanning.Change(order=job.base["order"], limits=job.base["limits"])
-    return replanning.solve(state, stored, change, job.seconds, tell, cancel)
+    return solve("replan", (state, stored, change, job.seconds), tell, cancel)
 
 
 def same(state, base):

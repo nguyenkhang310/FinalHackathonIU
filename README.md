@@ -42,9 +42,19 @@ npm run test:ui                                           # thử cả luồng t
 7. **Điều chỉnh kế hoạch:** khi đơn đổi lúc đang cắt, sửa số lượng từng cỡ. Bàn đã cắt và đang cắt được giữ nguyên, phần còn thiếu được lập lại theo tối đa ba phương án để so. Áp dụng xong, phiếu cắt sang bản mới và mã QR giữ nguyên.
 8. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
-**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 10 phút cho cả đơn hàng, vì chạy lâu thì sơ đồ kín hơn. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
+**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy đủ ba chế độ trong 10 phút. Chọn 5 hoặc 10 phút thì sơ đồ kín hơn một chút. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
 
 **Thử khổ vải khác:** đề cố định `W`, nên ô Khổ vải bị khóa. Khi cần thử, mở web với `/?thu` ở cuối địa chỉ rồi nhập khổ mới và nhấn Enter. Tên mẫu và tệp xuất ra có thêm chữ "khổ thử". Để trống ô thì về khổ trong tệp. Đừng nộp kết quả của khổ thử.
+
+## Đưa lên Modal
+
+```sh
+npm ci && npm run data && npm run app && npm run build    # cần có trước khi đưa lên
+modal deploy tools/modal/web.py                           # in ra địa chỉ web
+python tools/modal/do_web.py https://<địa chỉ web>        # đo 33 ô ngay trên trang đó
+```
+
+Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 8 nhân, dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
 
 ## App cho tổ cắt
 
@@ -66,6 +76,8 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `algorithms/tv3_nghia/` | Thuật toán giác sơ đồ của sản phẩm: C++ xếp mảnh, Python điều phối và kiểm tra |
 | `baseline/` | Hai bộ giải chỉ dùng góc 0° và 0°/180°. `core/start.py` gọi khi TV3 chưa có sơ đồ hợp lệ |
 | `core/api.py`, `core/jobs.py` | API của web: tính ngầm, kiểm tra, chỉnh tay, xuất tệp |
+| `core/solve.py` | Ba phép tính dài của web. Chạy tại chỗ, hoặc trên máy riêng khi web ở Modal |
+| `tools/modal/` | Đo điểm trên Modal và đưa web lên Modal |
 | `core/replanning.py`, `core/tickets.py` | Lập lại kế hoạch khi đơn đổi, phiếu cắt và các phiên bản của phiếu |
 | `core/cutting_path.py` | Thứ tự cắt và quãng đường dao chạy không cắt |
 | `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |

@@ -326,7 +326,7 @@ def sizes(browser, url):
     with visit(browser, url) as page:
         put(page, data, "tam-co.json")
         page.get_by_label("Thời gian", exact=True).select_option("10")
-        page.get_by_role("button", name="Tối ưu").click()
+        page.get_by_role("button", name="Tối ưu", exact=True).click()
         valid(page)
         shot(page, "co-1")
         menu(page, "Báo cáo")

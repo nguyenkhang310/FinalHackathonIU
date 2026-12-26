@@ -46,6 +46,8 @@ HERE = Path(__file__).resolve().parent
 CACHE = HERE.parents[1] / ".cache/tv3"
 SOURCES = {"place": HERE / "place.cpp", "nest": HERE / "engine/nest.cpp"}
 FLAGS = ("-std=c++17", "-O3", "-ffast-math", "-Wall", "-Wextra")
+if os.name == "nt":  # MinGW hides M_PI under strict -std=c++17
+    FLAGS += ("-D_USE_MATH_DEFINES",)
 
 MARGIN = 0.3  # seconds kept back, so that the answer is never late
 TICK = 0.05  # longest wait before looking at the clock and at cancel() again
@@ -81,7 +83,7 @@ def dated(path):
 
 def settled(name):
     """The program, or the log of its failed compilation, is as new as the source."""
-    made = max(dated(CACHE / name), dated(CACHE / f"{name}.log"))
+    made = max(dated(reference.made(CACHE / name)), dated(CACHE / f"{name}.log"))
     return made >= newest(SOURCES[name])
 
 
@@ -92,14 +94,14 @@ def sources():
 def programs():
     """{name: program} that can run now. Compiles nothing."""
     return {
-        name: CACHE / name
+        name: reference.made(CACHE / name)
         for name in sources()
-        if dated(CACHE / name) >= newest(SOURCES[name])
+        if dated(reference.made(CACHE / name)) >= newest(SOURCES[name])
     }
 
 
 def compile_one(name):
-    program, log = CACHE / name, CACHE / f"{name}.log"
+    program, log = reference.made(CACHE / name), CACHE / f"{name}.log"
     # Dated by its start, because the source may change while the compiler runs. The
     # source can also come from a machine whose clock is ahead.
     stamp = max(time.time(), newest(SOURCES[name]))
@@ -113,6 +115,7 @@ def compile_one(name):
                 print(f"tv3_nghia: không chạy được c++: {e}", file=sys.stderr)
                 return
             if done.returncode == 0:
+                made = reference.made(made)  # nest.exe on Windows
                 os.utime(made, (stamp, stamp))
                 made.replace(program)  # other processes see the old file or the new one
                 log.unlink(missing_ok=True)
@@ -155,7 +158,7 @@ def start_is_built():
         for source, out in (("nest.cpp", "nest"), ("lane/nest.cpp", "nest-lane")):
             folder = (reference.ROOT / name / "engine" / source).parent
             last = max(map(dated, folder.glob("*.[hc]pp")))
-            if dated(reference.ROOT / name / ".cache" / out) < last:
+            if dated(reference.made(reference.ROOT / name / ".cache" / out)) < last:
                 return False
     return True
 

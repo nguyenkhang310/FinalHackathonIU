@@ -29,7 +29,7 @@ import {
   toMarkers,
   type Marker,
 } from "./domain";
-import { NumberField, times } from "./Config";
+import { NumberField, spell, times } from "./Config";
 import { reach, Sheet } from "./Drawing";
 import { layerText, Tag } from "./Panels";
 import type {
@@ -334,7 +334,7 @@ function Actions({
             .sort((a, b) => a - b)
             .map((t) => (
               <option key={t} value={t}>
-                {t < 60 ? t + " giây" : t / 60 + " phút"}
+                {spell(t)}
               </option>
             ))}
         </select>

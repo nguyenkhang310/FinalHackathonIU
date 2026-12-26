@@ -48,7 +48,8 @@ OWN = {".cache/tv2_hoang/press": EXACT, ".cache/tv3/press": EXACT}
 # max_length dạng số thực là số lần (diện tích bộ lớn nhất ÷ khổ); "dai" là mm; "kho" là khổ giảm.
 LIMITS = {"btc": dict(max_layers=80, dai=8000, kho=1450), "btc 1500": dict(max_layers=80, dai=8000), "khong": {},
           "2 bo": dict(max_sets=2), "3 bo": dict(max_sets=3), "ban 2.2 bo": dict(max_length=2.2 / .75)}
-REPO = Path(__file__).resolve().parents[2]
+# Trên máy Modal tệp này nằm ngay ở /root, không có gốc repo.
+REPO = Path("/root") if Path(__file__).parent == Path("/root") else Path(__file__).resolve().parents[2]
 
 
 @app.function(image=image, cpu=4, memory=4096, timeout=600, volumes={"/vol": vol})
