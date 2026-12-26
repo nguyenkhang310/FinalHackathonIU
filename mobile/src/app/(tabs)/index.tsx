@@ -18,7 +18,18 @@ import {
 import { Brand } from "@/components/brand";
 import { PatternArt } from "@/components/pattern";
 import { Fabric } from "@/components/fabric";
-import { label, layersOf, modes, number, products, viewOf } from "@/lib/model";
+import {
+  figuresOf,
+  label,
+  layersOf,
+  modes,
+  number,
+  openFlaws,
+  products,
+  sizesOf,
+  viewOf,
+  type Sheet,
+} from "@/lib/model";
 
 function Heading({ children }: { children: string }) {
   return (
@@ -26,6 +37,28 @@ function Heading({ children }: { children: string }) {
       {children}
     </Txt>
   );
+}
+type Line = [name: string, value: string, unit: string];
+/** The indicators of the exam in the same order and words as on the web. The lengths
+ * and efficiencies of single markers stand on their own cards below. */
+function indicators(s: Sheet): Line[] {
+  const f = figuresOf(s);
+  return [
+    ["Số lượng sơ đồ", number(s.markers.length), "sơ đồ"],
+    ["Số bàn trải", number(s.spreads.length), "bàn"],
+    ["Hiệu suất toàn đơn hàng", number(s.efficiency, 2), "%"],
+    ["Tổng lượng vải sử dụng", number(s.fabric, 2), "m"],
+    ["Định mức bình quân", number(f.consumption, 4), "m/sản phẩm"],
+    ...sizesOf(f.consumption_by_size).map((k): Line => [
+      "Định mức cỡ " + k,
+      number(f.consumption_by_size[k]!, 4),
+      "m/sản phẩm",
+    ]),
+    ["Lượng vải thừa", number(f.waste, 2), "m"],
+    ...(f.minutes
+      ? [["Thời gian xử lý", number(f.minutes, 2), "phút"] satisfies Line]
+      : []),
+  ];
 }
 export default function Home() {
   const { sheet: s, c, practice, blocked, mark, show, dark } = useField();
@@ -40,6 +73,9 @@ export default function Home() {
     router.navigate("/board");
   };
   const work = () => router.navigate("/work");
+  const spoilt = openFlaws(s).length;
+  const compared = s.modes ?? [],
+    least = Math.min(...compared.map((m) => m.fabric));
   const stats = [
     ["Sơ đồ", number(s.markers.length)],
     ["Bàn trải", number(all)],
@@ -239,6 +275,25 @@ export default function Home() {
           )}
         </Card>
       </View>
+      {spoilt > 0 && (
+        <Press
+          label="Mở cắt bù"
+          onPress={() => router.navigate("/recut")}
+          style={{
+            ...line,
+            gap: 12,
+            padding: 16,
+            borderRadius: 24,
+            backgroundColor: c.panel,
+          }}
+        >
+          <Icon name="bandage-outline" color={c.red} />
+          <Txt weight="600" style={{ flex: 1 }}>
+            {number(spoilt)} mảnh cần cắt bù
+          </Txt>
+          <Icon name="chevron-forward" color={c.muted} size={16} />
+        </Press>
+      )}
       <View style={{ gap: 10 }}>
         <Heading>Đơn hàng</Heading>
         <Card style={{ padding: 16, gap: 15 }}>
@@ -276,6 +331,51 @@ export default function Home() {
           </View>
         </Card>
       </View>
+      <View style={{ gap: 10 }}>
+        <Heading>Chỉ tiêu</Heading>
+        <Card style={{ padding: 16, gap: 12 }}>
+          {indicators(s).map(([name, value, unit]) => (
+            <View key={name} style={apart}>
+              <Txt size={15} tone={c.muted} style={{ flex: 1 }}>
+                {name}
+              </Txt>
+              <Txt size={15} weight="600">
+                {value}
+                <Txt size={13} tone={c.muted}>
+                  {" " + unit}
+                </Txt>
+              </Txt>
+            </View>
+          ))}
+        </Card>
+      </View>
+      {compared.length > 1 && (
+        <View style={{ gap: 10 }}>
+          <Heading>Cả 3 chế độ quay</Heading>
+          <Card style={{ padding: 16, gap: 15 }}>
+            {compared.map((m) => (
+              <View key={m.mode} style={{ gap: 7 }}>
+                <View style={apart}>
+                  <Txt size={15} weight={m.mode === s.mode ? "700" : "400"}>
+                    {modes[m.mode] ?? m.mode}
+                    {m.mode === s.mode ? " (đang cắt)" : ""}
+                  </Txt>
+                  <Txt size={15} weight="600">
+                    {number(m.efficiency, 2)}%
+                  </Txt>
+                </View>
+                <Bar value={m.efficiency / 100} />
+                <Txt size={13} tone={c.muted}>
+                  {number(m.fabric, 2)} m vải
+                  {m.fabric > least
+                    ? ` · thêm ${number(m.fabric - least, 2)} m`
+                    : " · ít vải nhất"}
+                </Txt>
+              </View>
+            ))}
+          </Card>
+        </View>
+      )}
       <View style={{ gap: 10 }}>
         <Heading>Sơ đồ cắt</Heading>
         {s.markers.map((m) => {

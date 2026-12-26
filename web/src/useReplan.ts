@@ -19,6 +19,7 @@ import {
   type Size,
   type Step,
 } from "./domain";
+import type { Flaw, Recut } from "./useFlaws";
 
 export type State = "done" | "doing" | "pending";
 export type Row = {
@@ -77,6 +78,9 @@ export type Production = {
   efficiency: number;
   issue: string;
   issueAt: number | null;
+  /** Pieces on a flaw of the cloth, and the small markers that cut them again. */
+  flaws: Flaw[];
+  recuts: Recut[];
   expires: number;
 };
 export type Impact = {

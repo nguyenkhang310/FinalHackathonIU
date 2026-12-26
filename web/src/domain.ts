@@ -64,6 +64,8 @@ export const modes: Record<Mode, [string, string]> = {
   kit_one_way: ["Mỗi bộ 1 chiều", "Cả bộ cùng 0° hoặc cùng 180°."],
   free: ["Tự do", "Từng chi tiết 0° hoặc 180°."],
 };
+/** From the strictest rule to none. */
+export const MODES = Object.keys(modes) as Mode[];
 
 export type Placement = {
   marker_id: number;
@@ -153,16 +155,20 @@ export type Job = {
   error: string;
   data?: Input;
   settings?: Settings;
+  /** The same for the three rotation modes that were asked for at once. */
+  group: string | null;
 };
 export type Row = Pick<
   Job,
-  "id" | "kind" | "name" | "status" | "created" | "elapsed" | "ratio"
+  "id" | "kind" | "name" | "status" | "created" | "elapsed" | "ratio" | "group"
 > & { mode: Mode; efficiency: number | null; fabric: number | null };
 export type Info = {
   samples: string[];
   jobs: Row[];
   mobile: boolean;
   layers: number;
+  /** The three rotation modes are calculated at the same time, not in turn. */
+  together: boolean;
 };
 
 // --- The way of the knife, as core/cutting_path.py answers it
@@ -283,16 +289,27 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+/** A whole plan is packed before it is sent: the way up is the slow one. */
+async function pack(text: string): Promise<[BodyInit, Record<string, string>]> {
+  if (text.length < 20_000 || !("CompressionStream" in window))
+    return [text, {}];
+  const packed = new Blob([text])
+    .stream()
+    .pipeThrough(new CompressionStream("gzip"));
+  const body = await new Response(packed).blob();
+  return [body, { "Content-Encoding": "gzip" }];
+}
 async function send(
   path: string,
   body?: unknown,
   method?: string,
   headers?: Record<string, string>,
 ) {
+  const [packed, more] = body ? await pack(JSON.stringify(body)) : [];
   const r = await fetch("/api/" + path, {
     method: method ?? (body ? "POST" : "GET"),
-    body: body ? JSON.stringify(body) : undefined,
-    headers: { "Content-Type": "application/json", ...headers },
+    body: packed,
+    headers: { "Content-Type": "application/json", ...more, ...headers },
     signal: AbortSignal.timeout(45000),
   });
   if (!r.headers.get("content-type")?.includes("application/json"))

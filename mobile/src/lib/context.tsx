@@ -11,18 +11,31 @@ import { AppState, AccessibilityInfo, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 import { readTheme, saveTheme } from "./theme";
 import { persist, restore } from "./storage";
-import { peek, receive, tellWidth, TicketError, update } from "./client";
+import {
+  peek,
+  receive,
+  recut,
+  recutDone,
+  spoil,
+  tellWidth,
+  TicketError,
+  unspoil,
+  update,
+} from "./client";
 import {
   keepSnapshot,
   kitsOf,
+  merged,
   nextProgress,
   nextStart,
+  redrawn,
   tokenOf,
   viewOf,
   whole,
   type Progress,
   type Sheet,
   type Snapshot,
+  type XY,
 } from "./model";
 
 const sample: Sheet = require("../../assets/practice.json");
@@ -190,7 +203,7 @@ const useController = () => {
           await save({
             ...next,
             pending: false,
-            sheet: { ...next.sheet, ...result },
+            sheet: merged(next.sheet, result),
           });
           setConflict(false);
           feedback();
@@ -198,25 +211,49 @@ const useController = () => {
       }),
     [save, transact],
   );
-  // The office may change the order while the app is open.
+  // The office, the web and other phones change the ticket while the app is open.
   const look = useCallback(async () => {
-    const { ticket: code, pending: unsent, sheet: old } = current.current;
+    const { ticket: code, pending: unsent } = current.current;
     if (!code || unsent || active.current) return;
     try {
-      const seen = await peek(code);
-      if ((seen.version ?? 1) === (old.version ?? 1)) return;
-      if (await sync()) {
-        const now = current.current.sheet;
-        setRenewed(now.version ?? 1);
-        show(now.markers[0].marker_id);
-        setDraftAt(null);
-        feedback();
-      }
+      const news = await peek(code);
+      const now = current.current,
+        old = now.sheet;
+      // Something was sent or opened in the meantime. The next look knows more.
+      if (now.ticket !== code || now.pending || active.current) return;
+      if (
+        news.stamp === old.stamp &&
+        (news.version ?? 1) === (old.version ?? 1)
+      )
+        return;
+      if (!redrawn(old, news))
+        return void (await save({ ...now, sheet: merged(old, news) }));
+      if (!(await sync())) return;
+      const { version = 1, markers } = current.current.sheet;
+      if (version === (old.version ?? 1)) return;
+      setRenewed(version);
+      show(markers[0].marker_id);
+      setDraftAt(null);
+      feedback();
     } catch (e) {
       if (e instanceof TicketError && e.status === 410) setExpired(true);
       // Without a network the next look tries again.
     }
-  }, [show, sync]);
+  }, [save, show, sync]);
+  /** Something that only the server can do. Its answer is the new ticket. */
+  const ask = (work: (token: string, s: Sheet) => Promise<Partial<Sheet>>) =>
+    transact(async () => {
+      const { ticket: token, sheet: s } = current.current;
+      if (!token)
+        throw new TicketError(
+          "Mẫu thực hành không gửi được. Hãy quét mã phiếu cắt.",
+          400,
+        );
+      const news = await work(token, s);
+      const now = current.current;
+      await save({ ...now, sheet: merged(now.sheet, news) });
+      feedback();
+    });
   const reset = () =>
     transact(async () => {
       await save(demo());
@@ -291,7 +328,7 @@ const useController = () => {
     if (!ticket || pending || expired || conflict) return;
     const timer = setInterval(() => {
       if (AppState.currentState === "active") void look();
-    }, 20000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [ticket, pending, expired, conflict, look]);
   const blocked = busy || expired || conflict;
@@ -332,13 +369,25 @@ const useController = () => {
     /** The version that has just replaced the plan on the screen, or 0. */
     renewed,
     seen: () => setRenewed(0),
-    measured: (width: number | null) =>
-      transact(async () => {
-        const now = current.current;
-        const { cloth } = await tellWidth(now.ticket, width);
-        await save({ ...now, sheet: { ...now.sheet, cloth } });
-        feedback();
+    measured: (width: number | null) => ask((token) => tellWidth(token, width)),
+    /** Pieces of the plan lie on a flaw of the cloth and are cut once more. */
+    spoil: (
+      pieces: number[],
+      layers: number,
+      spread: number | null,
+      spot: XY | null = null,
+    ) =>
+      ask(async (token, { version = 1 }) => {
+        let news: Partial<Sheet> = {};
+        const [x, y] = spot ?? [null, null];
+        for (const at of pieces)
+          news = await spoil(token, { version, at, layers, spread, x, y });
+        return news;
       }),
+    unspoil: (id: number) => ask((token) => unspoil(token, id)),
+    recut: () => ask((token) => recut(token)),
+    recutDone: (id: number, done: boolean) =>
+      ask((token) => recutDone(token, id, done)),
     report: (issue: string, at: number | null) =>
       sync({
         completed: sheet.completed,

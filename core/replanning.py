@@ -15,7 +15,7 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 from .check import check_marker, marker_length, validate
 from .data import DataError, in_order, kit_areas, need
 from .jobs import Limits, Settings, Strict, named, ready, solve_plan
-from .metrics import metrics
+from .metrics import figures, metrics
 from .plan import MAX_LAYERS, split
 
 NEAR = 0.005  # cloth this close counts as equal, then fewer changed spreads win
@@ -118,6 +118,8 @@ def production(state):
         efficiency=state["efficiency"],
         issue=state["issue"],
         issueAt=state["issueAt"],
+        flaws=state["flaws"],
+        recuts=[{k: v for k, v in r.items() if k != "items"} for r in state["recuts"]],
         expires=state["expires"],
     )
 
@@ -472,12 +474,15 @@ def merged(state, stored, chosen, order, limits, now):
     numbers = metrics(
         {**data, "pieces": [p for p in data["pieces"] if p["size"] in data["order"]]},
         result,
-        0,
+        chosen["compare"]["seconds"],
     )
-    at = state["issueAt"]
-    if at is not None:
+
+    def moved(at):
+        """The same piece in the new list. None when its marker is gone."""
+        if at is None:
+            return None
         marked = stored["placements"][at]
-        at = next((i for i, p in enumerate(items) if p == marked), None)
+        return next((i for i, p in enumerate(items) if p == marked), None)
 
     def slim(rows):
         return [
@@ -520,7 +525,12 @@ def merged(state, stored, chosen, order, limits, now):
         fabric=numbers["fabric"],
         efficiency=numbers["efficiency"],
         pieces=len(items),
-        issueAt=at,
+        issueAt=moved(state["issueAt"]),
+        # A spoilt piece is still missing, also when its marker is not cut any more.
+        flaws=[{**f, "at": moved(f["at"])} for f in state["flaws"]],
+        figures=figures(numbers),
+        # The three modes were compared on the order as it was before.
+        modes=[],
         revision=state["revision"] + 1,
     )
     return new, {**stored, "placements": items}

@@ -5,18 +5,21 @@ import {
   Download,
   LoaderCircle,
   Pencil,
+  Square,
   Undo2,
 } from "lucide-react";
 import {
   bare,
   download,
   fmt,
+  MODES,
   modes,
   ranked,
   ratioText,
   sizesOf,
   vectorFile,
   type Marker,
+  type Metrics,
   type Mode,
   type Settings,
   type Size,
@@ -24,7 +27,7 @@ import {
 } from "./domain";
 import { reach, Sheet } from "./Drawing";
 import { layerText, Tag } from "./Panels";
-import type { Desk, Reached } from "./useDesk";
+import type { Desk } from "./useDesk";
 import { useDrop } from "./useDrop";
 
 /** Whether the layout on the desk may be cut. */
@@ -239,79 +242,218 @@ export function Layouts({
         </div>
       )}
       {markers.map(card)}
-      {!desk.busy && <div className="board-foot">{children}</div>}
+      {!desk.busy && (
+        <>
+          <div className="board-foot">{children}</div>
+          <p className="note">
+            Thuật toán tối ưu lập sơ đồ, bộ kiểm tra riêng soát từng mảnh, người
+            dùng duyệt trước khi cắt.
+          </p>
+        </>
+      )}
     </section>
   );
 }
 
-/** The three rotation modes on the same order. */
-export function Modes({
+const STATE = { queued: "Đang chờ", running: "Đang tính" } as const;
+
+/** The eight indicators of the exam for all three rotation modes, and what each rule
+ * about the direction costs. */
+export function AllModes({
+  desk,
   current,
-  reached,
-  busy,
   choose,
   all,
+  busy,
+  stop,
+  price,
 }: {
+  desk: Desk;
   current: Mode;
-  reached: Record<Mode, Reached | null>;
-  busy: boolean;
   choose: (m: Mode) => void;
   all: () => void;
+  /** Something runs, or a setting is not a number. */
+  busy: boolean;
+  /** Only while something runs, where the setup strip is not on the page. */
+  stop?: () => void;
+  /** Đồng for a metre of cloth, null when it is not known. */
+  price: number | null;
 }) {
-  const list = Object.keys(modes) as Mode[];
-  const least = Math.min(...list.map((m) => reached[m]?.fabric ?? Infinity));
+  const { reached, jobs, faults, working } = desk;
+  const got = MODES.flatMap((m) => reached[m] ?? []);
+  const least = Math.min(...got.map((r) => r.metrics.fabric)),
+    whole = got.length === MODES.length && !working.length;
+  const list = (rows: [string, string][]) => (
+    <ul>
+      {rows.map(([a, b]) => (
+        <li key={a}>
+          <span>{a}</span> <b>{b}</b>
+        </li>
+      ))}
+    </ul>
+  );
+  const more = (m: Metrics) => Math.max(0, m.fabric - least);
+  const rows: [string, string, (m: Metrics) => ReactNode][] = [
+    ["Số lượng sơ đồ", "Sơ đồ", (m) => fmt(m.marker_count)],
+    ["Số bàn trải", "Bàn", (m) => fmt(m.spread_count)],
+    [
+      "Chiều dài từng sơ đồ",
+      "m",
+      (m) =>
+        list(m.markers.map((k) => ["Sơ đồ " + k.marker_id, fmt(k.length, 3)])),
+    ],
+    [
+      "Hiệu suất giác sơ đồ",
+      "%",
+      (m) =>
+        list([
+          ...m.markers.map((k): [string, string] => [
+            "Sơ đồ " + k.marker_id,
+            fmt(k.efficiency, 2),
+          ]),
+          ["Toàn đơn hàng", fmt(m.efficiency, 2)],
+        ]),
+    ],
+    ["Tổng lượng vải sử dụng", "m", (m) => fmt(m.fabric, 2)],
+    [
+      "Định mức bình quân và định mức từng cỡ",
+      "m/sản phẩm",
+      (m) =>
+        list([
+          ["Bình quân", fmt(m.consumption, 4)],
+          ...sizesOf(m.consumption_by_size).map((s): [string, string] => [
+            "Cỡ " + s,
+            fmt(m.consumption_by_size[s]!, 4),
+          ]),
+        ]),
+    ],
+    ["Lượng vải thừa", "m", (m) => fmt(m.waste, 2)],
+    ["Thời gian xử lý", "Phút", (m) => fmt(m.minutes, 2)],
+  ];
+  const cost: typeof rows = [
+    ["Tốn thêm so với chế độ ít vải nhất", "m", (m) => fmt(more(m), 2)],
+    [
+      "Thành tiền theo giá vải",
+      "đ",
+      (m) => (price === null ? "Chưa nhập giá vải" : fmt(more(m) * price)),
+    ],
+  ];
+  const line = ([name, unit, value]: (typeof rows)[number], i?: number) => (
+    <tr key={name}>
+      <td>{i === undefined ? "" : i + 1}</td>
+      <th scope="row">{name}</th>
+      {MODES.map((m) => (
+        <td key={m} aria-current={m === current || undefined}>
+          {reached[m] ? value(reached[m].metrics) : "—"}
+        </td>
+      ))}
+      <td>{unit}</td>
+    </tr>
+  );
   return (
-    <section className="glass panel">
+    <section className="glass panel trio" aria-label="So sánh chế độ quay">
       <div className="title">
-        <h2>So sánh chế độ quay</h2>
-        <button className="btn" disabled={busy} onClick={all}>
-          Tính cả 3 chế độ
-        </button>
+        <div className="tools wrap">
+          <h2>Cả 3 chế độ quay</h2>
+          {whole && (
+            <span className="chip mint">
+              Trung bình{" "}
+              {fmt(
+                got.reduce((n, r) => n + r.metrics.efficiency, 0) / got.length,
+                2,
+              )}
+              %
+            </span>
+          )}
+        </div>
+        {stop ? (
+          <button className="btn" disabled={desk.stopping} onClick={stop}>
+            <Square />
+            Dừng xếp
+          </button>
+        ) : (
+          <button className="btn" disabled={busy} onClick={all}>
+            Tính cả 3 chế độ
+          </button>
+        )}
       </div>
-      <div className="tablebox">
-        <table>
-          <thead>
-            <tr>
-              <th>Chế độ</th>
-              <th>Cách đặt chi tiết</th>
-              <th className="num">Hiệu suất (%)</th>
-              <th className="num">Vải sử dụng (m)</th>
-              <th className="num">Tốn thêm (m)</th>
-              <th className="num">Số sơ đồ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((m) => {
-              const r = reached[m];
-              return (
-                <tr key={m} aria-current={m === current || undefined}>
-                  <td>
-                    <button
-                      className="link"
-                      disabled={busy}
-                      onClick={() => choose(m)}
-                    >
-                      {modes[m][0]}
-                    </button>
-                  </td>
-                  <td>
-                    {modes[m][1]}
-                    {r?.old && " Kết quả tính trước khi đổi thiết lập."}
-                  </td>
-                  <td className="num">
-                    <b>{r ? fmt(r.efficiency, 2) : "Chưa tính"}</b>
-                  </td>
-                  <td className="num">{r ? fmt(r.fabric, 2) : "—"}</td>
-                  <td className="num">
-                    {r ? fmt(Math.max(0, r.fabric - least), 2) : "—"}
-                  </td>
-                  <td className="num">{r ? r.markers : "—"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div
+        className="trio-cards"
+        role="radiogroup"
+        aria-label="Chế độ đang xem"
+      >
+        {MODES.map((m) => {
+          const r = reached[m],
+            job = jobs[m],
+            runs = working.includes(m) && job;
+          return (
+            <button
+              key={m}
+              role="radio"
+              aria-checked={m === current}
+              title={modes[m][1]}
+              onClick={() => choose(m)}
+            >
+              <span>
+                {modes[m][0]}
+                {whole && r!.metrics.fabric === least && (
+                  <small>Ít vải nhất</small>
+                )}
+              </span>
+              <b>
+                {runs ? (
+                  <LoaderCircle className="spin" />
+                ) : r ? (
+                  fmt(r.metrics.efficiency, 2) + "%"
+                ) : (
+                  "—"
+                )}
+              </b>
+              <em>
+                {runs
+                  ? STATE[job.status as keyof typeof STATE] +
+                    (job.status === "running"
+                      ? ` ${fmt(Math.min(job.elapsed, job.seconds))} / ${fmt(job.seconds)} giây`
+                      : "")
+                  : r
+                    ? fmt(r.metrics.fabric, 2) + " m vải"
+                    : faults[m] || "Chưa tính"}
+              </em>
+              {r?.old && !runs && <em>Tính trước khi đổi thiết lập</em>}
+              <i
+                className="bar"
+                style={{
+                  width: runs
+                    ? Math.min(100, (100 * job.elapsed) / job.seconds) + "%"
+                    : (r?.metrics.efficiency ?? 0) + "%",
+                }}
+              />
+            </button>
+          );
+        })}
       </div>
+      {got.length > 0 && (
+        <div className="tablebox">
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Chỉ tiêu</th>
+                {MODES.map((m) => (
+                  <th key={m} aria-current={m === current || undefined}>
+                    {modes[m][0]}
+                  </th>
+                ))}
+                <th>Đơn vị</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(line)}
+              {got.length > 1 && cost.map((row) => line(row))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

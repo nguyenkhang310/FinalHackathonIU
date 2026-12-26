@@ -12,6 +12,7 @@ import secrets
 import threading
 import time
 import uuid
+import zlib
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -25,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, FiniteFloat, StrictInt
 
-from . import cloth, cutting_path, replanning, tickets
+from . import cloth, cutting_path, recut, replanning, tickets
 from . import jobs as work
 from .check import check_marker
 from .data import FINAL, DataError, in_order, kit_areas, load, need
@@ -36,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STORE = Path(os.environ.get("SHIPCODE_JOBS", ROOT / ".cache/jobs"))
 COOKIE = "shipcode"
 MAX_BYTES = 32 * 1024 * 1024
-MINE, ALL, WAITING = 10, 80, 12  # kept per browser, kept in total, unfinished
+MINE, ALL, WAITING = 30, 160, 24  # kept per browser, kept in total, unfinished
 FIELDS = {"marker_id", "set_id", "size", "piece_id", "vertices"}
 
 
@@ -51,6 +52,7 @@ class Job:
     seconds: float
     ratio: dict | None = None
     created: float = field(default_factory=time.time)
+    started: float = 0  # after the jobs before it
     status: str = "queued"
     elapsed: float = 0
     steps: list = field(default_factory=list)
@@ -60,6 +62,8 @@ class Job:
     rev: int = 0
     # For a job that plans a ticket again: which ticket, and what it said by then.
     base: dict | None = None
+    # The same for the three rotation modes that were asked for at once.
+    group: str | None = None
 
 
 jobs: dict[str, Job] = {}
@@ -96,7 +100,47 @@ async def lifespan(app):
                 stop.set()
 
 
+class Unpack:
+    """Bodies may come packed with gzip: a whole plan is a tenth of its size then, which
+    a phone or a home line sends at once."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        headers = [(k.lower(), v) for k, v in scope.get("headers", [])]
+        if (b"content-encoding", b"gzip") not in headers:
+            return await self.app(scope, receive, send)
+        parts, more = [], True
+        while more:
+            part = await receive()
+            if part["type"] != "http.request":
+                return
+            parts.append(part.get("body", b""))
+            more = part.get("more_body", False)
+        try:
+            packer = zlib.decompressobj(31)
+            body = packer.decompress(b"".join(parts), MAX_BYTES + 1)
+            whole = packer.eof and len(body) <= MAX_BYTES
+        except zlib.error:
+            whole = False
+        if not whole:
+            text = "Nội dung gửi lên bị hỏng hoặc vượt quá 32 MB."
+            return await JSONResponse({"detail": text}, 413)(scope, receive, send)
+        kept = [
+            h for h in headers if h[0] not in (b"content-encoding", b"content-length")
+        ]
+        length = (b"content-length", str(len(body)).encode())
+        ready = [{"type": "http.request", "body": body, "more_body": False}]
+
+        async def again():
+            return ready.pop() if ready else await receive()
+
+        await self.app({**scope, "headers": [*kept, length]}, again, send)
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.add_middleware(Unpack)
 app.add_middleware(GZipMiddleware, minimum_size=1500)
 app.include_router(tickets.router)
 
@@ -182,6 +226,7 @@ def about(request: Request):
         layers=work.MAX_LAYERS,
         samples=list(samples()),
         mobile=(MOBILE / "index.html").is_file(),
+        together=pool._max_workers >= len(work.MODES),
         jobs=history(request),
     )
 
@@ -321,6 +366,8 @@ class Run(Suggest):
     locks: list[dict] = Field([], max_length=5000)
     # The marker to go on from. Its faults are allowed, the solver mends them.
     start: list[dict] = Field([], max_length=5000)
+    # Jobs of one group run next to each other: one order in all three rotation modes.
+    group: str | None = Field(None, pattern="^[0-9a-f]{32}$")
 
 
 def compute(job, settings, locks, start, stop, begin):
@@ -336,7 +383,9 @@ def compute(job, settings, locks, start, stop, begin):
     try:
         if cancel():
             raise DataError("Đã dừng trước khi bắt đầu tính.")
-        tell(status="running")
+        if job.group:  # waiting for the other two modes is no time of this one
+            begin = time.monotonic()
+        tell(status="running", started=time.time() - (time.monotonic() - begin))
         if job.kind == "plan":
             out = solve("plan", (job.data, settings, job.seconds), tell, cancel)
             for p in out["plans"]:
@@ -405,15 +454,18 @@ def create(req: Run, request: Request):
         settings=req.settings.model_dump(),
         seconds=req.seconds,
         ratio=ratio or None,
+        group=req.group,
     )
     return enqueue(job, req.settings, req.locks, req.start, begin)
 
 
 def enqueue(job, settings, locks=(), start=(), begin=None):
     with mutex:
-        # A new request replaces the one this browser is still waiting for.
+        # A new request replaces the ones this browser is still waiting for.
         for old in [j for j in jobs.values() if j.owner == job.owner and j.id in live]:
-            end(old)
+            mode = job.settings["mode"]
+            if not job.group or old.group != job.group or old.settings["mode"] == mode:
+                end(old)
         if len(live) >= WAITING:
             raise HTTPException(429, "Máy đang bận. Thử lại sau ít phút.")
         jobs[job.id] = job
@@ -481,10 +533,17 @@ def history(request: Request):
             # A new plan for a ticket belongs to the history of that ticket.
             if j.owner != request.state.owner or j.kind == "replan":
                 continue
-            row = {
-                k: getattr(j, k)
-                for k in ("id", "kind", "name", "status", "created", "elapsed", "ratio")
-            }
+            names = (
+                "id",
+                "kind",
+                "name",
+                "status",
+                "created",
+                "elapsed",
+                "ratio",
+                "group",
+            )
+            row = {k: getattr(j, k) for k in names}
             m = None
             if j.result:
                 best = j.result["plans"][0] if j.kind == "plan" else j.result["report"]
@@ -502,8 +561,8 @@ def one(key: str, request: Request, rev: int = -1):
     with mutex:
         job = own(key, request)
         elapsed = job.elapsed
-        if job.id in live:
-            elapsed = max(0, time.time() - job.created)
+        if job.id in live and job.started:
+            elapsed = max(0, time.time() - job.started)
         if rev == job.rev:
             return dict(id=key, rev=rev, status=job.status, elapsed=elapsed)
         out = {k: v for k, v in vars(job).items() if k != "owner"}
@@ -562,7 +621,38 @@ def way(req: Way):
         return cutting_path.of_plan(req.result, req.head.start, req.head.back)
 
 
+# --- Pieces under a flaw of the cloth ----------------------------------------
+
+
+class Spoilt(Strict):
+    piece_id: str = Field(max_length=200)
+    size: str = Field(max_length=100)
+    turn: Literal[0, 180]
+    layers: StrictInt = Field(1, ge=1, le=1000)
+
+
+class Recut(Suggest):
+    spoilt: list[Spoilt] = Field(min_length=1, max_length=tickets.FLAWS)
+
+
+@app.post("/api/recut")
+def cut_again(req: Recut):
+    """The small marker for a plan that has no ticket yet. Nothing is saved."""
+    data = work.ready(req.data, req.settings)
+    rows = [f.model_dump() for f in req.spoilt]
+    with hands:
+        return recut.marker(data["W"], data["pieces"], rows, req.settings)
+
+
 # --- Cutting ticket for the phone -------------------------------------------
+
+
+class Reached(Strict):
+    """What one rotation mode reached on the same order."""
+
+    mode: Literal["one_way", "kit_one_way", "free"]
+    efficiency: FiniteFloat = Field(gt=0, le=100)
+    fabric: FiniteFloat = Field(gt=0, le=1e9)
 
 
 class HandOver(Suggest):
@@ -571,6 +661,9 @@ class HandOver(Suggest):
     # Pieces of the sizes that are not in the order yet.
     spare: list[dict] = Field([], max_length=2000)
     head: Head = Head()
+    modes: list[Reached] = Field([], max_length=3)
+    # How long the plan was calculated, 0 when the browser does not know.
+    minutes: FiniteFloat = Field(0, ge=0, le=1e5)
 
 
 def routes_of(result, head):
@@ -599,9 +692,10 @@ def hand_over(req: HandOver, request: Request):
         data,
         req.settings,
         req.result,
-        report["metrics"],
+        report["metrics"] | dict(minutes=req.minutes),
         spare,
         routes_of(req.result, req.head.model_dump()),
+        [m.model_dump() for m in req.modes],
     )
 
 
@@ -731,12 +825,13 @@ def put_into_force(req: replanning.Apply, request: Request):
 
 
 MOBILE = ROOT / "mobile/dist"
+SCREENS = ("board", "work", "scan", "fit", "film", "recut")
 if (MOBILE / "index.html").is_file():
 
     @app.get("/mobile/{page}", include_in_schema=False)
     def mobile_page(page: str):
         file = MOBILE / page
-        if page in ("board", "work", "scan", "fit", "film") or not file.is_file():
+        if page in SCREENS or not file.is_file():
             file = MOBILE / "index.html"
         elif file.parent != MOBILE:
             raise HTTPException(404)

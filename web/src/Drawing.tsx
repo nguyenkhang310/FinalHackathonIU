@@ -172,11 +172,15 @@ export function Sheet({
   names = false,
   size,
   table = null,
+  tall,
   bad,
   onDrop,
+  onPick,
 }: {
   W: number;
   items: Item[];
+  /** Pixels that a short marker may take in height. */
+  tall?: number;
   /** Names and directions on the larger pieces. */
   names?: boolean;
   margin: { bottom: number; top: number };
@@ -187,18 +191,20 @@ export function Sheet({
   /** Indexes of the pieces that break a rule. */
   bad?: number[];
   onDrop?: (key: number, dx: number, dy: number, clear: boolean) => void;
+  /** A click on a piece, and where it was on the cloth in mm. */
+  onPick?: (index: number, at: [number, number]) => void;
 }) {
   const plane = useRef<SVGGElement>(null),
     grip = useRef<Grip | null>(null);
   const [clash, setClash] = useState<number[]>([]),
     [active, setActive] = useState<number | null>(null);
-  // Aim at 1000 units across, whatever the length is.
-  const k = 1000 / Math.max(length, W * 0.8),
-    wide = Math.max(length, W * 0.8);
-  const x = step(wide, 12),
+  // Aim at 1000 units across, whatever the length is, or at the height that is there.
+  const wide = tall ? length : Math.max(length, W * 0.8),
+    k = Math.min(1000 / wide, tall ? tall / W : Infinity);
+  const x = step(wide, Math.max(1, (12 * k * wide) / 1000)),
     y = step(W, 4);
   const u = (n: number) => n / k;
-  const spot = (e: React.PointerEvent) =>
+  const spot = (e: React.MouseEvent) =>
     new DOMPoint(e.clientX, e.clientY).matrixTransform(
       plane.current!.getScreenCTM()!.inverse(),
     );
@@ -252,10 +258,20 @@ export function Sheet({
         !conflicts(items, g.key, g.by, W, margin, table).length,
       );
   };
+  const pick = (e: React.MouseEvent) => {
+    const node = (e.target as Element).closest("[data-piece]"),
+      key = Number(node?.getAttribute("data-piece")),
+      index = node ? items.findIndex((p) => p.key === key) : -1;
+    if (index < 0) return;
+    const at = spot(e);
+    onPick!(index, [at.x, at.y]);
+  };
   const wrong = new Set(bad?.map((i) => items[i]?.key));
   return (
     <svg
-      className={"sheet-drawing" + (onDrop ? " free" : "")}
+      className={
+        "sheet-drawing" + (onDrop ? " free" : "") + (onPick ? " pick" : "")
+      }
       viewBox={`${u(-42)} ${u(-8)} ${wide + u(56)} ${W + u(34)}`}
       role="img"
       aria-label={`Sơ đồ dài ${fmt(length)} mm, khổ ${fmt(W)} mm`}
@@ -263,6 +279,7 @@ export function Sheet({
       onPointerMove={move}
       onPointerUp={() => up(true)}
       onPointerCancel={() => up(false)}
+      onClick={onPick && pick}
     >
       <g ref={plane} transform={`translate(0 ${W}) scale(1 -1)`}>
         <rect className="cloth" width={length} height={W} />
@@ -282,7 +299,7 @@ export function Sheet({
               dim={dim}
               active={item.key === active}
               bad={clash.includes(item.key) || wrong.has(item.key)}
-              still={!onDrop}
+              still={!onDrop && !onPick}
             />
           )}
         />

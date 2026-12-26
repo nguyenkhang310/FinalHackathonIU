@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { router } from "expo-router";
 import { Platform, ScrollView, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -21,7 +21,7 @@ import {
   Glass,
   SyncNotice,
 } from "@/components/ui";
-import { hit, number, ratioText, spot } from "@/lib/model";
+import { hit, number, openFlaws, ratioText, spot } from "@/lib/model";
 import { useField } from "@/lib/context";
 
 const clamp = (x: number, limit: number) => {
@@ -234,6 +234,12 @@ export default function Board() {
   const sel = selected === null ? -1 : kits.indexOf(selected);
   const mine = view.items.filter((i) => i.piece.set_id === selected);
   const marker = view.marker.marker_id;
+  // Pieces that wait to be cut again look the same as on the web.
+  const open = useMemo(() => openFlaws(s), [s.flaws, s.recuts]);
+  const spoilt = useMemo(
+    () => open.flatMap((f) => (f.at === null ? [] : [f.at])),
+    [open],
+  );
   // The next lay of this marker, or the last one to take a mistake back.
   const lays = s.spreads.filter((p) => p.marker_id === marker),
     next = lays.find((p) => !s.completed.includes(p.id)),
@@ -350,6 +356,7 @@ export default function Board() {
                   vertical={vertical}
                   selected={selected}
                   picked={picked}
+                  spoilt={spoilt}
                 />
               </Animated.View>
             )}
@@ -389,18 +396,45 @@ export default function Board() {
             )}
           </View>
         </GestureDetector>
-        <Glass style={{ position: "absolute", left: 10, bottom: 10 }}>
-          <Press
-            label="Xem cắt 3D"
-            style={{ ...line, gap: 7, paddingHorizontal: 14 }}
-            onPress={() => router.navigate("/film")}
-          >
-            <Icon name="cube-outline" size={20} color={c.accent} />
-            <Txt size={15} weight="600">
-              3D
-            </Txt>
-          </Press>
-        </Glass>
+        <View
+          pointerEvents="box-none"
+          style={{ ...line, position: "absolute", left: 10, bottom: 10 }}
+        >
+          <Glass>
+            <Press
+              label="Xem cắt 3D"
+              style={{ ...line, gap: 7, paddingHorizontal: 14 }}
+              onPress={() => router.navigate("/film")}
+            >
+              <Icon name="cube-outline" size={20} color={c.accent} />
+              <Txt size={15} weight="600">
+                3D
+              </Txt>
+            </Press>
+          </Glass>
+          {(picked !== null || open.length > 0) && (
+            <Glass>
+              <Press
+                label={
+                  picked === null
+                    ? "Xem mảnh cần cắt bù"
+                    : "Mảnh này bị lỗi vải, cần cắt bù"
+                }
+                style={{ ...line, gap: 7, paddingHorizontal: 14 }}
+                onPress={() =>
+                  router.navigate(
+                    picked === null ? "/recut" : `/recut?at=${picked}`,
+                  )
+                }
+              >
+                <Icon name="bandage-outline" size={20} color={c.accent} />
+                <Txt size={15} weight="600">
+                  Cắt bù{picked === null ? " " + open.length : ""}
+                </Txt>
+              </Press>
+            </Glass>
+          )}
+        </View>
       </View>
       <View
         style={{ ...apart, justifyContent: "center", gap: 3, minHeight: 53 }}

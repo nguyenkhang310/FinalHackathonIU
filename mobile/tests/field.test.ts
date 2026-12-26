@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  answers,
   contains,
+  figuresOf,
+  gap,
   greeting,
   heart,
   hit,
@@ -11,16 +14,24 @@ import {
   kitsOf,
   layersOf,
   layOn,
+  likelySpread,
+  merged,
   nextProgress,
   nextStart,
+  openFlaws,
   products,
   readWidth,
+  recutView,
+  redrawn,
   spot,
   stateOf,
   tokenOf,
+  under,
   viewOf,
   whole,
+  type Flaw,
   type Look,
+  type Recut,
   type Sheet,
   type XY,
 } from "../src/lib/model";
@@ -241,4 +252,88 @@ test("a typed width is read the Vietnamese way", () => {
   assert.equal(readWidth("1470,5"), 1470.5);
   assert.ok(Number.isNaN(readWidth(" ")));
   assert.ok(Number.isNaN(readWidth("abc")));
+});
+
+const flaw = (id: number, at: number | null = 0): Flaw => ({
+  ...{ id, at, marker_id: 1, set_id: 1, piece_id: "A", size: "S" },
+  ...{ spread: 1, layers: 1, x: null, y: null },
+});
+const small = (id: number, flaws: number[], done = false): Recut => ({
+  ...{ id, time: 5, flaws, done, layers: 2, length: 0.2, fabric: 0.4 },
+  efficiency: 50,
+  pieces: [{ piece_id: "A", size: "S", count: 2 }],
+  items: [{ set_id: 1, size: "S", piece_id: "A", vertices: bent }],
+});
+test("spoilt pieces wait until their small marker was cut", () => {
+  const s: Sheet = {
+    ...fixture,
+    flaws: [flaw(1), flaw(2, 2), flaw(3, null)],
+    recuts: [small(1, [1], true), small(2, [2])],
+  };
+  const open = openFlaws(s);
+  assert.deepEqual(
+    open.map((f) => f.id),
+    [2, 3],
+  );
+  assert.ok(answers(s.recuts![0], open)); // it was cut
+  assert.ok(!answers(s.recuts![1], open)); // flaw 3 came later
+  assert.ok(answers(small(2, [2, 3]), open));
+  assert.deepEqual(openFlaws(fixture), []);
+  const view = recutView(s, s.recuts![1]);
+  assert.equal(view.L, 200);
+  assert.equal(hit(view, 7 / 200, 1 - 7 / 200, false)?.piece.piece_id, "A");
+});
+test("the spread on the table is the likely place of a flaw", () => {
+  assert.equal(likelySpread(fixture, 1).id, 1);
+  assert.equal(likelySpread({ ...fixture, completed: [1, 2] }, 1).id, 2);
+  const busy = { ...fixture, completed: [1], started: [2] };
+  assert.equal(likelySpread(busy, 1).id, 2);
+  assert.equal(likelySpread(fixture, 2).id, 3);
+});
+test("news without drawings keeps the drawings on the phone", () => {
+  const s: Sheet = { ...fixture, version: 1, recuts: [small(1, [1])] };
+  const bare = { ...small(1, [1]), items: undefined };
+  const news = { stamp: 9, version: 1, completed: [1], recuts: [bare] };
+  const next = merged(s, news);
+  assert.deepEqual(next.completed, [1]);
+  assert.equal(next.placements, s.placements);
+  assert.equal(next.recuts![0].items, s.recuts![0].items);
+  assert.ok(!redrawn(s, news));
+  // Laid again a moment later, or another plan: the drawings must be fetched.
+  assert.ok(redrawn(s, { ...news, recuts: [{ ...bare, time: 6 }] }));
+  assert.ok(redrawn(s, { ...news, version: 2 }));
+  assert.ok(!redrawn(fixture, {}));
+});
+test("a tap on the picture finds every piece the flaw may touch", () => {
+  const view = viewOf(fixture, 1);
+  const look: Look = {
+    ...{ size: [1000, 500], corners: [], sure: 1, length: view.L, lost: 0 },
+    matrix: [0.001, 0, 0, 0, -0.002, 1, 0, 0, 1],
+    ...{ angle: 0, shift: [0, 0], blur: 5, out: false },
+  };
+  const tap = (x: number, y: number) =>
+    under(view, look, [x / 1000, 1 - y / 500]);
+  assert.deepEqual(tap(110, 50).hit, [2]);
+  assert.ok(Math.abs(tap(110, 50).at[0] - 110) < 1e-6);
+  assert.deepEqual(tap(124, 50).hit, [2]); // 4 mm beside it, within the blur
+  assert.deepEqual(tap(200, 150).hit, []);
+  assert.equal(gap(bent, [7, 7]), 0);
+  assert.ok(Math.abs(gap(bent, [13, 14]) - 5) < 1e-9);
+});
+test("the indicators follow the drawings when the ticket has none", () => {
+  const url = new URL("../assets/practice.json", import.meta.url);
+  const sample: Sheet = JSON.parse(readFileSync(url, "utf8"));
+  const { figures: _, ...old } = sample,
+    f = figuresOf(old);
+  const total = Object.values(sample.order).reduce((a, b) => a! + b!, 0)!;
+  assert.ok(Math.abs(f.consumption * total - sample.fabric) < 1e-6);
+  const share = 100 * (1 - f.waste / sample.fabric);
+  assert.ok(Math.abs(share - sample.efficiency) < 0.01);
+  const again = Object.entries(f.consumption_by_size).reduce(
+    (sum, [k, n]) => sum + n! * sample.order[k]!,
+    0,
+  );
+  assert.ok(Math.abs(again - sample.fabric) < 1e-6);
+  const told = { consumption: 1, consumption_by_size: {}, waste: 2 };
+  assert.equal(figuresOf({ ...sample, figures: told }), told);
 });

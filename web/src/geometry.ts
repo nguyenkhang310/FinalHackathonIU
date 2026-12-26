@@ -31,6 +31,33 @@ function inside(v: XY[], x: number, y: number) {
   }
   return on;
 }
+/** The way back through a flat picture: nine numbers, row by row, and their inverse. */
+export function inverse([a, b, c, d, e, f, g, h, i]: number[]) {
+  return [
+    ...[e * i - f * h, c * h - b * i, b * f - c * e],
+    ...[f * g - d * i, a * i - c * g, c * d - a * f],
+    ...[d * h - e * g, b * g - a * h, a * e - b * d],
+  ];
+}
+export function through(m: number[], [x, y]: XY): XY {
+  const z = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / z, (m[3] * x + m[4] * y + m[5]) / z];
+}
+/** How far a point lies from an outline, 0 inside it. */
+export function gap(v: XY[], [x, y]: XY) {
+  if (inside(v, x, y)) return 0;
+  let least = Infinity;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+    const [a, b] = v[j],
+      [dx, dy] = [v[i][0] - a, v[i][1] - b],
+      long = dx * dx + dy * dy;
+    const t = long
+      ? Math.min(1, Math.max(0, ((x - a) * dx + (y - b) * dy) / long))
+      : 0;
+    least = Math.min(least, Math.hypot(a + t * dx - x, b + t * dy - y));
+  }
+  return least;
+}
 const side = (a: XY, b: XY, c: XY) =>
   (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 /** A quick look while a piece is being dragged. The server decides after the

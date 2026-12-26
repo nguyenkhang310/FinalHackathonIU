@@ -43,3 +43,9 @@ def metrics(data, result, seconds):
         waste=waste / 1000,
         minutes=seconds / 60,
     )
+
+
+def figures(numbers):
+    """The indicators that the markers and spreads of a plan do not tell by themselves."""
+    keys = ("consumption", "consumption_by_size", "waste", "minutes")
+    return {k: numbers[k] for k in keys}

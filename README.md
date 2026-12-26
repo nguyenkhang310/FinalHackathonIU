@@ -34,13 +34,14 @@ npm run test:ui                                           # thử cả luồng t
 
 1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp ở ô Mẫu cắt.
 2. **Tối ưu:** chọn chế độ quay, để trống các giới hạn nếu muốn phần mềm đề xuất, rồi bấm Tối ưu. Ở ô Cần tính, chọn Một sơ đồ để giác riêng một sơ đồ với số bộ tự nhập hoặc được gợi ý.
-   Mỗi chế độ quay giữ kết quả riêng. Trang So sánh đặt ba chế độ cạnh nhau, và Tính cả 3 chế độ chạy lần lượt rồi chọn chế độ ít tốn vải nhất.
+   Mỗi chế độ quay giữ kết quả riêng. Chọn **Cả 3 chế độ** để tính ba cách quay trên cùng đơn hàng rồi so đủ các chỉ tiêu ở trang So sánh, kèm số mét vải mà mỗi luật quay làm tốn thêm so với cách ít vải nhất. Trên Modal ba chế độ chạy cùng lúc, trên một máy thì chạy lần lượt.
 3. **Chỉnh tay:** bấm Chỉnh sửa trên một sơ đồ ở Tổng quan để mở trang Sơ đồ cắt, rồi kéo, xoay, khóa hoặc bỏ mảnh. Lỗi hiện ngay dưới sơ đồ. Giác lại phần còn lại giữ nguyên mảnh đã khóa và làm tiếp từ sơ đồ đang xem. Nút Tên mảnh hiện tên và chiều đặt trên hình.
 4. **Căn vải:** mở camera hoặc chọn ảnh bàn cắt thấy đủ bốn góc vải. Phần mềm tìm góc vải và đặt sơ đồ lên ảnh. Ảnh đầu tiên làm mốc. Khi vải dời, xoay hoặc hẹp đi, ảnh chụp từ cùng vị trí cho biết lệch bao nhiêu, và một nút giác lại theo khổ còn dùng được. `W` trong đề không đổi, phần hẹp đi được cộng vào biên trên.
 5. **Cắt 3D:** xem đơn hàng từ lúc trải vải đến thành phẩm: từng lớp vải, đường dao, chồng vải tách lớp, một bộ được lấy ra và ghép thành quần hoặc áo. Phương án và sơ đồ chọn ở đây trùng với trang Sơ đồ cắt. Cảnh là một xưởng cắt đã làm mờ phía sau, nên mắt dồn vào vải. Kéo thanh thời gian để dừng ở bất kỳ lúc nào, kéo Tách lớp để mở chồng vải. Từ cảnh Ghép trở đi, kéo Bung chi tiết để tháo sản phẩm ra: mỗi chi tiết có một sợi nối về đúng chỗ nó được cắt, rê chuột vào để xem tên, cỡ và bộ.
 6. **Tối ưu đường cắt:** so quãng đường dao chạy không cắt trước và sau khi sắp lại thứ tự mảnh, bằng số và bằng hai mô phỏng chạy chung một đồng hồ. Cắt 3D và Báo cáo dùng cùng kết quả này.
 7. **Điều chỉnh kế hoạch:** khi đơn đổi lúc đang cắt, sửa số lượng từng cỡ. Bàn đã cắt và đang cắt được giữ nguyên, phần còn thiếu được lập lại theo tối đa ba phương án để so. Áp dụng xong, phiếu cắt sang bản mới và mã QR giữ nguyên.
-8. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
+8. **Cắt bù mảnh lỗi:** chạm vào mảnh bị lỗi vải, trên sơ đồ hoặc ngay trên ảnh bàn cắt, rồi chọn lớp bị lỗi. Phần mềm gom các mảnh hỏng thành một sơ đồ nhỏ, giữ đúng chiều sợi, và cho biết cần thêm bao nhiêu vải. Đơn vẫn đủ số lượng mà không phải cắt lại cả bộ. Web và app dùng chung danh sách này.
+9. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
 **Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy đủ ba chế độ trong 10 phút. Chọn 5 hoặc 10 phút thì sơ đồ kín hơn một chút. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
 
@@ -58,7 +59,7 @@ Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy 
 
 ## App cho tổ cắt
 
-`npm run app` cài gói và đóng gói app vào `mobile/dist`. Mở lại `npm start`, web sẽ có nút Giao việc dưới sơ đồ: quét mã để xem sơ đồ trên điện thoại, đánh dấu bàn trải đang cắt, đã cắt và báo lỗi. Tiến độ hiện lại trên web.
+`npm run app` cài gói và đóng gói app vào `mobile/dist`. Mở lại `npm start`, web sẽ có nút Giao việc dưới sơ đồ: quét mã để xem sơ đồ trên điện thoại, đánh dấu bàn trải đang cắt, đã cắt và báo lỗi. Tiến độ hiện lại trên web. App có đủ các chỉ tiêu, bảng so ba chế độ quay, cảnh báo khi kế hoạch đổi và trang Cắt bù như web.
 
 Tab Sơ đồ có nút Căn lên vải: chụp bàn cắt, xem sơ đồ nằm trên vải thật rồi gửi khổ vải đo được về web để giác lại. Trên trình duyệt, camera chỉ mở được qua HTTPS hoặc localhost, nếu không thì chọn ảnh. Ảnh chỉ được xử lý trên máy chủ của nhóm và không được lưu.
 
@@ -79,6 +80,7 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `core/solve.py` | Ba phép tính dài của web. Chạy tại chỗ, hoặc trên máy riêng khi web ở Modal |
 | `tools/modal/` | Đo điểm trên Modal và đưa web lên Modal |
 | `core/replanning.py`, `core/tickets.py` | Lập lại kế hoạch khi đơn đổi, phiếu cắt và các phiên bản của phiếu |
+| `core/recut.py` | Sơ đồ cắt bù cho các mảnh bị lỗi vải |
 | `core/cutting_path.py` | Thứ tự cắt và quãng đường dao chạy không cắt |
 | `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |
 | `web/` | Giao diện web (React) |

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
+  Bandage,
   Clapperboard,
   Copy,
   Eye,
@@ -32,6 +33,7 @@ import {
 import { NumberField, spell, times } from "./Config";
 import { reach, Sheet } from "./Drawing";
 import { layerText, Tag } from "./Panels";
+import { openFlaws } from "./useFlaws";
 import type {
   Drawings,
   Option,
@@ -897,6 +899,7 @@ export function Replan({
   mobile,
   confirm,
   watch,
+  recut,
   desk,
   foreign,
   blocked,
@@ -907,6 +910,8 @@ export function Replan({
   confirm: (title: string, text: string, yes: string, go: () => void) => void;
   /** Show the plan of the ticket as a knife path or in 3D. */
   watch: (page: "path" | "film") => void;
+  /** Opens the page with the pieces to cut again. */
+  recut: () => void;
   /** Makes a ticket from the plan on the screen instead. */
   desk?: () => void;
   /** The file on the screen, when this ticket belongs to another run. */
@@ -931,7 +936,8 @@ export function Replan({
         <h2>{plan.link ? "Đang mở phiếu cắt" : "Đang kết nối máy chủ"}</h2>
       </section>
     );
-  const latest = now.versions.at(-1)!;
+  const latest = now.versions.at(-1)!,
+    spoilt = openFlaws(now.flaws, now.recuts).length;
   const facts: [string, number, string, string?][] = [
     ["Đơn ban đầu", tally.total.first, ""],
     [
@@ -1023,6 +1029,15 @@ export function Replan({
         <p className="hint alert">
           <AlertTriangle />
           Xưởng báo: {now.issue}
+        </p>
+      )}
+      {spoilt > 0 && (
+        <p className="hint">
+          <Bandage />
+          {fmt(spoilt)} mảnh bị lỗi vải, cần cắt bù.
+          <button className="link push" onClick={recut}>
+            Mở cắt bù
+          </button>
         </p>
       )}
       {now.cloth && (

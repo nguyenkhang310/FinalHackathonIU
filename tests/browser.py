@@ -110,7 +110,9 @@ def menu(page, name):
 
 
 def rotation(page, mode):
-    page.get_by_role("radio", name=re.compile(MODES[mode])).click()
+    # The comparison of all three has the same names on its cards.
+    strip = page.get_by_label("Thiết lập", exact=True)
+    strip.get_by_role("radio", name=re.compile(MODES[mode])).click()
 
 
 def rate(page):
@@ -554,9 +556,27 @@ def cloth(browser, url):
         menu(page, "Căn vải")
         photo(page, flat)
         expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible()
-        # One for each size on the marker, one for wrong pieces and one for the frame.
-        assert page.locator(".laid path").count() in (3, 4)
+        # One for each size on the marker, one for wrong pieces, one for spoilt pieces
+        # and one for the frame.
+        assert page.locator(".laid path").count() in (4, 5)
         shot(page, "vai-1")
+        # A tap on a flaw marks every piece that it touches.
+        page.get_by_role("button", name="Đánh dấu lỗi vải").click()
+        laid = page.get_by_label("Sơ đồ đặt lên ảnh")
+        area = laid.bounding_box()
+        listed = page.get_by_role("button", name=re.compile("mảnh cần cắt bù"))
+        for x in (0.25, 0.3, 0.35, 0.4):
+            laid.click(position={"x": x * area["width"], "y": 0.5 * area["height"]})
+            page.wait_for_timeout(200)
+        expect(listed).to_be_visible()
+        shot(page, "vai-loi")
+        listed.click()
+        expect(
+            page.get_by_label("Mảnh cần cắt lại").locator("li").first
+        ).to_be_visible()
+        menu(page, "Căn vải")
+        photo(page, flat)
+        expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible()
         photo(page, moved)
         expect(page.get_by_text("Góc xoay")).to_be_visible()
         again = page.get_by_role("button", name=re.compile("Giác lại trên khổ"))
@@ -825,42 +845,183 @@ def modes(browser, url):
         valid(page)
         assert rate(page) == first
 
-        # The comparison page holds the numbers of the three modes.
-        row = lambda m: page.locator("tbody tr", has_text=MODES[m]).first  # noqa: E731
+        # The comparison page holds the indicators of the three modes, side by side.
+        table = page.get_by_label("So sánh chế độ quay")
+        order = list(MODES)
+
+        def cell(mode, name="Toàn đơn hàng"):
+            row = table.locator("tbody tr", has_text=name)
+            return row.locator("td").nth(1 + order.index(mode))
+
+        def card(mode):
+            return table.get_by_role("radio", name=re.compile(MODES[mode]))
+
         menu(page, "So sánh")
-        expect(row("one_way")).to_contain_text(first)
-        expect(row("free")).to_contain_text(second)
-        expect(row("kit_one_way")).to_contain_text("Chưa tính")
+        expect(cell("one_way")).to_contain_text(first)
+        expect(cell("free")).to_contain_text(second)
+        expect(cell("kit_one_way")).to_have_text("—")
+        expect(card("kit_one_way")).to_contain_text("Chưa tính")
         # Another setting makes the kept numbers old, and says so.
         menu(page, "Tổng quan")
         page.get_by_label("Biên trên").fill("5")
         menu(page, "So sánh")
-        expect(row("free")).to_contain_text("trước khi đổi thiết lập")
+        expect(card("free")).to_contain_text("trước khi đổi thiết lập")
         menu(page, "Tổng quan")
         page.get_by_label("Biên trên").fill("0")
         menu(page, "So sánh")
-        expect(row("free")).not_to_contain_text("trước khi đổi thiết lập")
+        expect(card("free")).not_to_contain_text("trước khi đổi thiết lập")
         # A mode without a result keeps the table on the page.
-        row("kit_one_way").get_by_role("button").click()
-        expect(row("free")).to_contain_text(second)
+        card("kit_one_way").click()
+        expect(cell("free")).to_contain_text(second)
 
-        page.get_by_role("button", name="Tính cả 3 chế độ").click()
-        expect(page.get_by_role("button", name="Dừng xếp")).to_be_visible()
-        said = page.get_by_text(re.compile("ít tốn vải nhất"))
-        expect(said).to_be_visible(timeout=3 * SOLVE)
-        table = page.locator("section", has_text="So sánh chế độ quay")
-        expect(table.locator("tbody tr")).to_have_count(3)
-        expect(table).not_to_contain_text("Chưa tính")
-        rates = [
-            float(row(m).locator("td").nth(2).inner_text().replace(",", "."))
-            for m in MODES
-        ]
-        menu(page, "Tổng quan")
-        assert float(rate(page).replace(",", ".")) == max(rates), rates
+        # All three from here, and again with one choice next to the modes.
+        everything(page, lambda: table.get_by_role("button").first.click())
         menu(page, "So sánh")
         # Looking at another plan stays on this page.
         page.get_by_role("radio", name="Phương án 2").click()
         expect(page.locator("main > header h1")).to_have_text("So sánh")
+
+
+def everything(page, go):
+    """Runs the three modes. The one with the least cloth is on the overview then."""
+    go()
+    expect(page.get_by_role("button", name="Dừng xếp")).to_be_visible()
+    table = page.get_by_label("So sánh chế độ quay")
+    expect(table.get_by_text("Trung bình")).to_be_visible(timeout=3 * SOLVE)
+    row = table.locator("tbody tr", has_text="Toàn đơn hàng")
+    told = [
+        re.search(
+            r"Toàn đơn hàng\s*([\d,]+)", row.locator("td").nth(1 + i).inner_text()
+        )
+        for i in range(len(MODES))
+    ]
+    rates = [float(m[1].replace(",", ".")) for m in told]
+    mean = float(
+        re.search(r"[\d,]+", table.get_by_text("Trung bình").inner_text())[0].replace(
+            ",", "."
+        )
+    )
+    assert abs(mean - sum(rates) / 3) < 0.02, (mean, rates)
+    # What a rule costs is measured against the mode with the least cloth.
+    more = table.locator("tbody tr", has_text="Tốn thêm").locator("td")
+    assert "0,00" in [more.nth(1 + i).inner_text() for i in range(3)]
+    menu(page, "Tổng quan")
+    valid(page)
+    assert float(rate(page).replace(",", ".")) == max(rates), rates
+    return rates
+
+
+def trio(browser, url):
+    """The three modes in one go, from the setup strip, and back after a reload."""
+    with visit(browser, url) as page:
+        put(page, DATA)
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("radio", name="Cả 3 chế độ").click()
+        expect(page.get_by_role("radio", name="Cả 3 chế độ")).to_be_checked()
+        run = page.get_by_role("button", name="Tối ưu", exact=True)
+        rates = everything(page, run.click)
+        fits(page)
+        shot(page, "ba-che-do")
+        # The history holds the three runs. All of them come back together.
+        page.reload()
+        valid(page)
+        assert float(rate(page).replace(",", ".")) == max(rates)
+        menu(page, "So sánh")
+        expect(page.get_by_text("Trung bình")).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        fits(page)
+
+
+def recut(browser, url):
+    """Pieces on a flaw of the cloth are cut again from a small marker of their own."""
+    with visit(browser, url) as page:
+        put(page, DATA)
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu", exact=True).click()
+        valid(page)
+
+        def spoil(at):
+            page.locator(".recut-page .cut").nth(at).locator("polygon").click(
+                force=True
+            )
+
+        rows = page.get_by_label("Mảnh cần cắt lại").locator("li")
+        make = page.get_by_role("button", name=re.compile("sơ đồ cắt bù$"))
+        # Without a ticket the list lives on this page.
+        menu(page, "Cắt bù")
+        spoil(0)
+        expect(rows).to_have_count(1)
+        spoil(0)
+        expect(rows).to_have_count(0)
+        spoil(0)
+        spoil(2)
+        expect(rows).to_have_count(2)
+        make.click()
+        small = page.get_by_label("Sơ đồ cắt bù 1", exact=True)
+        expect(small.locator(".cut")).to_have_count(2, timeout=SOLVE)
+        with page.expect_download() as wait:
+            small.get_by_role("button", name="SVG").click()
+        assert Path(wait.value.path()).read_text().startswith("<")
+        # A change of the list makes the small marker old.
+        rows.first.get_by_role("button").click()
+        expect(small.get_by_text("Danh sách lỗi đã đổi")).to_be_visible()
+        expect(small.get_by_role("button", name="Đã cắt bù")).to_be_disabled()
+        make.click()
+        expect(small.locator(".cut")).to_have_count(1, timeout=SOLVE)
+        small.get_by_role("button", name="Đã cắt bù").click()
+        expect(rows).to_have_count(0)
+        small.get_by_role("button", name="Hoàn tác").click()
+        expect(rows).to_have_count(1)
+        fits(page)
+        shot(page, "cat-bu")
+
+        # With a ticket the table and the web work on one list.
+        if not (Path(__file__).parents[1] / "mobile/dist/index.html").exists():
+            print("  bỏ qua điện thoại: chưa đóng gói app, chạy npm run app trước")
+            return
+        menu(page, "Tổng quan")
+        page.get_by_role("button", name="Giao việc").click()
+        page.get_by_role("button", name="Tạo mã QR").click()
+        link = page.get_by_role("link", name="Mở phiếu").get_attribute("href")
+        context = browser.new_context(
+            is_mobile=True, has_touch=True, viewport={"width": 390, "height": 844}
+        )
+        phone = context.new_page()
+        phone.set_default_timeout(15_000)
+        phone.goto(link)
+        expect(phone.get_by_text("Định mức bình quân")).to_be_visible()
+        phone.get_by_role("tab", name="Sơ đồ").click()
+        cloth = phone.get_by_label("Vùng vải")
+        phone.wait_for_timeout(600)
+        area = cloth.bounding_box()
+        found = phone.get_by_label("Mảnh này bị lỗi vải, cần cắt bù")
+        for x, y in ((0.5, 0.5), (0.3, 0.4), (0.6, 0.3), (0.4, 0.62)):
+            phone.touchscreen.tap(
+                area["x"] + x * area["width"], area["y"] + y * area["height"]
+            )
+            phone.wait_for_timeout(250)
+            if found.count():
+                break
+        found.click()
+        phone.get_by_label("Cần cắt bù mảnh này").click()
+        expect(phone.get_by_label("Lập sơ đồ cắt bù")).to_be_visible()
+        # The web hears of it at once.
+        spoilt = page.get_by_role("button", name=re.compile("1 mảnh bị lỗi vải"))
+        expect(spoilt).to_be_visible(timeout=15_000)
+        spoilt.click()
+        expect(rows).to_have_count(1)
+        make.click()
+        expect(small.locator(".cut")).to_have_count(1, timeout=SOLVE)
+        # And the phone hears what the web did.
+        cut = phone.get_by_label("Đã cắt bù", exact=True)
+        expect(cut).to_be_visible(timeout=15_000)
+        fits(phone)
+        shot(phone, "app-cat-bu")
+        cut.click()
+        expect(phone.get_by_label("Hoàn tác", exact=True)).to_be_visible()
+        expect(rows).to_have_count(0, timeout=15_000)
+        expect(small.get_by_text("Đã cắt bù")).to_be_visible()
+        context.close()
 
 
 # Buttons that leave the page, start a long run or print are pressed in the other parts.
@@ -870,7 +1031,7 @@ SKIP = "Nhập JSON|Mở kết quả|Mở camera|Chọn ảnh|In hoặc lưu|M�
 def press(browser, url):
     """Press every control of every page once. Each must react without an error."""
     pages = ["Tổng quan", "Sơ đồ cắt", "Cắt 3D", "Căn vải", "Thư viện mẫu"]
-    pages += ["So sánh", "Kiểm tra", "Báo cáo", "Lịch sử"]
+    pages += ["Cắt bù", "So sánh", "Kiểm tra", "Báo cáo", "Lịch sử"]
     find = """() => [...document.querySelectorAll('main button, main select')]
         .filter((e) => e.checkVisibility() && !e.disabled)
         .map((e) => e.getAttribute('aria-label') || e.innerText.trim() || e.title)"""
@@ -918,6 +1079,8 @@ def press(browser, url):
                 if i >= len(same) or same[i] != label:
                     # The zoom button carries the present zoom as its name.
                     form = r"\d+%" if re.fullmatch(r"\d+%", label) else re.escape(label)
+                    if "\n" in label:  # a card with numbers of the last run
+                        form = re.escape(label.split("\n")[0]) + r"\n[\s\S]*"
                     i = next(
                         (n for n, t in enumerate(same) if re.fullmatch(form, t)), -1
                     )
@@ -979,6 +1142,9 @@ def width(browser, url):
         put(page, DATA)
         field = page.get_by_label("Khổ vải", exact=True)
         expect(field).to_have_value(str(DATA["W"]))
+        # The exam fixes the width, so it takes one more press to change it.
+        expect(field).to_have_attribute("readonly", "")
+        page.get_by_role("button", name="Mở khóa khổ vải").click()
         # A width that no piece fits on is refused and nothing changes.
         field.fill("50")
         field.press("Enter")
@@ -1315,6 +1481,8 @@ PARTS = {
     "steady": steady,
     "film": film,
     "modes": modes,
+    "trio": trio,
+    "recut": recut,
     "overview": overview,
     "press": press,
     "width": width,

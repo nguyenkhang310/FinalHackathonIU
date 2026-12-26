@@ -12,7 +12,8 @@ export default function FilmPage() {
   const { sheet, view, c, dark } = useField();
   const safe = useSafeAreaInsets();
   const id = view.marker.marker_id;
-  const film = useMemo(() => filmOf(sheet, id), [sheet, id]);
+  // News about the progress must not start the film again.
+  const film = useMemo(() => filmOf(sheet, id), [sheet.placements, id]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: safe.top + 6 }}>
       <Press

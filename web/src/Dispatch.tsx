@@ -1,16 +1,25 @@
 import { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Copy, ExternalLink, ListRestart, QrCode, X } from "lucide-react";
+import {
+  Bandage,
+  Copy,
+  ExternalLink,
+  ListRestart,
+  QrCode,
+  X,
+} from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   api,
   errorText,
   fmt,
   type Head,
+  type Mode,
   type Result,
   type Settings,
   type Source,
 } from "./domain";
+import { openFlaws, type Flaw, type Recut } from "./useFlaws";
 
 type Status = {
   version: number;
@@ -21,6 +30,13 @@ type Status = {
   expires: number;
   /** Width the table measured, when the cloth is narrower than the order. */
   cloth: { width: number; at: number } | null;
+  flaws: Flaw[];
+  recuts: Recut[];
+};
+/** What the table reads next to the plan: the three modes, and the time it took. */
+export type Told = {
+  modes: { mode: Mode; efficiency: number; fabric: number }[];
+  minutes: number;
 };
 /** The code of the ticket and the plan it was made from. */
 export type Pass = {
@@ -36,9 +52,11 @@ export const issue = (
   settings: Settings,
   result: Result,
   head: Head,
+  told: Told,
 ) =>
   api<Status & { token: string }>("tickets", {
     ...{ name: source.name, data: source.data, settings, result, head },
+    ...told,
     spare: source.spare ?? [],
   });
 const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -55,7 +73,9 @@ export function Dispatch({
   own,
   refit,
   head,
+  told,
   adjust,
+  recut,
 }: {
   source: Source;
   settings: Settings;
@@ -72,8 +92,11 @@ export function Dispatch({
   refit: (width: number) => void;
   /** Where the knife waits, for the routes on the ticket. */
   head: Head;
+  told: Told;
   /** Opens the page that changes the ticket. */
   adjust: () => void;
+  /** Opens the page with the pieces to cut again. */
+  recut: () => void;
 }) {
   const { token, sent } = pass ?? { token: "", sent: "" };
   const [status, setStatus] = useState<Status>();
@@ -131,15 +154,16 @@ export function Dispatch({
   const width = status ? (status.cloth?.width ?? source.data.W) : null;
   const wanted = width === null ? top : own + source.data.W - width;
   const narrow = !!status?.cloth && Math.abs(wanted - top) > 0.01;
-  const told = status?.cloth?.at;
+  const measured = status?.cloth?.at;
   useEffect(() => {
-    if (told) notify("Xưởng vừa gửi khổ vải đo được. Mở phiếu để xem.");
-  }, [told, notify]);
+    if (measured) notify("Xưởng vừa gửi khổ vải đo được. Mở phiếu để xem.");
+  }, [measured, notify]);
+  const spoilt = status ? openFlaws(status.flaws, status.recuts).length : 0;
   async function create() {
     setBusy(true);
     setMessage("");
     try {
-      const data = await issue(source, settings, result, head);
+      const data = await issue(source, settings, result, head, told);
       setStatus(data);
       setPass({ token: data.token, sent: current });
     } catch (e) {
@@ -237,6 +261,18 @@ export function Dispatch({
                       </>
                     )}
                   </div>
+                )}
+                {spoilt > 0 && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setShow(false);
+                      recut();
+                    }}
+                  >
+                    <Bandage />
+                    {fmt(spoilt)} mảnh bị lỗi vải, cần cắt bù
+                  </button>
                 )}
                 {status?.cloth && (
                   <>
