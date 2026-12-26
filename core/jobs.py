@@ -15,7 +15,7 @@ from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
 from .data import MODES, SIZES, DataError, kit_areas, load, need
 from .metrics import metrics
-from .nest import algorithm, build, goes_on, run
+from .nest import algorithm, build, goes_on, planner, run
 from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
 
 # The one place that names the solver behind the web. Set ALGORITHM to a folder of
@@ -369,7 +369,8 @@ def solve_marker(data, settings, ratio, locks, seconds, tell, cancel, start=None
 def solve_plan(data, settings, seconds, tell, cancel):
     """At least three plans when the limits allow, best first, and a note if fewer."""
     begin, limits, rules = time.monotonic(), settings.given(), settings.rules()
-    nest, done, steps = solver(), {}, []
+    own = planner(ALGORITHM, data, limits, rules["margin"])
+    nest, done, steps = algorithm(ALGORITHM) if own else solver(), {}, []
 
     def step(ratio):
         for s in steps:
@@ -378,11 +379,14 @@ def solve_plan(data, settings, seconds, tell, cancel):
         steps.append(dict(ratio=ratio, state="wait", length=None, efficiency=None))
         return steps[-1]
 
-    def watched(inner, ratio, mode, report=None, start=None, **more):
-        """The solver, with its progress shown and a result kept for the next round."""
+    def watched(inner, ratio, mode, report=None, start=None, seed=None, **more):
+        """The solver, with its progress shown and a result kept for the next round.
+        With a `seed`, the same marker is wanted once more, laid in another way."""
         key, row = key_of(ratio), step(ratio)
-        if key in done and not start:
+        if key in done and not start and seed is None:
             return done[key]
+        if seed is not None:
+            more["seed"] = seed
         row["state"] = "run"
         tell(steps=steps)
         area = sum(kit_areas(data)[s] * n for s, n in ratio.items())
@@ -406,10 +410,13 @@ def solve_plan(data, settings, seconds, tell, cancel):
             live = dict(ratio=ratio, length=length, placements=placed)
             tell(steps=steps, live={**live, "efficiency": row["efficiency"]})
 
-        show(nest(inner, ratio, mode, report=show, start=start, **more))
+        if start and goes_on(nest):
+            more["start"] = start
+        items = nest(inner, ratio, mode, report=show, **more)
+        show(items)
         row["state"] = "done" if best < math.inf else "fail"
         tell(steps=steps)
-        return done.get(key)
+        return done.get(key) if seed is None else items
 
     def attempt(asked, budget):
         until = time.monotonic() + budget
@@ -430,9 +437,15 @@ def solve_plan(data, settings, seconds, tell, cancel):
         )
         return [p for p in found if not p["errors"]]
 
-    plans, asked = attempt(limits, seconds), dict(limits)
+    if own:  # it tries smaller markers by itself
+        rest = dict(seconds=seconds, count=PLANS, cancel=cancel)
+        found = own(data, watched, limits, **rest, **rules)
+        plans = [p for p in found if not p["errors"]]
+    else:
+        plans = attempt(limits, seconds)
+    asked = dict(limits)
     # A marker that does not fit the table takes its plan away. Try smaller markers.
-    while len(plans) < PLANS and not cancel():
+    while not own and len(plans) < PLANS and not cancel():
         failed = [sum(s["ratio"].values()) for s in steps if s["state"] == "fail"]
         gone = time.monotonic() - begin
         # Markers that do not fit may have used all the time. A plan is worth a bit more.

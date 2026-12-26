@@ -14,7 +14,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from .data import FINAL, MODES, SIZES, kit_areas, load
-from .nest import MEMBERS, algorithm, run
+from .nest import MEMBERS, algorithm, planner, run
 from .plan import make_plans
 from .start import build
 
@@ -40,7 +40,8 @@ def one(task):
     fabric = 0
     try:
         if whole:
-            plans = make_plans(data, algorithm(who), mode=mode, seconds=seconds)
+            make = planner(who, data, {}) or make_plans
+            plans = make(data, algorithm(who), mode=mode, seconds=seconds)
             if plans:
                 row["ok"], row["note"] = (
                     not plans[0]["errors"],

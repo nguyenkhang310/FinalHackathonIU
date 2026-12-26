@@ -27,6 +27,26 @@ Khóa ngẫu nhiên một phần sơ đồ rồi giác lại 8 giây, 1 nhân, 1
 | 50% số mảnh | −8,06 | +0,01 |
 | Kéo một mảnh lệch 60 mm rồi khóa | −0,89 | −0,48 |
 
+## Kế hoạch cắt khi giới hạn chặt
+
+`core/plan.py` lập kế hoạch cho hầu hết đơn hàng. `plan.py` ở thư mục này chỉ nhận hai trường hợp mà nó làm tốt hơn: giới hạn chỉ cho tối đa 3 bộ trên một sơ đồ, hoặc đơn chỉ có một cỡ.
+
+1. Liệt kê các tỷ lệ cỡ (tới 5 bộ với đơn 4 cỡ, tới 24 bộ với đơn 1 cỡ), bỏ tỷ lệ vượt số bộ hoặc chiều dài bàn cắt.
+2. Giác song song, mỗi sơ đồ vài chục giây. Sau mỗi lượt, cập nhật dự đoán độ dài của mọi tỷ lệ rồi chọn tỷ lệ đáng giác nhất tiếp theo. Hai lần giác cùng một sơ đồ lệch nhau tới 1%, nên bản may nhất được giữ lại.
+3. Quy hoạch nguyên (HiGHS trong SciPy) chọn tổ hợp phủ **đúng bằng** đơn hàng mà tốn ít vải nhất.
+4. 30% giờ cuối: rút ngắn tiếp các sơ đồ của phương án tốt nhất.
+
+Giới hạn chặt có thể chỉ để lại một cách chia. Khi đó phương án 2 và 3 là cách chia lớp khác, hoặc cách xếp khác của cùng tỷ lệ cỡ.
+
+11 tệp × 3 chế độ, 4 nhân, 60 giây cho cả đơn, so với `core/plan.py` cùng lúc đo. Mọi phương án đều hợp lệ:
+
+| Người dùng nhập | `core/plan.py` | `plan.py` | Đủ 3 phương án |
+|---|---:|---:|---|
+| Tối đa 2 bộ | 83,35% | **84,21%** | 24 → 33 trên 33 ca |
+| Bàn cắt vừa 2,2 bộ | 83,78% | **84,80%** | 23 → 30, ba ca còn lại có mảnh dài hơn bàn |
+| Bàn cắt vừa 3,3 bộ | 85,43% | **85,89%** | 30 → 33 |
+| Tối đa 1 bộ | 72,14% | 72,16% | 0 → 30 |
+
 ## Kết quả
 
 Hiệu suất chung là tổng diện tích chi tiết chia tổng diện tích vải của cả 33 sơ đồ (11 tệp × 3 chế độ, 8 bộ mỗi sơ đồ). Đo trên máy chủ Modal, mỗi lượt đo có số nhân riêng, mọi sơ đồ đều hợp lệ.
