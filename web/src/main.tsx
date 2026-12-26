@@ -45,6 +45,7 @@ import {
   type Settings,
   type Source,
   sizesOf,
+  total,
 } from "./domain";
 import { pages, Sidebar } from "./Sidebar";
 import { Cloth } from "./Cloth";
@@ -72,6 +73,7 @@ import {
   Verify,
 } from "./Panels";
 import { Report } from "./Report";
+import { useAdvice } from "./useAdvice";
 import { effective, useDesk, type Desk } from "./useDesk";
 import { Backdrop } from "./Backdrop";
 import "./styles.css";
@@ -162,6 +164,19 @@ function App() {
   }, []);
   const plan = useDesk("plan", source, settings, ratio, info.layers, notify),
     single = useDesk("marker", source, settings, ratio, info.layers, notify);
+  const advice = useAdvice({
+    source,
+    settings: effective(settings, kind),
+    ratio: kind === "marker" && !proposed && total(ratio) ? ratio : null,
+    marker: kind === "marker",
+    given: kind === "plan" ? plan.suggested : null,
+    rate: (kind === "plan" ? plan : single).rate,
+    off: !!wrong.length,
+  });
+  // Proposed kits follow the table and the margins. Typed ones stay.
+  useEffect(() => {
+    if (kind === "marker" && proposed && advice.ratio) setRatio(advice.ratio);
+  }, [advice.ratio, kind, proposed]);
   // Comparing plans and the report always speak about the whole order.
   const desk =
     kind === "marker" && ![3, 5, 7, 10, 11].includes(page) ? single : plan;
@@ -314,13 +329,34 @@ function App() {
 
   // --- Jobs
   const list = useCallback(async () => setRows(await api<Row[]>("jobs")), []);
-  async function reopen(id: string, all: Row[]) {
+  /** A run that was stopped early, or the better one before it for the same order and
+   * settings: that is what was on the screen. */
+  async function better(job: Job, all: Row[]) {
+    if (job.status !== "stopped" || job.kind !== "plan") return job;
+    const mine = job.result?.plans?.[0]?.metrics.efficiency ?? 0;
+    const older = all.find(
+      (r) =>
+        r.kind === "plan" &&
+        r.name === job.name &&
+        r.mode === job.settings!.mode &&
+        r.created < job.created &&
+        (r.efficiency ?? 0) >= mine,
+    );
+    if (!older) return job;
+    const other = await api<Job>("jobs/" + older.id);
+    const asked = (j: Job) => JSON.stringify([j.settings, j.data]);
+    return asked(other) === asked(job) ? other : job;
+  }
+  async function reopen(id: string, all: Row[], last = false) {
     setLoading(true);
     try {
       const { group } = all.find((r) => r.id === id) ?? {},
         mates = all.filter((r) => group && r.group === group && r.id !== id);
       const found = await Promise.all(
-        [id, ...mates.map((r) => r.id)].map((id) => api<Job>("jobs/" + id)),
+        [id, ...mates.map((r) => r.id)].map(async (id) => {
+          const job = await api<Job>("jobs/" + id);
+          return last ? better(job, all) : job;
+        }),
       );
       // Of the three modes, the one that needs least cloth is on the screen.
       const cloth = (j: Job) =>
@@ -367,7 +403,7 @@ function App() {
           notify("Không tìm thấy mẫu trong thư viện.");
         }
       } else if (out.jobs.length && !source)
-        await reopen(out.jobs[0].id, out.jobs);
+        await reopen(out.jobs[0].id, out.jobs, true);
     } catch {
       setOffline(true);
     } finally {
@@ -923,7 +959,8 @@ function App() {
               setProposed(false);
             }}
             suggest={() => source && void suggest(source.data, settings)}
-            suggested={plan.doc?.suggested ?? null}
+            suggested={advice.limits}
+            beat={advice.beat}
             samples={info.samples}
             together={info.together}
             pick={(name) => void pick(name)}
@@ -1008,7 +1045,7 @@ function App() {
                       />
                       {plan.doc?.suggested && (
                         <Proposed
-                          suggested={plan.doc.suggested}
+                          suggested={advice.limits ?? plan.doc.suggested}
                           settings={settings}
                         />
                       )}

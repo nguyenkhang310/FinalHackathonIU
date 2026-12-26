@@ -917,6 +917,87 @@ def everything(page, go):
     return rates
 
 
+def advice(browser, url):
+    """The empty limits are proposed before the first run, and every change of a setting
+    works all of them out again. After a run they are those of the plan."""
+    names = ["Số lớp tối đa", "Số bộ tối đa", "Chiều dài bàn cắt"]
+    with visit(browser, url) as page:
+        put(page, {**DATA, "order": {"S": 200, "M": 160, "L": 100}})
+
+        def told(name):
+            text = page.get_by_label(name).get_attribute("placeholder")
+            found = re.fullmatch(r"Đề xuất ([\d.]+)", text)
+            return int(found[1].replace(".", "")) if found else 0
+
+        def now():
+            return [told(name) for name in names]
+
+        def settle(ready):
+            """The numbers once they are as `ready` wants them."""
+            for _ in range(60):
+                if all(got := now()) and ready(got):
+                    return got
+                page.wait_for_timeout(100)
+            raise AssertionError(f"Đề xuất không đổi: {now()}")
+
+        layers, kits, table = first = settle(lambda _: True)
+        assert layers <= 80 and kits > 1 and table > 1000, first
+        # A short table: fewer kits, so other layers.
+        page.get_by_label(names[2]).fill(str(table // 3))
+        short = settle(lambda n: n[1] < kits)
+        assert short[0] != layers, (first, short)
+        page.get_by_label(names[2]).fill("")
+        assert settle(lambda n: n[1] == kits) == first
+        # Few kits: a shorter table.
+        page.get_by_label(names[1]).fill("3")
+        settle(lambda n: n[2] < table)
+        page.get_by_label(names[1]).fill("")
+        settle(lambda n: n == first)
+        # A margin and a stricter mode lengthen the same kits.
+        page.get_by_label("Biên trên").fill("150")
+        settle(lambda n: n[2] > table)
+        page.get_by_label("Biên trên").fill("")
+        settle(lambda n: n == first)
+        page.get_by_role("radio", name="Tất cả 1 chiều").click()
+        settle(lambda n: n[2] > table)
+        shot(page, "de-xuat")
+
+        # After a run they are the numbers of the plan, until something changes again.
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu", exact=True).click()
+        panel = page.locator(".proposed")
+        expect(panel).to_be_visible(timeout=SOLVE)
+        valid(page)
+
+        def same(got):
+            return all(f"{n:,}".replace(",", ".") in panel.inner_text() for n in got)
+
+        plan = settle(same)
+        page.get_by_label(names[1]).fill("2")
+        settle(lambda n: n[2] < plan[2])
+        page.get_by_label(names[1]).fill("")
+        settle(lambda n: n == plan)
+        fits(page)
+
+        # A single marker: the kits follow the table until they are typed.
+        kind(page, "Một sơ đồ")
+        box = page.get_by_label("Số bộ cỡ S")
+        expect(box).not_to_have_value(re.compile("^0?$"))
+        most = int(box.input_value())
+        page.get_by_label(names[2]).fill("1500")
+        expect(box).not_to_have_value(str(most))
+        page.get_by_label(names[2]).fill("")
+        expect(box).to_have_value(str(most))
+        long = told(names[2])
+        box.fill(str(most * 2))
+        for _ in range(60):
+            if told(names[2]) > long:
+                break
+            page.wait_for_timeout(100)
+        assert told(names[2]) > long > 0
+        expect(box).to_have_value(str(most * 2))
+
+
 def trio(browser, url):
     """The three modes in one go, from the setup strip, and back after a reload."""
     with visit(browser, url) as page:
@@ -930,6 +1011,15 @@ def trio(browser, url):
         rates = everything(page, run.click)
         fits(page)
         shot(page, "ba-che-do")
+        # Stopped soon after the start, another run leaves the better plans alone.
+        kept = page.get_by_label("Phương án đang xem").inner_text()
+        run.click()
+        page.wait_for_timeout(1500)
+        page.get_by_role("button", name="Dừng xếp").click()
+        expect(run).to_be_visible(timeout=SOLVE)
+        valid(page)
+        assert float(rate(page).replace(",", ".")) >= max(rates), kept
+        assert page.get_by_label("Phương án đang xem").locator("option").count() == 3
         # The history holds the three runs. All of them come back together.
         page.reload()
         valid(page)
@@ -1492,6 +1582,7 @@ PARTS = {
     "film": film,
     "modes": modes,
     "trio": trio,
+    "advice": advice,
     "recut": recut,
     "overview": overview,
     "press": press,

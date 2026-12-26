@@ -452,6 +452,14 @@ export function keepLocks(items: Item[], old: Item[]) {
       : p,
   );
 }
+/** The lowest limit that needs no more spreads than `most`, as core/plan.py proposes it. */
+export const level = (layers: number[], most: number) => {
+  const spreads = (k: number) =>
+    layers.reduce((sum, n) => sum + Math.ceil(n / k), 0);
+  let k = 1;
+  while (k < most && spreads(k) > spreads(most)) k++;
+  return k;
+};
 export const split = (layers: number, most: number) => {
   const full = Array<number>(Math.floor(layers / most)).fill(most);
   return layers % most ? [...full, layers % most] : full;

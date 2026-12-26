@@ -38,6 +38,14 @@ def planner(name, data, limits, margin=None):
     return own.make_plans if own.takes(data, limits, margin) else None
 
 
+def reach(name, data, limits, margin=None):
+    """The most kits that the planner of this order puts on a marker by itself, None when
+    that is core.plan."""
+    if not planner(name, data, limits, margin):
+        return None
+    return importlib.import_module(f"algorithms.{name}.plan").reach(data)
+
+
 def goes_on(nest_marker):
     """True for an algorithm that can go on from a marker instead of a new one."""
     return "start" in inspect.signature(nest_marker).parameters
@@ -132,4 +140,13 @@ def same(a, b):
     )
 
 
-__all__ = ["MEMBERS", "algorithm", "build", "goes_on", "planner", "run", "sets_of"]
+__all__ = [
+    "MEMBERS",
+    "algorithm",
+    "build",
+    "goes_on",
+    "planner",
+    "reach",
+    "run",
+    "sets_of",
+]

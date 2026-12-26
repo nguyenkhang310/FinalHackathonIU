@@ -45,6 +45,23 @@ h3 {
   color: var(--sub);
   opacity: 0.72;
 }
+/* A proposal that has just been worked out again. Two names, so that each one starts. */
+.limits input.beat0 {
+  animation: told-0 0.9s ease-out;
+}
+.limits input.beat1 {
+  animation: told-1 0.9s ease-out;
+}
+@keyframes told-0 {
+  from {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--burn) 38%, transparent);
+  }
+}
+@keyframes told-1 {
+  from {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--burn) 38%, transparent);
+  }
+}
 @media (min-width: 691px) {
   .limits > label input.chosen {
     padding-inline: 9px 4px;

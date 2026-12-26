@@ -118,6 +118,23 @@ def test_suggested_kits(web, order, limits, want):
     assert web[0].post("/api/suggest", json=body).json()["ratio"] == want
 
 
+def test_suggestions_for_everything_that_is_empty(web):
+    def ask(ratio=None, rate=None, **limits):
+        body = dict(data=DATA, settings=dict(limits=limits), ratio=ratio, rate=rate)
+        r = web[0].post("/api/suggest", json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    free = ask()
+    assert ask(max_sets=2)["limits"]["max_length"] < free["limits"]["max_length"]
+    assert ask(max_length=700)["limits"]["max_sets"] < free["limits"]["max_sets"]
+    # A single marker: the kits that were typed say how long it gets.
+    one, two = ask({"S": 1, "M": 0, "L": 4}), ask({"S": 2, "M": 2})
+    assert one["ratio"] == {"S": 1} and one["length"] < two["length"]
+    # What the order has reached before counts more than the usual rate.
+    assert ask({"S": 2, "M": 2}, rate=0.6)["length"] > two["length"]
+
+
 def test_requests_that_can_never_work(web):
     for more, word in [
         (dict(ratio={}), "ít nhất một cỡ"),

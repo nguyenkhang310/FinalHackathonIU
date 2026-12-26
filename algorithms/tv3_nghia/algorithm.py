@@ -651,6 +651,15 @@ class Race:
         self.read(0, spares=False)
 
 
+class Lost(Exception):
+    """A marker that another machine worked on never came back."""
+
+
+# More machines, when there are some: tools/modal/web.py puts a nest_marker here that runs
+# on one of them, and says how many cores they have together.
+ELSEWHERE, MORE_CORES = None, 0
+
+
 def worker_count():
     """How many C++ processes may run at once. A benchmark runs many markers side by side in
     child processes, so each of those gets one unless TV3_WORKERS says otherwise."""
@@ -675,11 +684,19 @@ def nest_marker(
     start=None,
     workers=None,
     seed=0,
+    elsewhere=False,
 ):
     """`start`: a marker of the same kits to go on from, instead of a new one. It may be
     one that the user has changed by hand. `workers` processes run at most, as many as
     worker_count() says when it is None. Another `seed` is another try, with another
-    choice of turned kits first."""
+    choice of turned kits first. `elsewhere` asks for another machine; Lost when it does
+    not answer in time."""
+    if elsewhere and ELSEWHERE:
+        more = dict(start=start, workers=workers, seed=seed)
+        items = ELSEWHERE(data, ratio, mode, angles, max_length, seconds, cancel, **more)
+        if items and report:
+            report(items)
+        return items
     begin = time.monotonic()
     compiler = build_behind()
     cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)

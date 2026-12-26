@@ -60,7 +60,27 @@ python tools/modal/do_web.py https://<địa chỉ web>       # 80 lớp, bàn 8
 | `do_modal.py`, `btc 1500` | 86,54 | 88,60 | 89,42 | 88,19 |
 | `do_modal.py`, để trống giới hạn | 86,62 | 88,85 | 89,56 | 88,34 |
 
-- **Máy không bị thu hồi:** máy giá thường có thể bị Modal lấy lại giữa chừng, lượt tính chạy lại từ đầu. `web.py` dùng `nonpreemptible=True`, đắt gấp ba.
+Bản hiện tại: 32 nhân mỗi lượt, 570 giây mỗi ô, ba chế độ chạy cùng lúc, để trống giới hạn. Đo qua trang web, mỗi ô một lượt, mọi ô hợp lệ và đủ 3 phương án, lâu nhất 599 giây kể cả mở máy:
+
+| Mẫu | Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | Trung bình |
+|---|---:|---:|---:|---:|
+| 228 | 82,19 | 86,01 | 87,25 | 85,15 |
+| 232161 | 87,44 | 89,01 | 88,98 | 88,47 |
+| 282626 | 89,69 | 91,34 | 91,42 | 90,81 |
+| 44720 | 90,44 | 90,82 | 91,80 | 91,02 |
+| 54304 | 89,07 | 89,47 | 90,55 | 89,70 |
+| 9968 | 78,65 | 85,54 | 86,39 | 83,53 |
+| IN51 | 87,84 | 90,70 | 91,07 | 89,87 |
+| PPJ-QJM-002-100CT | 88,08 | 90,37 | 90,09 | 89,52 |
+| V3207-BLUE | 85,57 | 87,24 | 87,98 | 86,93 |
+| Z80252 | 91,85 | 92,24 | 92,90 | 92,33 |
+| **10 mẫu** | **87,08** | **89,27** | **89,84** | **88,73** |
+
+Cả 30 ô đều cao hơn bản trước, trung bình thêm 1,09 điểm. Mẫu `dev3-105-pcs` chưa đo lại. Nếu nó giữ 95,15 như bản trước thì cả 11 mẫu là **89,32**.
+
+- **Máy có thể bị thu hồi:** máy giá thường có thể bị Modal lấy lại giữa chừng. `web.py` cất các sơ đồ tốt nhất mười giây một lần, máy sau lấy lại và chỉ dùng phần thời gian còn lại. Máy không bị thu hồi (`nonpreemptible=True`) đắt gấp ba.
+- **Chi phí:** 32 nhân khoảng 0,25 USD mỗi 10 phút, nên một mẫu với cả 3 chế độ khoảng 0,75 USD.
+- **64 nhân:** `CORES=64 modal deploy tools/modal/web.py`. Đã thử ngày 27/12/2026: chờ hơn hai phút chưa có máy, nên bản chính giữ 32.
 - **Đừng đưa bản mới lên khi có người đang tính:** lượt đang chạy sẽ hỏng.
 
 ## So hai bản mã

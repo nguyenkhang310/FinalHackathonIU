@@ -273,10 +273,18 @@ class Suggest(Strict):
     settings: Settings = Settings()
 
 
+class Advise(Suggest):
+    ratio: dict[str, StrictInt] | None = None
+    # What a plan of this order reached inside the margins, when there is one.
+    rate: float | None = Field(None, ge=0.2, le=1)
+
+
 @app.post("/api/suggest")
-def suggest(req: Suggest):
+def suggest(req: Advise):
+    """Values for the empty fields. The web asks again after every change of a setting."""
     data = work.ready(req.data, req.settings)
-    return dict(ratio=work.propose(data, req.settings))
+    ratio = {s: n for s, n in (req.ratio or {}).items() if n > 0 and s in data["order"]}
+    return work.suggest(data, req.settings, ratio or None, req.rate)
 
 
 # --- Results ----------------------------------------------------------------

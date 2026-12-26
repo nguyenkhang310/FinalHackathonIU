@@ -21,7 +21,13 @@ FEW = 4  # sizes: with more, the plans are looked for from their layers
 LEFT = 2.0  # seconds for each marker still missing when the user stops
 STATES = 1000  # numbers of kits to go on with, when there are too many
 TRIAL = 0.45  # share of the time to compare the plans
-MAX_LAYERS = 80  # proposed layers on a spread when the user gives none
+MAX_LAYERS = 80  # on a spread when the user gives no limit
+# What to propose before anything is nested. The share of the cloth inside the margins
+# that a plan covers with pieces, by mode: means over the final files.
+RATE = {"one_way": 0.87, "kit_one_way": 0.89, "free": 0.9}
+ENOUGH = 0.0005  # slope of waste() when there is time to press large markers
+SPREAD = 0.001  # one more spread has to save this share of the fabric
+ROUND = 10  # mm, a proposed table is rounded up to this
 
 
 def two_markers(order, most):
@@ -245,6 +251,52 @@ def candidates(data, limits, count=3, margin=None):
     return out
 
 
+def level(layers, most=MAX_LAYERS):
+    """The lowest limit that needs no more spreads than `most` does. 100 layers then lie
+    50 and 50 high, not 80 and 20, and a lower stack is cut more exactly."""
+    count = sum(math.ceil(n / most) for n in layers)
+    return next(
+        k for k in range(1, most + 1) if sum(-(-n // k) for n in layers) <= count
+    )
+
+
+def reckon(data, ratio, mode, margin=None, rate=None):
+    """Length to expect for a marker of these kits, which may be fractions."""
+    width = data["W"] - sum((margin or {}).values())
+    ratio, area = {s: k for s, k in ratio.items() if k}, kit_areas(data)
+    cloth = sum(area[s] * k for s, k in ratio.items()) / width / (rate or RATE[mode])
+    xs = ([x for x, _ in p["vertices"]] for p in data["pieces"] if p["size"] in ratio)
+    return max(cloth, max(max(x) - min(x) for x in xs))
+
+
+def advise(data, limits, mode, margin=None, rate=None, most=MAX_SETS):
+    """Values for the limits that the user left empty, given the ones that were typed.
+
+    They hang together: the kits on the main marker say how long the table has to be and
+    how many layers are left to spread. So one number of kits is chosen, the one with the
+    least cloth that fits on the table, and the rest follows from it. `rate` is what an
+    earlier plan of this order reached, `most` the kits that the planner goes up to."""
+    limits = {k: v for k, v in limits.items() if v}
+    order, total = data["order"], sum(data["order"].values())
+    table, layers = limits.get("max_length", math.inf), limits.get("max_layers")
+
+    def length(kits):
+        ratio = {s: kits * q / total for s, q in order.items()}
+        return reckon(data, ratio, mode, margin, rate)
+
+    def cost(kits):
+        spreads = math.ceil(math.ceil(total / kits) / (layers or MAX_LAYERS))
+        return waste(kits, ENOUGH) * (1 + SPREAD * spreads)
+
+    kits = range(1, min(most, total, limits.get("max_sets", most)) + 1)
+    best = min([k for k in kits if length(k) <= table] or [1], key=cost)
+    return dict(
+        max_layers=layers or level([math.ceil(total / best)]),
+        max_sets=limits.get("max_sets", best),
+        max_length=limits.get("max_length", math.ceil(length(best) / ROUND) * ROUND),
+    )
+
+
 def split(layers, most):
     full, rest = divmod(layers, most)
     return [most] * full + ([rest] if rest else [])
@@ -324,7 +376,7 @@ def make_plans(
         parts = [(done[name(r)], r, n) for r, n in plan]
         if not all(part["ok"] for part, _, _ in parts):
             continue
-        layers = limits.get("max_layers") or MAX_LAYERS
+        layers = limits.get("max_layers") or level([n for _, _, n in parts])
         result = dict(
             markers=[
                 dict(marker_id=i, spreads=split(n, layers))
