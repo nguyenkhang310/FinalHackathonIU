@@ -152,7 +152,7 @@ struct Search {
   Problem p;
   mt19937_64 rng;
   int rows = 0, pieces = 0;
-  double dy = 0;
+  double dy = 0, best = 1e18; // length of the last layout printed
   bool started = false;
 
   // One piece in the order, and where it stood in the layout the order comes from: a position in
@@ -172,6 +172,7 @@ struct Search {
     vector<Fabric> saves;
     vector<Placed> poses;
     double cost = 1e18, length = 1e18;
+    double real = 1e18; // length on the real outlines
   };
   static constexpr int stay = 5 * int(unit); // how much better a new place has to be
   Fabric empty, fabric;
@@ -180,8 +181,7 @@ struct Search {
   vector<int> cost;
   Slider slider;
 
-  double seconds() const { return chrono::duration<double>(Clock::now() - begin).count(); }
-  bool expired() const { return seconds() >= p.seconds; }
+  bool expired() const { return chrono::duration<double>(Clock::now() - begin).count() >= p.seconds; }
   double uniform() { return double(rng() >> 11) * 0x1p-53; }
   int pick(int n) { return int(uniform() * n); }
 
@@ -322,67 +322,15 @@ struct Search {
     return true;
   }
 
-  void show(char kind, const vector<Placed> &s, double length) {
-    printf("%c %.17g %zu\n", kind, length, s.size());
+  void show(const vector<Placed> &s, double length) {
+    printf("M %.17g %zu\n", length, s.size());
     for (const Placed &q : s)
       printf("%d %d %.17g %.17g\n", q.type, q.half, q.x, q.y);
     fflush(stdout);
   }
 
-  // The best finished layout of every way to begin: one per sorting key, then the columns.
-  struct Finished {
-    vector<Placed> s;
-    double length = 1e18;
-    bool shown = false;
-  };
-  static constexpr int keys = 5;
-  Finished family[keys + 1], top; // top: the last layout printed as M
-  vector<vector<Placed>> spares;  // printed as S
-
-  // Most of the big pieces lie nearly where the same piece lies in the other layout.
-  bool similar(const vector<Placed> &a, const vector<Placed> &b) const {
-    vector<char> used(b.size());
-    int all = 0, same = 0;
-    for (const Placed &q : a) {
-      if (!p.types[q.type].big)
-        continue;
-      ++all;
-      const Outline &o = p.shape(q);
-      for (size_t i = 0; i < b.size(); ++i) {
-        if (used[i] || b[i].type != q.type)
-          continue;
-        const Outline &r = p.shape(b[i]);
-        const double dx = q.x + (o.x0 + o.x1) / 2 - b[i].x - (r.x0 + r.x1) / 2,
-                     dy = q.y + (o.y0 + o.y1) / 2 - b[i].y - (r.y0 + r.y1) / 2;
-        if (dx * dx + dy * dy < 150 * 150) {
-          used[i] = 1, ++same;
-          break;
-        }
-      }
-    }
-    return same > .7 * all;
-  }
-
-  // Prints layouts of another structure than the best one, for nest to begin from as well.
-  void offer() {
-    vector<Finished *> v;
-    for (Finished &f : family)
-      if (!f.shown && f.length <= top.length * 1.05)
-        v.push_back(&f);
-    sort(v.begin(), v.end(), [](auto *a, auto *b) { return a->length < b->length; });
-    for (Finished *f : v) {
-      if (spares.size() >= 6 || seconds() > 2)
-        return;
-      bool other = !similar(f->s, top.s);
-      for (auto &s : spares)
-        other = other && !similar(f->s, s);
-      if (other && p.valid(f->s))
-        f->shown = true, spares.push_back(f->s), show('S', f->s, f->length);
-    }
-  }
-
   // Slides a draft together on the real outlines and prints it when it is the shortest so far.
-  void finish(const Draft &d, int kind) {
+  void finish(Draft &d) {
     vector<Placed> s = p.locks;
     s.insert(s.end(), d.held.begin(), d.held.end());
     s.insert(s.end(), d.poses.begin(), d.poses.end());
@@ -396,11 +344,9 @@ struct Search {
       slider.slideAll(p, s, 1);
     }
     slider.slideAll(p, s, 0);
-    x = p.length(s);
-    if (x < family[kind].length - 1e-3)
-      family[kind] = {s, x};
-    if (x < min(top.length, p.bound) - 1e-3 && (p.limit <= 0 || x <= p.limit) && p.valid(s))
-      show('M', s, x), top = {s, x};
+    d.real = x = p.length(s);
+    if (x < min(best, p.bound) - 1e-3 && (p.limit <= 0 || x <= p.limit) && p.valid(s))
+      best = x, show(s, x);
   }
 
   // Largest first by one measure of size. Noise swaps pieces of nearly the same size.
@@ -482,34 +428,34 @@ struct Search {
           swap(d, t);
       }
     if (d.cost < 1e18)
-      finish(d, keys);
+      finish(d);
     return d;
   }
 
   // One change of the order. Takes a slightly worse layout now and then, less often over time.
-  void improve(Draft &now, int kind, long step) {
+  void improve(Draft &now, long step) {
     const int n = int(now.plan.order.size());
     const double heat = .001 * pow(.02, double(step % 3000) / 3000);
     trial.plan = now.plan, trial.held = now.held;
     vector<Turn> &o = trial.plan.order;
     int i = pick(n), j = i;
-    const double way = uniform();
-    if (way < .6) {
+    const double kind = uniform();
+    if (kind < .6) {
       // One of the pieces at the right end goes down earlier.
       int seen = 0;
       for (int k = 0; k < n; ++k)
         if (now.poses[k].x + p.shape(now.poses[k]).x1 > now.length * .99 && pick(++seen) == 0)
           i = k;
       j = pick(i + 1);
-      if (way < .4) {
+      if (kind < .4) {
         const Turn v = o[i];
         o.erase(o.begin() + i), o.insert(o.begin() + j, v);
       } else
         swap(o[i], o[j]);
-    } else if (way < .75) {
+    } else if (kind < .75) {
       j = pick(n);
       swap(o[i], o[j]);
-    } else if (way < .9) {
+    } else if (kind < .9) {
       j = pick(n);
       const Turn v = o[i];
       o.erase(o.begin() + i), o.insert(o.begin() + j, v);
@@ -528,9 +474,10 @@ struct Search {
       return;
     for (int s = 0; s <= start / every; ++s)
       swap(trial.saves[s], now.saves[s]);
+    trial.real = now.real;
     swap(now, trial);
-    if (now.length < top.length * 1.01 && now.cost != trial.cost)
-      finish(now, kind);
+    if (now.length < best * 1.01 && now.cost != trial.cost)
+      finish(now);
   }
   Draft trial;
 
@@ -540,30 +487,25 @@ struct Search {
     Draft now;
     if (!pieces) {
       if (!p.locks.empty())
-        finish(now, 0);
+        finish(now);
       return;
     }
     const double weights[] = {0, .3, 1}, noise = p.seed > 1 ? .2 : 0;
-    int from = 0;
     for (double dead : weights)
-      for (int key = 0; key < keys; ++key) {
+      for (int key = 0; key < 5; ++key) {
         trial.plan = {sorted(key, noise), dead};
         if (!build(trial, {}, 0, 1e18))
           return;
-        finish(trial, key);
+        finish(trial);
         if (trial.cost < now.cost)
-          swap(now, trial), from = key;
+          swap(now, trial);
       }
     // Two families from here on: `now` changes the order of all pieces, `stacked` keeps the big
     // ones in columns. The shorter one gets most of the time.
     Draft stacked;
     if (p.locks.empty() && !expired())
       stacked = columns();
-    offer();
-    double next = 0;
     for (long step = 0; !expired(); ++step) {
-      if (seconds() > next)
-        offer(), next = seconds() + .2;
       const bool open = stacked.length < now.length * 1.05;
       if (open && step % 60 == 59) {
         Draft d = columns();
@@ -572,9 +514,9 @@ struct Search {
       }
       const bool ahead = stacked.length < now.length;
       if (open && !stacked.plan.order.empty() && (step % 4 == 0) != ahead)
-        improve(stacked, keys, step);
+        improve(stacked, step);
       else
-        improve(now, from, step);
+        improve(now, step);
     }
   }
 };
