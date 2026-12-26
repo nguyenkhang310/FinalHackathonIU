@@ -30,7 +30,9 @@ Không thêm trường nào khác. Hai bộ khác nhau trong một sơ đồ có
 | `core/` | Luật chung: đọc dữ liệu, kiểm tra, 8 chỉ tiêu, kế hoạch cắt, đo. Đổi thì báo cả nhóm |
 | `algorithms/tv*/` | Mỗi thành viên một thuật toán, cùng hàm `nest_marker`. Chỉ sửa thư mục của người đang làm |
 | `baseline/` | Hai bộ giải khóa góc của Vòng loại, `core/start.py` gọi tới. Không sửa trực tiếp |
-| `engine/`, `web/` | Mã Vòng loại, còn theo **luật cũ** (khe 1 mm, xoay tự do, tấm 6 m, hạn 120 giây). Giữ để lấy lại khung web ở giai đoạn 2. Đừng áp luật đó cho bài này |
+| `core/api.py`, `core/jobs.py`, `core/tickets.py` | API của web và app. Không đặt luật ở đây, mọi kết quả đi qua `core/check.py`. Tên thuật toán nằm ở một chỗ: `ALGORITHM` trong `core/jobs.py` |
+| `web/`, `mobile/` | Web và app cho tổ cắt, theo luật chung kết. Thử bằng `npm run test:ui` |
+| `engine/` | Bộ giải Vòng loại, còn theo **luật cũ** (khe 1 mm, xoay tự do, tấm 6 m, hạn 120 giây). Đừng áp luật đó cho bài này |
 
 ## Quy ước làm việc
 

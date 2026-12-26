@@ -77,26 +77,28 @@ if (action === "--bench") {
   run(py, ["-m", "core.bench", ...args.slice(1)]);
   process.exit(0);
 }
+// Only the qualifying round's command line and its tests use this older engine.
 if (
-  !existsSync(exe) ||
-  [
-    "engine/nest.cpp",
-    "engine/compact.hpp",
-    "engine/separate.hpp",
-    "engine/ranked.hpp",
-    "engine/relocate.hpp",
-    "engine/columns.hpp",
-    "engine/alns.hpp",
-    "engine/weave.hpp",
-    "engine/place.hpp",
-    "engine/laneplan.hpp",
-    "engine/ties.hpp",
-    "engine/tune.hpp",
-    "engine/patch.hpp",
-    "engine/polish.hpp",
-    "engine/bands.hpp",
-    "engine/lanes.hpp",
-  ].some((source) => statSync(exe).mtimeMs < statSync(source).mtimeMs)
+  ["--solve", "--test"].includes(action) &&
+  (!existsSync(exe) ||
+    [
+      "engine/nest.cpp",
+      "engine/compact.hpp",
+      "engine/separate.hpp",
+      "engine/ranked.hpp",
+      "engine/relocate.hpp",
+      "engine/columns.hpp",
+      "engine/alns.hpp",
+      "engine/weave.hpp",
+      "engine/place.hpp",
+      "engine/laneplan.hpp",
+      "engine/ties.hpp",
+      "engine/tune.hpp",
+      "engine/patch.hpp",
+      "engine/polish.hpp",
+      "engine/bands.hpp",
+      "engine/lanes.hpp",
+    ].some((source) => statSync(exe).mtimeMs < statSync(source).mtimeMs))
 ) {
   const tmp = exe + "-" + process.pid;
   const flags = ["-std=c++17", "-O3", "-ffast-math", "-Wall", "-Wextra"];
@@ -119,6 +121,11 @@ if (action === "--solve") {
     run(".venv/bin/ruff", ["check", "core", "algorithms", "engine", "tests"]);
     // test_lanes covers the old free-rotation engine and takes over a minute.
     const only = args.slice(1);
+    // The phone app has its own packages. "npm run app" installs them.
+    if (!only.length && existsSync("mobile/node_modules")) {
+      run("npm", ["--prefix", "mobile", "run", "typecheck"]);
+      run("npm", ["--prefix", "mobile", "test"]);
+    }
     run(py, [
       "-m",
       "pytest",
@@ -126,39 +133,28 @@ if (action === "--solve") {
       ...(only.length ? only : ["--ignore=tests/test_lanes.py"]),
     ]);
   } else {
-    // Explicit research settings must keep their original schedules.
-    if (
-      !["COLUMNS", "RELOCATE", "RANK", "BIAXIAL", "EXTRA_BEAM", "SETTLE"].some(
-        (flag) => process.env["SEAMNEST_" + flag] !== undefined,
-      )
-    )
-      process.env.SEAMNEST_MIXED ??= "1";
-    if (process.env.SEAMNEST_MIXED === "1") {
-      process.env.SEAMNEST_SPAN ??= "1";
-      process.env.SEAMNEST_ALNS ??= "1";
-      process.env.SEAMNEST_ADAPTIVE ??= "1";
-      process.env.SEAMNEST_GRID_RETRY ??= "1";
-      process.env.SEAMNEST_SPRINT ??= "1";
-      process.env.SEAMNEST_LANES ??= "auto";
-    }
+    if (!existsSync("data/final")) run(process.execPath, ["scripts/data.mjs"]);
+    // Compile the solvers now, so the first marker does not wait for it.
+    run(py, ["-c", "from core.start import build; build()"]);
     if (action === "--ui-test") {
-      run(py, ["tests/browser.py"]);
+      run(py, ["tests/browser.py", ...args.slice(1)]);
       process.exit(0);
     }
-    const preferred = Number(process.env.SEAMNEST_PORT || 8786);
+    const preferred = Number(process.env.PORT || 8786);
     if (action === "--dev" && preferred !== 8786)
       throw Error("Chế độ dev dùng cổng 8786.");
     const port = await portFree(
       preferred,
-      action === "--demo" && !process.env.SEAMNEST_PORT,
+      action === "--demo" && !process.env.PORT,
     );
     if (action === "--dev") await portFree(5186);
     serve(py, [
       "-m",
       "uvicorn",
-      "engine.api:app",
+      "core.api:app",
       "--host",
-      "127.0.0.1",
+      // HOST=0.0.0.0 lets a phone on the same Wi-Fi open the ticket.
+      process.env.HOST || "127.0.0.1",
       "--port",
       String(port),
       "--no-access-log",
@@ -170,16 +166,14 @@ if (action === "--solve") {
         const r = await fetch(url + "/api/info", {
           signal: AbortSignal.timeout(1000),
         });
-        if (r.ok && (await r.json()).name === "SeamNest") {
-          console.log(
-            "\nSeamNest · ShipCODE    " + url + "    Ctrl+C để dừng\n",
-          );
+        if (r.ok && (await r.json()).name === "ShipCODE") {
+          console.log("\nShipCODE    " + url + "    Ctrl+C để dừng\n");
           break;
         }
       } catch {}
       await new Promise((r) => setTimeout(r, 200));
       if (i === 149) {
-        console.error("SeamNest chưa sẵn sàng");
+        console.error("ShipCODE chưa sẵn sàng");
         stop(1);
       }
     }

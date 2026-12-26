@@ -1,0 +1,191 @@
+/// <reference types="node" />
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  contains,
+  greeting,
+  heart,
+  hit,
+  keepSnapshot,
+  kitsOf,
+  layersOf,
+  nextProgress,
+  products,
+  spot,
+  tokenOf,
+  viewOf,
+  whole,
+  type Sheet,
+  type XY,
+} from "../src/lib/model";
+
+const square = (x: number, y: number): XY[] => [
+  [x, y],
+  [x + 20, y],
+  [x + 20, y + 20],
+  [x, y + 20],
+];
+const bent: XY[] = [
+  [0, 0],
+  [10, 0],
+  [10, 10],
+  [5, 10],
+  [5, 5],
+  [0, 5],
+];
+const fixture: Sheet = {
+  name: "thu.json",
+  W: 200,
+  order: { S: 50, M: 30 },
+  mode: "free",
+  margin: { bottom: 0, top: 0 },
+  efficiency: 80,
+  fabric: 12,
+  created: 1,
+  expires: 2,
+  markers: [
+    { marker_id: 1, ratio: { S: 1, M: 1 }, length: 0.4, efficiency: 80 },
+    { marker_id: 2, ratio: { S: 2 }, length: 0.3, efficiency: 81 },
+  ],
+  spreads: [
+    { id: 1, marker_id: 1, layers: 20 },
+    { id: 2, marker_id: 1, layers: 10 },
+    { id: 3, marker_id: 2, layers: 10 },
+  ],
+  placements: [
+    { marker_id: 1, set_id: 1, size: "S", piece_id: "A", vertices: bent },
+    { marker_id: 2, set_id: 1, size: "S", piece_id: "A", vertices: bent },
+    {
+      marker_id: 1,
+      set_id: 2,
+      size: "M",
+      piece_id: "A",
+      vertices: square(100, 40),
+    },
+  ],
+  revision: 1,
+  completed: [],
+  issue: "",
+  issueAt: null,
+};
+
+test("QR accepts only a field token. Scanned hosts never select the API server", () => {
+  const t = "abcd".repeat(12);
+  assert.equal(tokenOf("https://app.example/mobile/#ticket=" + t), t);
+  for (const invalid of [
+    "https://app.example/mobile/?ticket=" + t,
+    "javascript:" + t,
+    t + "0",
+    "invalid",
+  ])
+    assert.equal(tokenOf(invalid), "");
+});
+test("progress counts spreads, allows undo and rejects unknown ones", () => {
+  const next = { ...fixture, ...nextProgress(fixture, 2) };
+  assert.deepEqual(next.completed, [2]);
+  assert.deepEqual(nextProgress(next, 1).completed, [1, 2]);
+  assert.deepEqual(nextProgress(next, 2).completed, []);
+  assert.throws(() => nextProgress(next, 4));
+});
+test("products and layers follow the spreads that were cut", () => {
+  assert.equal(layersOf(fixture, false), 40);
+  const some = { ...fixture, completed: [1] };
+  assert.deepEqual(products(some), [
+    { size: "S", want: 50, done: 20 },
+    { size: "M", want: 30, done: 20 },
+  ]);
+  const all = { ...fixture, completed: [1, 2, 3] };
+  assert.ok(products(all).every((p) => p.done === p.want));
+  assert.equal(layersOf(all, true), 40);
+});
+test("a view holds one marker and keeps the positions in the whole plan", () => {
+  const one = viewOf(fixture, 1);
+  assert.equal(one.L, 400);
+  assert.deepEqual(
+    one.items.map((i) => i.index),
+    [0, 2],
+  );
+  assert.deepEqual(kitsOf(one), [1, 2]);
+  assert.equal(viewOf(fixture, 99).marker.marker_id, 1);
+});
+test("a tap finds the piece in both orientations, also in concave outlines", () => {
+  const one = viewOf(fixture, 1);
+  assert.equal(hit(one, 110 / 400, 1 - 50 / 200, false)?.index, 2);
+  assert.equal(hit(one, 50 / 200, 110 / 400, true)?.index, 2);
+  assert.equal(hit(one, 0.6, 0.6, true), undefined);
+  assert(contains(bent, 7, 7));
+  assert(!contains(bent, 2, 7));
+  for (const vertical of [true, false]) {
+    const at = spot(one, 2, vertical)!;
+    assert.equal(hit(one, at.x, at.y, vertical)?.index, 2);
+  }
+  assert.equal(spot(one, 1, false), null); // it lies on the other marker
+});
+test("a label sits inside its piece", () => {
+  for (const v of [bent, square(3, 4)]) {
+    const at = heart(v);
+    assert(contains(v, at.x, at.y) && at.w > 0 && at.h > 0);
+  }
+});
+test("the bundled practice sheet is complete", () => {
+  const url = new URL("../assets/practice.json", import.meta.url);
+  const sample: Sheet = JSON.parse(readFileSync(url, "utf8"));
+  assert.ok(whole(sample));
+  assert.ok(!whole({ ...sample, placements: [] }));
+  const all = { ...sample, completed: sample.spreads.map((p) => p.id) };
+  assert.ok(products(all).every((p) => p.done === p.want));
+  assert.equal(sample.created, 0);
+});
+
+test("welcome follows the device clock at each boundary", () => {
+  assert.deepEqual(
+    [0, 4, 5, 10, 11, 13, 14, 17, 18, 23].map(greeting),
+    [
+      "tối",
+      "tối",
+      "sáng",
+      "sáng",
+      "trưa",
+      "trưa",
+      "chiều",
+      "chiều",
+      "tối",
+      "tối",
+    ].map((period) => "Chào buổi " + period),
+  );
+});
+
+test("marking and undoing a spread preserves a linked report at index zero", () => {
+  const sheet = { ...fixture, issue: "Rách", issueAt: 0 };
+  const first = nextProgress(sheet, 1);
+  const undone = nextProgress({ ...sheet, ...first }, 1);
+  assert.equal(first.issueAt, 0);
+  assert.equal(undone.issueAt, 0);
+  assert.equal(undone.issue, sheet.issue);
+});
+
+test("only a pristine practice sheet follows an updated sample", () => {
+  const sample = {
+    sheet: { ...fixture, created: 0 },
+    ticket: "",
+    pending: false,
+  };
+  assert.equal(keepSnapshot(null), false);
+  assert.equal(keepSnapshot(sample), false);
+  // A sheet saved by the earlier version of the app has no spreads.
+  const old = { ...sample, ticket: "abcd".repeat(12), sheet: { n: 3 } };
+  assert.equal(keepSnapshot(old as never), false);
+  assert.ok(keepSnapshot({ ...sample, ticket: "abcd".repeat(12) }));
+  assert.ok(keepSnapshot({ ...sample, pending: true }));
+  for (const patch of [
+    { completed: [1] },
+    { issue: "Lỗi vải" },
+    { issueAt: 0 },
+    { created: 123456789 },
+  ]) {
+    assert.ok(
+      keepSnapshot({ ...sample, sheet: { ...sample.sheet, ...patch } }),
+    );
+  }
+});

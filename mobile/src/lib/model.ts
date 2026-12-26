@@ -1,0 +1,236 @@
+export type XY = [number, number];
+export type Size = "S" | "M" | "L" | "XL";
+export const sizes: Size[] = ["S", "M", "L", "XL"];
+/** Fill and text of every size, the same as on the web. */
+export const tint: Record<Size, [string, string]> = {
+  S: ["#a8d3f5", "#10243c"],
+  M: ["#f5ae45", "#2b1a00"],
+  L: ["#25796a", "#ffffff"],
+  XL: ["#6a3d9f", "#ffffff"],
+};
+export const modes: Record<string, string> = {
+  one_way: "Tất cả 1 chiều",
+  kit_one_way: "Mỗi bộ 1 chiều",
+  free: "Tự do",
+};
+export type Ratio = Partial<Record<Size, number>>;
+export type Piece = {
+  marker_id: number;
+  set_id: number;
+  size: Size;
+  piece_id: string;
+  vertices: XY[];
+};
+/** Length in metres, efficiency in percent, as in the exported report. */
+export type Marker = {
+  marker_id: number;
+  ratio: Ratio;
+  length: number;
+  efficiency: number;
+};
+/** One lay of cloth on the table: a marker and how many layers are cut at once. */
+export type Spread = { id: number; marker_id: number; layers: number };
+export type Progress = {
+  revision: number;
+  /** Ids of the spreads that have been cut. */
+  completed: number[];
+  issue: string;
+  issueAt?: number | null;
+};
+export type Sheet = Progress & {
+  name: string;
+  W: number;
+  order: Ratio;
+  mode: string;
+  margin: { bottom: number; top: number };
+  efficiency: number;
+  fabric: number;
+  created: number;
+  expires: number;
+  markers: Marker[];
+  spreads: Spread[];
+  placements: Piece[];
+};
+export type Snapshot = { ticket: string; sheet: Sheet; pending: boolean };
+
+/** An untouched practice copy follows the sample in the app. A real ticket, a draft
+ * report and marked work are never replaced. */
+export function keepSnapshot(cached: Snapshot | null) {
+  if (!cached?.sheet?.spreads) return false;
+  const { ticket, pending, sheet } = cached;
+  return !!(
+    ticket ||
+    pending ||
+    sheet.created ||
+    sheet.completed.length ||
+    sheet.issue ||
+    sheet.issueAt != null
+  );
+}
+/** Every marker has a drawing and every spread points at a marker. */
+export const whole = (s: Sheet) =>
+  !!s.markers?.length &&
+  !!s.spreads?.length &&
+  s.spreads.every((p) => s.markers.some((m) => m.marker_id === p.marker_id)) &&
+  s.markers.every((m) =>
+    s.placements?.some((p) => p.marker_id === m.marker_id),
+  );
+
+/** One marker, ready to draw. `items` keep their position in the whole plan. */
+export type View = {
+  L: number;
+  W: number;
+  marker: Marker;
+  items: { piece: Piece; index: number }[];
+};
+export function viewOf(s: Sheet, marker_id: number): View {
+  const marker =
+    s.markers.find((m) => m.marker_id === marker_id) ?? s.markers[0];
+  return {
+    L: marker.length * 1000,
+    W: s.W,
+    marker,
+    items: s.placements
+      .map((piece, index) => ({ piece, index }))
+      .filter((i) => i.piece.marker_id === marker.marker_id),
+  };
+}
+export const kitsOf = (v: View) =>
+  [...new Set(v.items.map((i) => i.piece.set_id))].sort((a, b) => a - b);
+export const ratioText = (r: Ratio) =>
+  sizes
+    .filter((s) => r[s])
+    .map((s) => `${s}×${r[s]}`)
+    .join(" ");
+
+/** Products per size: how many are ordered and how many are already cut. */
+export function products(s: Sheet) {
+  const done: Ratio = {};
+  for (const { id, marker_id, layers } of s.spreads) {
+    if (!s.completed.includes(id)) continue;
+    const { ratio } = s.markers.find((m) => m.marker_id === marker_id)!;
+    for (const k of sizes) done[k] = (done[k] ?? 0) + (ratio[k] ?? 0) * layers;
+  }
+  return sizes
+    .filter((k) => s.order[k])
+    .map((k) => ({ size: k, want: s.order[k]!, done: done[k] ?? 0 }));
+}
+export const layersOf = (s: Sheet, done: boolean) =>
+  s.spreads.reduce(
+    (sum, p) => sum + (s.completed.includes(p.id) === done ? p.layers : 0),
+    0,
+  );
+
+export const number = (n: number, d = 0) =>
+  n.toLocaleString("vi-VN", {
+    maximumFractionDigits: d,
+    minimumFractionDigits: d,
+  });
+export const label = (name: string) => name.replace(/\.json$/i, "");
+export const greeting = (hour: number) => {
+  if (hour < 5 || hour >= 18) return "Chào buổi tối";
+  if (hour < 11) return "Chào buổi sáng";
+  if (hour < 14) return "Chào buổi trưa";
+  return "Chào buổi chiều";
+};
+export function tokenOf(input: string) {
+  const value = input.trim();
+  if (/^[a-f0-9]{48}$/.test(value)) return value;
+  return (
+    value.match(
+      /^https?:\/\/[^/?#\s]+\/mobile\/#ticket=([a-f0-9]{48})$/,
+    )?.[1] ?? ""
+  );
+}
+export function nextProgress(s: Sheet, id: number): Progress {
+  if (!s.spreads.some((p) => p.id === id))
+    throw Error("Bàn trải này không có trên phiếu.");
+  const list = s.completed.includes(id)
+    ? s.completed.filter((k) => k !== id)
+    : [...s.completed, id].sort((a, b) => a - b);
+  return {
+    revision: s.revision,
+    completed: list,
+    issue: s.issue,
+    issueAt: s.issueAt ?? null,
+  };
+}
+
+// --- Geometry. The origin is the bottom left corner of the cloth, x runs along it.
+export function box(v: XY[]) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const [x, y] of v) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  return { x0, y0, x1, y1 };
+}
+export function contains(v: XY[], x: number, y: number) {
+  let inside = false;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+    const [a, b] = v[i],
+      [c, d] = v[j];
+    if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a)
+      inside = !inside;
+  }
+  return inside;
+}
+/** The free interval around `value` on the line where the other axis is `at`. */
+function room(v: XY[], at: number, value: number, axis: 0 | 1) {
+  let low = -Infinity,
+    high = Infinity;
+  const other = axis ? 0 : 1;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+    const a = v[i],
+      b = v[j];
+    if (a[other] > at === b[other] > at) continue;
+    const t = (at - b[other]) / (a[other] - b[other]);
+    const cut = b[axis] + t * (a[axis] - b[axis]);
+    if (cut <= value) low = Math.max(low, cut);
+    else high = Math.min(high, cut);
+  }
+  return [low, high];
+}
+/** A wide place inside an outline, for its label. */
+export function heart(v: XY[]) {
+  const b = box(v);
+  let best = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, w: 0, h: 0 },
+    score = -1;
+  for (const fy of [0.5, 0.36, 0.64, 0.22, 0.78])
+    for (const fx of [0.5, 0.36, 0.64, 0.2, 0.8]) {
+      const px = b.x0 + fx * (b.x1 - b.x0),
+        py = b.y0 + fy * (b.y1 - b.y0);
+      if (!contains(v, px, py)) continue;
+      const [l, r] = room(v, py, px, 0),
+        x = (l + r) / 2;
+      const [d, u] = room(v, x, py, 1),
+        w = r - l,
+        h = u - d;
+      const s = Math.min(w, h * 6) * Math.min(h, w * 6);
+      if (s > score * 1.12) {
+        score = s;
+        best = { x, y: (d + u) / 2, w, h };
+      }
+    }
+  return best;
+}
+/** Centre of a piece as fractions of the drawing, the same as `hit` reads them. */
+export function spot(view: View, index: number, rotated: boolean) {
+  const item = view.items.find((i) => i.index === index);
+  if (!item) return null;
+  const { x0, y0, x1, y1 } = box(item.piece.vertices);
+  const u = (x0 + x1) / (2 * view.L),
+    v = (y0 + y1) / (2 * view.W);
+  return rotated ? { x: v, y: u } : { x: u, y: 1 - v };
+}
+/** The upright view turns the cloth so that its start is at the top left. */
+export function hit(view: View, x: number, y: number, rotated: boolean) {
+  const u = rotated ? y * view.L : x * view.L,
+    v = rotated ? x * view.W : (1 - y) * view.W;
+  return view.items.find((i) => contains(i.piece.vertices, u, v));
+}

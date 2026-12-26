@@ -1,13 +1,11 @@
 import { useEffect } from "react";
 import { motion } from "motion/react";
 import {
-  LayoutDashboard,
   ChevronDown,
+  ClipboardList,
+  FileText,
+  ScanLine,
   X,
-  Scissors,
-  Layers3,
-  ChartNoAxesColumn,
-  BrainCircuit,
   History as HistoryIcon,
   FileCheck2,
   Sun,
@@ -16,12 +14,10 @@ import {
 import { useSidebarMotion } from "./useSidebarMotion";
 
 export const pages = [
-  ["Tổng quan", LayoutDashboard],
-  ["Sơ đồ cắt", Scissors],
-  ["Thư viện mẫu", Layers3],
-  ["So sánh", ChartNoAxesColumn],
-  ["Kiểm tra", FileCheck2],
-  ["Mô hình AI", BrainCircuit],
+  ["Kế hoạch cắt", ClipboardList],
+  ["Một sơ đồ", ScanLine],
+  ["Báo cáo", FileText],
+  ["Kiểm tra tệp", FileCheck2],
   ["Lịch sử", HistoryIcon],
 ] as const;
 
@@ -126,16 +122,16 @@ export function Sidebar({
         {menu ? <X /> : <ChevronDown />}
       </button>
       <div className="side-content" id="sidebar-content">
-        <button className="brand" aria-label="SeamNest" onClick={() => go(0)}>
-          <img alt="ShipCODE" src="/shipcode.png" />
+        <button className="brand" aria-label="ShipCODE" onClick={() => go(0)}>
+          <img alt="" src="/shipcode.png" />
           <span>
-            Seam<b>Nest</b>
+            Ship<b>CODE</b>
           </span>
         </button>
         <nav aria-label="Điều hướng chính">
-          {[0, 1, 2].map(nav)}
+          {[0, 1].map(nav)}
           <hr />
-          {[3, 4, 5, 6].map(nav)}
+          {[2, 3, 4].map(nav)}
         </nav>
         <div className="side-end">
           <button
