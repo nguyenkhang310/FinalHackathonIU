@@ -288,7 +288,7 @@ struct Apart {
     best.v = descend(i, best.x, best.y, before, 8, 1.5f);
     spots.clear();
     const bool both = p.turn && !even[p.form];
-    const size_t many = size_t(KNOB(MANY, 16));
+    const size_t many = size_t(KNOB(MANY, 8));
     const int samples = int(KNOB(SAMPLES, 0)), keep = int(KNOB(KEEP, 3));
     if (best.v > 0 && samples > 0) {
       auto dice = [&] { return float(rng() / 4294967296.); };

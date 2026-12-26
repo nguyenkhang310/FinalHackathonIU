@@ -71,7 +71,7 @@ struct Search {
     vector<int> large, small;
     for (int i = 0; i < search.n; ++i)
       if (!p[i].held)
-        (p[i].area > KNOB(LARGE, .3) * most ? large : small).push_back(i);
+        (p[i].area > KNOB(LARGE, .15) * most ? large : small).push_back(i);
     if (large.size() < 2)
       return;
     for (int i : small)
@@ -108,7 +108,7 @@ struct Search {
   }
   // Pack the large pieces alone, as short as possible. They decide the length, and without the small
   // ones a round costs little. Then the small ones look for a place between them.
-  void skeleton(Clock::time_point until, Clock::time_point later) {
+  void skeleton(Clock::time_point until, Clock::time_point later, Clock::time_point latest) {
     auto &s = search.s;
     auto &p = search.items;
     double most = 0;
@@ -117,7 +117,7 @@ struct Search {
     vector<int> large, small;
     for (int i = 0; i < search.n; ++i)
       if (!p[i].held)
-        (p[i].area > KNOB(LARGE, .3) * most ? large : small).push_back(i);
+        (p[i].area > KNOB(LARGE, .15) * most ? large : small).push_back(i);
     if (large.size() < 4)
       return;
     stable_sort(small.begin(), small.end(), [&](int a, int b) { return p[a].area > p[b].area; });
@@ -150,7 +150,7 @@ struct Search {
     };
     aim();
     while (Clock::now() < until && !race.done()) {
-      const double loss = search.separate(int(KNOB(COREROUNDS, 100)), until, [] { return false; });
+      const double loss = search.separate(int(KNOB(COREROUNDS, 50)), until, [] { return false; });
       ++all;
       if (loss < KNOB(CORELOSS, 3)) {
         cores.insert(cores.begin(), {right(), s}), ++solved, fails = 0;
@@ -190,6 +190,8 @@ struct Search {
         const float wide = float(1 + (L / core.len - 1) * (rng() / 4294967296.));
         for (int i : large)
           s.x[i] = p[i].w + (s.x[i] - p[i].w) * wide;
+        if (rng() / 4294967296. < KNOB(VARY, 0)) // another order of the large pieces
+          swapAlike(), search.begin(), search.separate(int(KNOB(VARYROUNDS, 25)), later, [] { return false; });
         park(false);
         for (int i : small)
           s.x[i] = -1e6f - 1e4f * float(i);
@@ -204,13 +206,13 @@ struct Search {
         search.get(search.s, v), e.fit = z.startFit(v, W), e.laid = 0;
         return good = race.press(e, 18);
       };
-      const double loss = search.separate(int(KNOB(FILLROUNDS, 150)), later, press);
+      const double loss = search.separate(int(KNOB(FILLROUNDS, 50)), later, press);
       if (!good)
         press();
       TRACE(cerr << "FILL " << k << " again " << again << " cut " << cut << " before " << before << " loss " << loss << " pressed " << e.loss << " best "
                  << race.best << " t " << since(born) << "\n");
       if (good)
-        v = race.top, fresh = false, bad = 0;
+        v = race.top, fresh = false, bad = 0, later = max(later, min(latest, Clock::now() + (later - until))); // as long as it pays
       else {
         if (KNOB(GIVE, 1) > 0)
           race.add(std::move(e)); // the race may get rid of the rest
@@ -398,9 +400,9 @@ int main() {
     if (!race.top.empty()) {
       const double all = chrono::duration<double>(deadline - Clock::now()).count();
       auto after = [&](double share) { return deadline - chrono::microseconds(int64_t(1e6 * (1 - share) * all)); };
-      if (KNOB(CORE, .25) > 0) {
+      if (KNOB(CORE, .15) > 0) {
         Search q(race, seed);
-        q.skeleton(after(KNOB(CORE, .25)), after(KNOB(CORE, .25) + KNOB(FILL, .15)));
+        q.skeleton(after(KNOB(CORE, .15)), after(KNOB(CORE, .15) + KNOB(FILL, .15)), after(KNOB(LATEST, 0)));
         TRACE(cerr << "after core " << race.best << "\n");
       }
       if (KNOB(MIXED, 1) > 0)
