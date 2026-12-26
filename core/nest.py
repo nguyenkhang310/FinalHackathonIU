@@ -91,7 +91,9 @@ def run(
             if report:
                 report(best)
 
-    more = {"start": shifted(start, -low)} if start and goes_on(nest_marker) else {}
+    start = shifted(start, -low)
+    judge(start)  # the result is never worse than the marker it starts from
+    more = {"start": start} if start and goes_on(nest_marker) else {}
     judge(
         nest_marker(
             inner,
