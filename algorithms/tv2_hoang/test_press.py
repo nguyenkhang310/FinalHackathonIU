@@ -76,3 +76,15 @@ def test_limits_locks_and_stop_on_a_real_file():
     begin = time.monotonic()
     run(nest_marker, data, ratio, "free", seconds=20, cancel=lambda: True)
     assert time.monotonic() - begin < 2
+
+
+def test_kits_run_from_left_to_right():
+    data = load(next(FINAL.glob("Z80252*.json")))
+    out = run(nest_marker, data, ratio_for(data["order"], 4), "one_way", seconds=2)
+    assert out["ok"], out["errors"]
+    seen = {}
+    for p in out["placements"]:
+        at = p["set_id"], min(p["vertices"])[0]
+        seen.setdefault((p["piece_id"], p["size"]), []).append(at)
+    for spots in seen.values():
+        assert [x for _, x in sorted(spots)] == sorted(x for _, x in spots)

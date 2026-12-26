@@ -86,16 +86,25 @@ def nest_marker(
     head = (
         f"{data['W']!r} {max_length or 0} {left} {THREADS} 1 {len(shapes)} {len(rows)}"
     )
-    best = None
+    best, alike = None, defaultdict(list)
+    for k, (_, _, lock) in enumerate(items):
+        if not lock:
+            alike[rows[k]].append(k)
 
     def placed(line):
-        v, out = list(map(float, line.split())), []
-        for k, (sid, key, lock) in enumerate(items):
+        v, spots = list(map(float, line.split())), []
+        for k, (_, key, _) in enumerate(items):
             rot, x, y = v[3 * k : 3 * k + 3]
             s = -1 if rot else 1
-            moved = [[round(s * a + x, 5), round(s * b + y, 5)] for a, b in shapes[key]]
-            new = dict(set_id=sid, size=key[1], piece_id=key[0], vertices=moved)
-            out.append(lock or new)
+            spots.append(
+                [[round(s * a + x, 5), round(s * b + y, 5)] for a, b in shapes[key]]
+            )
+        out = [lock for *_, lock in items]
+        # Equal pieces go to the kits from left to right, so a kit stays together.
+        for ks in alike.values():
+            for k, at in zip(ks, sorted(ks, key=lambda k: min(spots[k])), strict=True):
+                sid, (name, size), _ = items[k]
+                out[k] = dict(set_id=sid, size=size, piece_id=name, vertices=spots[at])
         return out
 
     job = subprocess.Popen(
