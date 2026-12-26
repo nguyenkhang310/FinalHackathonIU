@@ -470,12 +470,13 @@ class Run:
 class Race:
     """At most `workers` processes at any moment, all on the same marker."""
 
-    def __init__(self, compiler, ways, workers, limit, begin, seconds, judge):
+    def __init__(self, compiler, ways, workers, limit, begin, seconds, judge, seed=0):
         self.compiler, self.tools = compiler, programs()
         self.goal = ways[0].bound() + 2 * TOL  # `nest` stops within TOL of the bound
         self.ways, self.workers, self.limit = ways, workers, limit
         self.judge, self.inbox, self.runs = judge, queue.Queue(), {}
-        self.strikes, self.opened, self.seed = Counter(), set(), 0
+        self.strikes, self.opened = Counter(), set()
+        self.first, self.seed = seed, 1000 * seed
         self.end = begin + seconds - MARGIN
         self.opening = min(PLACE_MOST, PLACE_SHARE * seconds)
         self.restarts = [begin + share * seconds for share in RESTARTS]
@@ -486,7 +487,8 @@ class Race:
         return min(found, key=lambda w: w.best[0]) if found else None
 
     def choose_way(self, worker):
-        way, best = self.ways[worker % len(self.ways)], self.leader()
+        way = self.ways[(worker + self.first) % len(self.ways)]
+        best = self.leader()
         if best and way.best and way.best[0] > best.best[0] * (1 + WAY_GAP):
             return best
         return way
@@ -668,9 +670,13 @@ def nest_marker(
     report=None,
     cancel=None,
     start=None,
+    workers=None,
+    seed=0,
 ):
     """`start`: a marker of the same kits to go on from, instead of a new one. It may be
-    one that the user has changed by hand."""
+    one that the user has changed by hand. `workers` processes run at most, as many as
+    worker_count() says when it is None. Another `seed` is another try, with another
+    choice of turned kits first."""
     begin = time.monotonic()
     compiler = build_behind()
     cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)
@@ -737,7 +743,8 @@ def nest_marker(
 
     given = ways[0].read(start) if start else None
     going = bool(given and judge(ways[0], given))
-    race = Race(compiler, ways, worker_count(), max_length, begin, seconds, judge)
+    workers = workers or worker_count()
+    race = Race(compiler, ways, workers, max_length, begin, seconds, judge, seed)
     if going:  # nothing to open
         race.opened.update(range(race.workers))
     hopeless = not race.tools and not compiler
