@@ -280,5 +280,19 @@ def test_fall_back_on_start_when_both_programs_fail(scripts):
     probe.solve(*order(), "one_way", 5)
 
 
+# Workers
+
+
+def test_worker_with_the_longest_layout_starts_again(scripts, monkeypatch):
+    """Every worker starts from its own layout, so the longest one is known."""
+    monkeypatch.setenv("TV3_WORKERS", "3")
+    place = "show('M', row([0, 1, 30, 2][seed])); wait()"
+    log = scripts(place=place, nest="wait()")
+    stop = lambda: len(log("nest")) >= 4
+    probe.solve(*order(), "one_way", 10, cancel=stop)
+    sent = [gaps(r[2]) for r in log("nest")]
+    assert sorted(sent[:3]) == [[1], [2], [30]] and sent[3] == [1]
+
+
 if os.name != "posix":
     pytest.skip("các chương trình giả cần #!", allow_module_level=True)

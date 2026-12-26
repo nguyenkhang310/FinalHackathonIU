@@ -321,9 +321,10 @@ class Run:
     """One C++ process. A thread turns its output into (run, word, length, poses), where
     the word is M or S, and (run, "E", finished properly, None) at the end."""
 
-    def __init__(self, name, program, way, text, inbox):
+    def __init__(self, name, program, way, text, inbox, length=float("inf")):
+        """`length` belongs to the shortest layout in `text`."""
         self.name, self.way, self.began = name, way, time.monotonic()
-        self.length = way.best[0] if way.best else float("inf")
+        self.length = length
         self.invalid, self.useful, self.poses = 0, False, None
         # A file cannot block the way a pipe does when the program is slow to read.
         with tempfile.TemporaryFile("w+") as f:
@@ -406,9 +407,12 @@ class Race:
         # A layout longer than the table is still a good start for `nest`.
         limit = 0 if name == "place" else self.limit
         layouts = [poses for _, poses in starts]
+        length = min((n for n, _ in starts), default=float("inf"))
         text = way.text(limit, round(left, 3), self.seed, worker, layouts)
         try:
-            self.runs[worker] = Run(name, self.tools[name], way, text, self.inbox)
+            self.runs[worker] = Run(
+                name, self.tools[name], way, text, self.inbox, length
+            )
         except OSError:
             self.strike(name)
 
