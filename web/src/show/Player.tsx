@@ -61,6 +61,7 @@ export default function Player({
     [open, setOpen] = useState(0),
     [burst, setBurst] = useState(0),
     [speed, setSpeed] = useState(0),
+    [old, setOld] = useState(false),
     [full, setFull] = useState(false),
     [hit, setHit] = useState<Hit>(null),
     [broken, setBroken] = useState(false),
@@ -82,6 +83,7 @@ export default function Player({
   const marker = film.markers[at] ?? film.markers[0],
     layers = marker.spreads[spread] ?? marker.spreads[0];
   const kits = useMemo(() => kitsOf(marker.items), [marker]);
+  const way = film.routes?.[marker.marker_id];
   const chosen = kit !== null && kits.has(kit) ? kit : central(marker.items);
 
   // The stage stays when this view is left. Another theme needs another one.
@@ -119,7 +121,7 @@ export default function Player({
     const s = scene;
     if (!s) return;
     s.load(
-      playOf(film, film.markers.indexOf(marker), layers),
+      playOf(film, film.markers.indexOf(marker), layers, old),
       swatches[cloth],
       chosen,
     );
@@ -140,6 +142,14 @@ export default function Player({
     };
     // The other choices have their own effects and do not rebuild the table.
   }, [film.markers, film.pieces, marker, layers, scene]);
+  // Another way of the knife leaves the table and the clock as they are.
+  useEffect(() => {
+    stage.current?.load(
+      playOf(film, film.markers.indexOf(marker), layers, old),
+      swatches[cloth],
+      chosen,
+    );
+  }, [old, way]);
   useEffect(() => stage.current?.choose(chosen), [chosen]);
   useEffect(() => stage.current?.wear(swatches[cloth]), [cloth]);
   useEffect(() => stage.current?.colours(colours), [colours]);
@@ -237,6 +247,23 @@ export default function Player({
             ))}
           </select>
         </label>
+        {way && (
+          <label title="Thứ tự cắt và nét chạy không cắt trong cảnh Cắt">
+            Đường dao
+            <select
+              aria-label="Đường dao"
+              value={old ? "before" : "after"}
+              onChange={(e) => {
+                setOld(e.target.value === "before");
+                // To the scene that shows it.
+                if (tick.phase !== 2) go(2);
+              }}
+            >
+              <option value="after">Tối ưu</option>
+              <option value="before">Zíc zắc</option>
+            </select>
+          </label>
+        )}
         <div className="player-cloth" role="group" aria-label="Màu vải">
           {swatches.map((s, i) => (
             <button

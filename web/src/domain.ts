@@ -13,6 +13,8 @@ export type Source = {
   name: string;
   data: Input;
   note: string;
+  /** Patterns of the sizes that were not ordered. A later change may need them. */
+  spare?: Piece[];
   /** The file as it came, when another cloth width is being tried on it. */
   file?: { name: string; W: number };
 };
@@ -141,6 +143,31 @@ export type Info = {
   layers: number;
 };
 
+// --- The way of the knife, as core/cutting_path.py answers it
+export type Method = "file" | "serpentine" | "nearest" | "two_opt";
+export type Route = {
+  /** Positions of the pieces in the marker, in cutting order. */
+  order: number[];
+  /** The corner where the knife enters and leaves each of them. */
+  entry: number[];
+  /** Metres that are cut, metres without cutting, and both. */
+  cut: number;
+  idle: number;
+  total: number;
+};
+export type Way = {
+  marker_id: number;
+  start: XY;
+  back: boolean;
+  pieces: number;
+  routes: Record<
+    Method,
+    Route & { name: string; seconds: number; reduction: number }
+  >;
+  best: Method;
+};
+export type Head = { start: XY; back: boolean };
+
 // What the interface draws. A key follows one piece through every edit.
 export type Item = Placement & { key: number; angle: number; lock?: boolean };
 export type Marker = {
@@ -211,11 +238,16 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-async function send(path: string, body?: unknown, method?: string) {
+async function send(
+  path: string,
+  body?: unknown,
+  method?: string,
+  headers?: Record<string, string>,
+) {
   const r = await fetch("/api/" + path, {
     method: method ?? (body ? "POST" : "GET"),
     body: body ? JSON.stringify(body) : undefined,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     signal: AbortSignal.timeout(45000),
   });
   if (!r.headers.get("content-type")?.includes("application/json"))
@@ -229,8 +261,12 @@ async function send(path: string, body?: unknown, method?: string) {
   }
   return r;
 }
-export const api = async <T>(path: string, body?: unknown, method?: string) =>
-  (await (await send(path, body, method)).json()) as T;
+export const api = async <T>(
+  path: string,
+  body?: unknown,
+  method?: string,
+  headers?: Record<string, string>,
+) => (await (await send(path, body, method, headers)).json()) as T;
 export const apiText = async (path: string, body: unknown) =>
   (await send(path, body)).text();
 

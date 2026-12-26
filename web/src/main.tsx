@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -24,6 +25,7 @@ import {
   api,
   apiText,
   bare,
+  type Marker,
   defaults,
   download,
   errorText,
@@ -31,8 +33,10 @@ import {
   modes,
   ratioText,
   toResult,
+  type Head,
   type Info,
   type Input,
+  type Piece,
   type Job,
   type Mode,
   type Ratio,
@@ -44,7 +48,11 @@ import { pages, Sidebar } from "./Sidebar";
 import { Cloth } from "./Cloth";
 import { Config, type Kind } from "./Config";
 import { Studio } from "./Studio";
-import { Dispatch, type Pass } from "./Dispatch";
+import { CutPath, PathTable } from "./CutPath";
+import { Dispatch, issue, type Pass } from "./Dispatch";
+import { paces, routesOf, sumOf, useWays, type Work } from "./path";
+import { markersOf, Replan } from "./Replan";
+import { useReplan } from "./useReplan";
 import { Layouts, Modes, PlanSelect } from "./Overview";
 import {
   Compare,
@@ -80,6 +88,30 @@ function Player(p: ComponentProps<typeof Late>) {
   return <View {...p} />;
 }
 
+/** The same run gives the same print, also after the page was opened again. */
+const printOf = (d: { markers: Marker[]; past: Marker[][] }) => {
+  let h = 5381;
+  const text = JSON.stringify(
+    (d.past[0] ?? d.markers).map((m) =>
+      m.items.map((p) => [p.piece_id, p.size, p.vertices[0]]),
+    ),
+  );
+  for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
+function readPasses(): Pass[] {
+  let list: Pass[] = [];
+  try {
+    list = JSON.parse(localStorage.getItem("sn-tickets") ?? "[]");
+  } catch {
+    // A broken list is an empty one.
+  }
+  // A ticket kept by an older version of this page has no list yet.
+  const token = localStorage.getItem("sn-ticket");
+  if (token && !list.some((p) => p.token === token))
+    list = [{ token, sent: "" }, ...list];
+  return list;
+}
 function App() {
   const [page, setPage] = useState(0),
     [menu, setMenu] = useState(false),
@@ -124,7 +156,8 @@ function App() {
   const plan = useDesk("plan", source, settings, ratio, info.layers, notify),
     single = useDesk("marker", source, settings, ratio, info.layers, notify);
   // Comparing plans and the report always speak about the whole order.
-  const desk = kind === "marker" && ![3, 5, 7].includes(page) ? single : plan;
+  const desk =
+    kind === "marker" && ![3, 5, 7, 10].includes(page) ? single : plan;
 
   function go(i: number) {
     setPage(i);
@@ -175,13 +208,20 @@ function App() {
         throw Error(
           "Đây là tệp kết quả, chưa phải tệp đề. Mở tệp này ở mục Kiểm tra.",
         );
-      const out = await api<{ data: Input; note: string }>("inspect", { text });
+      const out = await api<{
+        data: Input;
+        note: string;
+        spare: Piece[];
+      }>("inspect", { text });
       plan.clear();
       single.clear();
+      setOnSlip(false);
       // Keep what was typed in the strip while the file was opening.
       const next = { ...latest.current, angles: {} };
       setSettings(next);
-      setSource({ name, data: out.data, note: out.note, file });
+      setSource({
+        ...{ name, data: out.data, note: out.note, spare: out.spare, file },
+      });
       setWrong([]);
       if (page > 1) go(0);
       await suggest(out.data, next);
@@ -196,7 +236,9 @@ function App() {
   function changeWidth(W: number) {
     if (!source) return;
     const file = source.file ?? { name: source.name, W: source.data.W };
-    const text = JSON.stringify({ ...source.data, W });
+    const { data, spare = [] } = source,
+      pieces = [...data.pieces, ...spare];
+    const text = JSON.stringify({ ...data, pieces, W });
     if (W === file.W) return void read(file.name, text);
     void read(`${bare(file.name)} khổ thử ${W}.json`, text, file);
   }
@@ -277,6 +319,7 @@ function App() {
       const saved = job.settings!;
       plan.clear();
       single.clear();
+      setOnSlip(false);
       setSource({ name: job.name, data: job.data!, note: "" });
       setSettings(saved);
       setProposed(false);
@@ -388,7 +431,58 @@ function App() {
   // --- Cloth narrower than the order says: a wider top margin, then nest again.
   const [trim, setTrim] = useState({ top: 0, by: 0 }),
     [refit, setRefit] = useState(false),
-    [pass, setPass] = useState<Pass | null>(null);
+    // The tickets of this browser, the latest first.
+    [passes, setPasses] = useState<Pass[]>(readPasses),
+    [token, setToken] = useState(() => localStorage.getItem("sn-ticket") ?? ""),
+    [held, setHeld] = useState("");
+  const pass = passes.find((p) => p.token === token) ?? null;
+  // Any plan of the run on the screen, with or without edits by hand.
+  const prints = useMemo(() => plan.docs.map(printOf), [plan.docs]),
+    runPrint = prints.join();
+  const origin = useRef({});
+  origin.current = { name: source?.name, from: prints[plan.index] };
+  // The ticket outlives this page: the table goes on cutting.
+  const setPass = useCallback(
+    (p: Pass | null) => {
+      setPasses((list) =>
+        p
+          ? [{ ...origin.current, ...p }, ...list].slice(0, 10)
+          : list.filter((x) => x.token !== token),
+      );
+      setToken(p?.token ?? "");
+    },
+    [token],
+  );
+  useEffect(() => {
+    localStorage.setItem(
+      "sn-tickets",
+      JSON.stringify(passes.map((p) => ({ ...p, sent: "" }))),
+    );
+    if (token) localStorage.setItem("sn-ticket", token);
+    else localStorage.removeItem("sn-ticket");
+  }, [passes, token]);
+  // Another run on the screen brings its own ticket, when it has one.
+  useEffect(() => {
+    setHeld("");
+    const own = passes.find(
+      (p) => p.from && runPrint.split(",").includes(p.from),
+    );
+    if (own) setToken(own.token);
+  }, [runPrint]);
+  const ours =
+    !!pass &&
+    (held === pass.token ||
+      !source ||
+      (!!pass.from && prints.includes(pass.from)) ||
+      (!prints.length && !plan.busy && pass.name === source.name));
+  const others = passes.filter((p) => !ours || p.token !== token);
+  const dropPass = useCallback(() => setPass(null), [setPass]);
+  const change = useReplan(
+    pass?.token ?? "",
+    page === 10 && ours,
+    dropPass,
+    notify,
+  );
   const own =
     settings.margin.top - (settings.margin.top === trim.top ? trim.by : 0);
   function narrow(width: number) {
@@ -457,6 +551,132 @@ function App() {
   }, []);
 
   const ready = !!desk.metrics && !desk.busy && !desk.checking;
+
+  // --- The way of the knife, for the plan on the screen or for the one on the ticket
+  const [head, setHead] = useState<Head>({ start: [0, 0], back: false }),
+    [pace, setPace] = useState(paces),
+    [slip, setSlip] = useState<{
+      token: string;
+      version: number;
+      efficiency: number;
+      work: Work;
+    } | null>(null),
+    [onSlip, setOnSlip] = useState(false),
+    [slipAt, setSlipAt] = useState(0);
+  const useSlip = onSlip && !!slip && slip.token === pass?.token;
+  const work: Work | null = useSlip
+    ? slip.work
+    : ready && source && desk.doc
+      ? {
+          data: source.data,
+          settings: effective(settings, desk.kind),
+          markers: desk.doc.markers,
+        }
+      : null;
+  const shownAt = useSlip ? slipAt : desk.at;
+  const ways = useWays(
+    [5, 8, 9].includes(page) && !(page === 5 && useSlip) ? work : null,
+    shownAt,
+    head,
+  );
+  async function watchSlip(to: "path" | "film") {
+    const now = change.now!;
+    try {
+      const drawn = await change.drawings(now.version),
+        order = now.versions.at(-1)!.order;
+      const { mode, margin, angles } = now;
+      setSlip({
+        ...{ token: pass!.token, version: now.version },
+        efficiency: now.efficiency,
+        work: {
+          data: { W: now.W, order, pieces: drawn.patterns ?? [] },
+          // What was cut before may not keep the limits that came later.
+          settings: { ...{ mode, margin, angles }, limits: defaults.limits },
+          markers: markersOf(now, now, drawn),
+        },
+      });
+      setSlipAt(0);
+      setOnSlip(true);
+      go(to === "path" ? 9 : 8);
+    } catch (e) {
+      notify(errorText(e));
+    }
+  }
+  const [making, setMaking] = useState(false);
+  async function makeTicket(instead?: string) {
+    if (!source || !plan.doc) return;
+    setMaking(true);
+    try {
+      const result = toResult(plan.doc.markers);
+      const made = await issue(
+        source,
+        effective(settings, "plan"),
+        result,
+        head,
+      );
+      setPass({ token: made.token, sent: JSON.stringify(result) });
+      if (instead) {
+        // Nothing was cut with the old one: two codes for one order confuse.
+        setPasses((list) => list.filter((p) => p.token !== instead));
+        await fetch("/api/ticket", {
+          method: "DELETE",
+          headers: { Authorization: "Bearer " + instead },
+        });
+      }
+    } catch (e) {
+      notify(errorText(e));
+    } finally {
+      setMaking(false);
+    }
+  }
+  /** The plan on the screen takes the place of the one on the ticket. */
+  function renew() {
+    const same = !!pass?.from && prints.includes(pass.from),
+      idle = same && !!change.now?.spreads.every((t) => t.status === "pending");
+    setAsk({
+      title: "Tạo phiếu từ kế hoạch đang tối ưu?",
+      text:
+        `Phiếu mới theo ${bare(source!.name)}, phương án ${plan.index + 1}, và chưa có bàn nào đã cắt. ` +
+        (idle
+          ? "Phiếu cũ chưa cắt bàn nào nên được thu hồi, mã QR cũ hết dùng được."
+          : "Phiếu cũ được giữ, mã QR cũ vẫn dùng được."),
+      yes: "Tạo phiếu mới",
+      go: () => void makeTicket(idle ? token : undefined),
+    });
+  }
+  const otherTickets = page === 10 && !ours && others.length > 0 && (
+    <div className="other-tickets">
+      <span>Phiếu khác đang mở:</span>
+      {others.map((p, i) => (
+        <button
+          className="link"
+          key={p.token}
+          onClick={() => {
+            setToken(p.token);
+            setHeld(p.token);
+          }}
+        >
+          {p.name ? bare(p.name) : "phiếu trước"}
+          {others.some((q, k) => k < i && q.name === p.name) && ` (${i + 1})`}
+        </button>
+      ))}
+    </div>
+  );
+  const scope = slip && slip.token === pass?.token && (
+    <label>
+      <span>Kế hoạch</span>
+      <select
+        aria-label="Kế hoạch đang xem"
+        value={useSlip ? "slip" : "desk"}
+        onChange={(e) => setOnSlip(e.target.value === "slip")}
+      >
+        <option value="desk" disabled={!desk.doc}>
+          Trên màn hình
+        </option>
+        <option value="slip">Phiếu cắt, bản {slip.version}</option>
+      </select>
+    </label>
+  );
   const setAngles = (angles: Record<string, number>) =>
     setSettings({ ...settings, angles });
   const shown = desk.doc || desk.live;
@@ -482,6 +702,8 @@ function App() {
         top={settings.margin.top}
         own={own}
         refit={narrow}
+        head={head}
+        adjust={() => go(10)}
         source={source}
         settings={effective(settings, "plan")}
         result={toResult(desk.doc.markers)}
@@ -565,6 +787,8 @@ function App() {
             {openButton}
             <button
               className="btn export"
+              // The ticket has a plan of its own there. This file is the desk's.
+              hidden={page === 10}
               disabled={!ready}
               title={
                 ready ? undefined : "Chỉ xuất được khi sơ đồ không còn lỗi"
@@ -681,7 +905,13 @@ function App() {
                 }}
               >
                 {handoff}
-                <button className="link film" onClick={() => go(8)}>
+                <button
+                  className="link film"
+                  onClick={() => {
+                    setOnSlip(false);
+                    go(8);
+                  }}
+                >
                   <Clapperboard />
                   Xem cắt 3D
                 </button>
@@ -780,7 +1010,89 @@ function App() {
               metrics={plan.metrics}
               suggested={plan.doc.suggested}
               title={"Phương án " + (plan.index + 1)}
+            >
+              {ways.done > 0 && (
+                <PathTable
+                  markers={plan.doc.markers}
+                  found={ways}
+                  sum={sumOf(plan.doc.markers, ways.ways, pace)}
+                  whole={ways.done === plan.doc.markers.length}
+                />
+              )}
+            </Report>
+          )}
+          {page === 9 && work && (
+            <CutPath
+              W={work.data.W}
+              markers={work.markers}
+              at={shownAt}
+              setAt={useSlip ? setSlipAt : desk.setAt}
+              found={ways}
+              {...{ head, setHead, pace, setPace }}
+              efficiency={
+                useSlip ? slip.efficiency : (desk.metrics?.efficiency ?? 0)
+              }
+              lead={
+                <>
+                  {scope}
+                  {!useSlip && desk.docs.length > 1 && (
+                    <label>
+                      <span>Phương án</span>
+                      <PlanSelect desk={desk} />
+                    </label>
+                  )}
+                </>
+              }
+              film={() => go(8)}
             />
+          )}
+          {page === 10 && pass && ours && (
+            <Replan
+              plan={change}
+              token={pass.token}
+              mobile={info.mobile}
+              blocked={running}
+              watch={(to) => void watchSlip(to)}
+              desk={
+                source && plan.metrics && !plan.checking && !running && !making
+                  ? renew
+                  : undefined
+              }
+              foreign={
+                !!source && !!prints.length && !prints.includes(pass.from ?? "")
+                  ? bare(source.name)
+                  : ""
+              }
+              confirm={(title, text, yes, go) =>
+                setAsk({ title, text, yes, go })
+              }
+            />
+          )}
+          {page === 10 && !ours && plan.doc && !plan.busy && (
+            <section className="glass panel blank">
+              <h2>
+                Kế hoạch {source && bare(source.name)}, phương án{" "}
+                {plan.index + 1} chưa có phiếu cắt
+              </h2>
+              <p className="note">
+                Phiếu cắt ghi bàn nào đã cắt, bàn nào đang cắt. Tạo phiếu trước,
+                sau đó khi đơn đổi thì phần đã cắt được giữ nguyên.
+              </p>
+              <button
+                className="btn primary"
+                disabled={!plan.metrics || plan.checking || making}
+                title={
+                  plan.metrics
+                    ? undefined
+                    : "Chỉ tạo được khi kế hoạch không còn lỗi"
+                }
+                onClick={() => void makeTicket()}
+              >
+                {making && <LoaderCircle className="spin" />}
+                Tạo phiếu cắt
+              </button>
+              {otherTickets}
+            </section>
           )}
           {page === 7 && source && plan.doc && (
             <Cloth
@@ -792,7 +1104,7 @@ function App() {
               refit={narrow}
             />
           )}
-          {page === 8 && source && desk.doc && !desk.busy && (
+          {page === 8 && (useSlip || (source && desk.doc && !desk.busy)) && (
             <section className="film-page">
               <Suspense
                 fallback={
@@ -802,12 +1114,35 @@ function App() {
                 }
               >
                 <Player
-                  key={desk.kind + desk.doc.id}
+                  key={
+                    useSlip
+                      ? "slip" + slip.version
+                      : desk.kind + String(desk.doc!.id)
+                  }
                   dark={dark}
-                  first={desk.at}
-                  onMarker={desk.setAt}
-                  lead={desk.kind === "plan" && <PlanSelect desk={desk} />}
-                  film={{ ...source.data, markers: desk.doc.markers }}
+                  first={shownAt}
+                  onMarker={useSlip ? setSlipAt : desk.setAt}
+                  lead={
+                    <>
+                      {scope}
+                      {!useSlip && desk.kind === "plan" && (
+                        <PlanSelect desk={desk} />
+                      )}
+                    </>
+                  }
+                  film={
+                    useSlip
+                      ? {
+                          ...slip.work.data,
+                          markers: slip.work.markers,
+                          routes: routesOf(slip.work.markers, ways.ways),
+                        }
+                      : {
+                          ...source!.data,
+                          markers: desk.doc!.markers,
+                          routes: routesOf(desk.doc!.markers, ways.ways),
+                        }
+                  }
                 />
               </Suspense>
             </section>
@@ -840,10 +1175,14 @@ function App() {
               : page === 3 || page === 4
                 ? !source
                 : page === 8
-                  ? !desk.doc || desk.busy
-                  : page === 5 && !plan.metrics) && (
+                  ? !useSlip && (!desk.doc || desk.busy)
+                  : page === 9
+                    ? !work
+                    : page === 10
+                      ? !ours && (!plan.doc || plan.busy)
+                      : page === 5 && !plan.metrics) && (
             <section className="glass panel blank">
-              {loading || desk.busy ? (
+              {loading || desk.busy || (page === 9 && desk.checking) ? (
                 <>
                   <LoaderCircle className="spin" />
                   <h2>
@@ -868,7 +1207,7 @@ function App() {
               ) : (
                 <>
                   <h2>
-                    {page === 5 && plan.doc
+                    {(page === 5 && plan.doc) || (page === 9 && desk.doc)
                       ? "Kế hoạch đang có lỗi"
                       : page < 2 && kind === "marker"
                         ? "Chưa có sơ đồ"
@@ -896,6 +1235,7 @@ function App() {
                   )}
                 </>
               )}
+              {otherTickets}
             </section>
           )}
           {page < 2 &&

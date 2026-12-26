@@ -1157,3 +1157,526 @@ svg.sheet-drawing.sheet-drawing {
   width: 30px;
   height: 30px;
 }
+
+/* --- The way of the knife --- */
+:root {
+  --cut-line: #2f9e44;
+  --move-before: #e8590c;
+  --move-after: #1c7ed6;
+}
+[data-theme="dark"] {
+  --cut-line: #51cf66;
+  --move-before: #ff922b;
+  --move-after: #4dabf7;
+}
+.way-bar .fields {
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  margin: 0 0 14px;
+  align-items: start;
+}
+.fields :is(input, select) {
+  width: 100%;
+}
+.way-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.way-switches label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.way-switches input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--burn);
+}
+.way-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.way-key i {
+  width: 24px;
+  height: 0;
+  border-top: 2px solid var(--cut-line);
+}
+.way-key i:not(:first-child) {
+  margin-left: 10px;
+}
+.way-key .before {
+  border-top: 2px dashed var(--move-before);
+}
+.way-key .after {
+  border-top: 2px dashed var(--move-after);
+}
+.way-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.way-pair.long {
+  grid-template-columns: 1fr;
+}
+.way-side {
+  min-width: 0;
+}
+.way-side .title select {
+  max-width: 62%;
+}
+svg.way-field.way-field {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 58vh;
+  margin: 12px 0;
+}
+.way-field .cloth {
+  fill: var(--soft);
+  stroke: var(--stroke);
+  vector-effect: non-scaling-stroke;
+}
+.way-cuts path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.way-cuts .plan {
+  stroke: var(--muted);
+  opacity: 0.55;
+}
+.way-cuts .cut-now {
+  stroke: var(--cut-line);
+}
+.way-cuts .cut-now[data-done="0"] {
+  visibility: hidden;
+}
+.way-moves line {
+  opacity: 0.32;
+}
+.way-moves line[data-done="1"] {
+  opacity: 1;
+}
+.way-moves.before line {
+  stroke: var(--move-before);
+}
+.way-moves.after line {
+  stroke: var(--move-after);
+}
+.way-order text {
+  fill: var(--ink);
+  stroke: var(--paper);
+  paint-order: stroke;
+  text-anchor: middle;
+  font-weight: 700;
+}
+.way-head circle:first-child {
+  fill: var(--move-before);
+  opacity: 0.28;
+}
+.way-head.after circle:first-child {
+  fill: var(--move-after);
+}
+.way-head circle:last-child {
+  fill: var(--move-before);
+  stroke: var(--paper);
+  vector-effect: non-scaling-stroke;
+}
+.way-head.after circle:last-child {
+  fill: var(--move-after);
+}
+.way-head[data-cutting="true"] circle:last-child {
+  fill: var(--cut-line);
+}
+.way-facts {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.way-facts dt {
+  font-size: 11px;
+  color: var(--sub);
+}
+.way-facts dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.way-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.way-clock > input {
+  flex: 1 1 220px;
+  min-width: 0;
+  background:
+    linear-gradient(var(--orange), var(--orange)) left / var(--at) 100%
+      no-repeat,
+    var(--stroke);
+}
+.way-clock output {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  min-width: 92px;
+  text-align: right;
+}
+.way-clock label {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.way-clock .note {
+  flex-basis: 100%;
+  margin: 0;
+}
+td > .chip {
+  display: inline-flex;
+  margin-left: 8px;
+}
+tfoot :is(th, td) {
+  border-bottom: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+/* --- The order changes while the table is cutting --- */
+.ticket-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding-block: 14px;
+}
+.ticket-bar > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.other-tickets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.ticket-bar small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.ticket-bar .tools {
+  flex-wrap: wrap;
+}
+.stats.six dl {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.stats.six .stat dd span {
+  color: var(--burn);
+}
+fieldset.bare,
+.amounts fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.flow-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 62px;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.flow-row > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.flow-bar {
+  display: flex;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--soft);
+}
+.flow-bar i {
+  display: grid;
+  place-items: center;
+  min-width: 2px;
+  overflow: hidden;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 650;
+  color: #fff;
+  transition: width 0.35s var(--ease);
+}
+.flow-bar i + i {
+  box-shadow: inset 1px 0 var(--card, #fff);
+}
+.flow-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--sub);
+}
+.flow-key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.flow-key i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+:is(.flow-bar, .flow-key) .done {
+  background: #2b8a3e;
+}
+:is(.flow-bar, .flow-key) .doing {
+  background: #1971c2;
+}
+:is(.flow-bar, .flow-key) .rest {
+  background: #868e96;
+}
+:is(.flow-bar, .flow-key) .extra {
+  background: #e8590c;
+}
+:is(.flow-bar, .flow-key) .surplus {
+  background: #c92a2a;
+}
+.amounts table :is(th, td) {
+  padding-block: 8px;
+}
+.amount label {
+  display: block;
+}
+.amount label > span {
+  display: none;
+}
+.amount input {
+  width: 104px;
+  text-align: right;
+}
+.amount-sum {
+  width: 124px;
+  padding-right: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.moved {
+  color: var(--burn);
+  font-weight: 650;
+}
+.over {
+  color: var(--danger);
+  font-weight: 650;
+}
+.bounds.fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 200px));
+  margin: 18px 0;
+}
+.replan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.replan-actions > label {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.replan-actions .progress {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.tablebox.tall {
+  max-height: 460px;
+}
+.tall thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card, var(--paper));
+}
+.spreads-panel td {
+  padding-block: 8px;
+}
+select.state.done {
+  color: var(--safe);
+}
+select.state.doing {
+  color: var(--move-after);
+}
+.decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.decision svg {
+  width: 15px;
+  height: 15px;
+}
+.decision.stays {
+  color: var(--safe);
+}
+.decision.goes {
+  color: var(--burn);
+}
+.decision.new {
+  color: var(--move-after);
+}
+.option-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(258px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 16px;
+  border: 1.5px solid var(--stroke);
+  border-radius: 16px;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.option[aria-checked="true"] {
+  border-color: var(--burn);
+  background: #f77a0b0d;
+}
+.option-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 15px;
+}
+.option small {
+  min-height: 36px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+.option-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+}
+.option em {
+  font-style: normal;
+}
+.option dl {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.option dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--stroke);
+}
+.option dt {
+  color: var(--sub);
+}
+.option dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.dispatch.wide {
+  width: min(1040px, 94vw);
+  max-width: none;
+}
+.versions {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.versions li {
+  padding: 14px 16px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+}
+.versions .note {
+  margin: 4px 0;
+}
+.release-list {
+  margin: 12px 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+@media (max-width: 1010px) {
+  .stats.six dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .stats.six .stat:nth-child(3)::after {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .way-pair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .bounds.fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .way-facts {
+    grid-template-columns: repeat(2, auto);
+  }
+  .stats.six dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Only the ticket goes on paper when its dialog is open. */
+@media print {
+  body:has(.release) #root {
+    display: none;
+  }
+  body:has(.release) .dispatch {
+    position: static;
+    box-shadow: none;
+    border: 0;
+  }
+  body:has(.release) .dispatch :is(.icon, .actions) {
+    display: none;
+  }
+}

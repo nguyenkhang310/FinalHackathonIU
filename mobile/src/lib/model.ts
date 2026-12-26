@@ -34,6 +34,10 @@ export type Progress = {
   revision: number;
   /** Ids of the spreads that have been cut. */
   completed: number[];
+  /** Ids of the spreads on the table right now. They are never planned again. */
+  started?: number[];
+  /** Counts up when the order changed and the plan was made again. */
+  version?: number;
   issue: string;
   issueAt?: number | null;
   /** Width the table measured, when the cloth is narrower than the order. */
@@ -67,6 +71,14 @@ export type Sheet = Progress & {
   placements: Piece[];
   /** Outlines as in the pattern file. Older tickets do not have them. */
   patterns?: Pattern[];
+  /** The way of the knife by marker, for the 3D film. */
+  routes?: Record<string, Route>;
+};
+export type Route = {
+  order: number[];
+  entry: number[];
+  start: XY;
+  back: boolean;
 };
 export type Pattern = {
   id: string;
@@ -174,6 +186,29 @@ export function nextProgress(s: Sheet, id: number): Progress {
   return {
     revision: s.revision,
     completed: list,
+    started: (s.started ?? []).filter((k) => k !== id),
+    issue: s.issue,
+    issueAt: s.issueAt ?? null,
+  };
+}
+export type State = "done" | "doing" | "pending";
+export const stateOf = (s: Sheet, id: number): State =>
+  s.completed.includes(id)
+    ? "done"
+    : s.started?.includes(id)
+      ? "doing"
+      : "pending";
+/** Puts a spread on the table, or takes it off again before it was cut. */
+export function nextStart(s: Sheet, id: number): Progress {
+  if (!s.spreads.some((p) => p.id === id) || s.completed.includes(id))
+    throw Error("Bàn trải này không còn chờ cắt.");
+  const now = s.started ?? [];
+  return {
+    revision: s.revision,
+    completed: s.completed,
+    started: now.includes(id)
+      ? now.filter((k) => k !== id)
+      : [...now, id].sort((a, b) => a - b),
     issue: s.issue,
     issueAt: s.issueAt ?? null,
   };
@@ -328,6 +363,7 @@ export function filmOf(s: Sheet, marker_id: number) {
       })),
       placements: s.placements,
     },
+    routes: s.routes,
     marker: Math.max(
       0,
       s.markers.findIndex((m) => m.marker_id === marker_id),

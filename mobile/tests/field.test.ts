@@ -12,9 +12,11 @@ import {
   layersOf,
   layOn,
   nextProgress,
+  nextStart,
   products,
   readWidth,
   spot,
+  stateOf,
   tokenOf,
   viewOf,
   whole,
@@ -90,6 +92,17 @@ test("progress counts spreads, allows undo and rejects unknown ones", () => {
   assert.deepEqual(nextProgress(next, 1).completed, [1, 2]);
   assert.deepEqual(nextProgress(next, 2).completed, []);
   assert.throws(() => nextProgress(next, 4));
+});
+test("a spread goes on the table first and leaves it when it is cut", () => {
+  assert.equal(stateOf(fixture, 2), "pending");
+  const busy = { ...fixture, ...nextStart(fixture, 2) };
+  assert.equal(stateOf(busy, 2), "doing");
+  assert.deepEqual(nextStart(busy, 2).started, []);
+  const cut = { ...busy, ...nextProgress(busy, 2) };
+  assert.equal(stateOf(cut, 2), "done");
+  assert.deepEqual(cut.started, []);
+  assert.throws(() => nextStart(cut, 2));
+  assert.throws(() => nextStart(fixture, 99));
 });
 test("products and layers follow the spreads that were cut", () => {
   assert.equal(layersOf(fixture, false), 40);

@@ -51,9 +51,12 @@ export const receive = (token: string): Promise<Sheet> =>
   request(token, "ticket?plan=true");
 export const update = (
   token: string,
-  { revision, issue, issueAt, completed }: Progress,
+  { revision, issue, issueAt, completed, started }: Progress,
 ): Promise<Progress> =>
-  request(token, "ticket", { revision, issue, issueAt, completed });
+  request(token, "ticket", { revision, issue, issueAt, completed, started });
+/** Only the progress, without the drawings. */
+export const peek = (token: string): Promise<Progress> =>
+  request(token, "ticket");
 /** Width measured at the table, or null when the cloth has its full width. */
 export const tellWidth = (
   token: string,

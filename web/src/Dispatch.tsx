@@ -1,17 +1,19 @@
 import { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Copy, ExternalLink, QrCode, X } from "lucide-react";
+import { Copy, ExternalLink, ListRestart, QrCode, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   api,
   errorText,
   fmt,
+  type Head,
   type Result,
   type Settings,
   type Source,
 } from "./domain";
 
 type Status = {
+  version: number;
   completed: number[];
   spreads: { id: number; marker_id: number; layers: number }[];
   issue: string;
@@ -21,7 +23,24 @@ type Status = {
   cloth: { width: number; at: number } | null;
 };
 /** The code of the ticket and the plan it was made from. */
-export type Pass = { token: string; sent: string };
+export type Pass = {
+  token: string;
+  sent: string;
+  /** The file, and the layouts of the run this ticket was made from. */
+  name?: string;
+  from?: string;
+};
+/** A checked plan becomes a ticket. Its code opens this plan only. */
+export const issue = (
+  source: Source,
+  settings: Settings,
+  result: Result,
+  head: Head,
+) =>
+  api<Status & { token: string }>("tickets", {
+    ...{ name: source.name, data: source.data, settings, result, head },
+    spare: source.spare ?? [],
+  });
 const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
 export function Dispatch({
   source,
@@ -35,6 +54,8 @@ export function Dispatch({
   top,
   own,
   refit,
+  head,
+  adjust,
 }: {
   source: Source;
   settings: Settings;
@@ -49,6 +70,10 @@ export function Dispatch({
   top: number;
   own: number;
   refit: (width: number) => void;
+  /** Where the knife waits, for the routes on the ticket. */
+  head: Head;
+  /** Opens the page that changes the ticket. */
+  adjust: () => void;
 }) {
   const { token, sent } = pass ?? { token: "", sent: "" };
   const [status, setStatus] = useState<Status>();
@@ -114,12 +139,7 @@ export function Dispatch({
     setBusy(true);
     setMessage("");
     try {
-      const data = await api<Status & { token: string }>("tickets", {
-        name: source.name,
-        data: source.data,
-        settings,
-        result,
-      });
+      const data = await issue(source, settings, result, head);
       setStatus(data);
       setPass({ token: data.token, sent: current });
     } catch (e) {
@@ -238,11 +258,30 @@ export function Dispatch({
                     )}
                   </>
                 )}
-                {sent !== current && (
+                {status && status.version > 1 ? (
                   <p className="hint">
-                    Kế hoạch đã đổi sau khi giao. Thu hồi phiếu rồi tạo mã mới.
+                    Phiếu đang ở bản {status.version} sau khi điều chỉnh đơn.
                   </p>
+                ) : (
+                  // A ticket from before the page was opened again is not compared.
+                  sent &&
+                  sent !== current && (
+                    <p className="hint">
+                      Kế hoạch đã đổi sau khi giao. Thu hồi phiếu rồi tạo mã
+                      mới.
+                    </p>
+                  )
                 )}
+                <button
+                  className="link"
+                  onClick={() => {
+                    setShow(false);
+                    adjust();
+                  }}
+                >
+                  <ListRestart />
+                  Đơn đổi? Điều chỉnh kế hoạch
+                </button>
                 <p className="note">
                   Mã dùng trong 24 giờ.
                   {local &&

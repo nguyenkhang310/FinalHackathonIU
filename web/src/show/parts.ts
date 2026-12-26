@@ -1,7 +1,7 @@
 // Outlines turned into meshes for the 3D view. Drawing only: nothing here is
 // measured, checked or exported.
 import { BufferAttribute, BufferGeometry, ShapeUtils, Vector2 } from "three";
-import { tint, type Size, type XY } from "../domain";
+import { tint, type Head, type Route, type Size, type XY } from "../domain";
 import { box } from "../geometry";
 
 export type Put = {
@@ -75,7 +75,11 @@ export type Path = {
   end: number[];
   /** The pieces in cutting order. */
   order: number[];
+  /** Moves without cutting: x, z at both ends and the length walked at both. */
+  idle: number[][];
 };
+/** A way that was worked out for this marker, instead of the plain zigzag. */
+export type Steer = Head & Pick<Route, "order" | "entry">;
 export type Laid = {
   caps: BufferGeometry;
   walls: BufferGeometry;
@@ -83,12 +87,8 @@ export type Laid = {
   path: Path;
   outlines: XY[][];
 };
-export function lay(items: Put[], L: number, W: number): Laid {
-  const outlines = items.map((p) => turned(thin(p.vertices, 0.8)));
-  const X = (x: number) => (x - L / 2) / 1000,
-    Z = (y: number) => (W / 2 - y) / 1000;
-
-  // Column by column, up one and down the next.
+/** Column by column, up one and down the next. */
+function zigzag(outlines: XY[][]) {
   const column = 700;
   const key = outlines.map((v, i) => {
     const b = box(v),
@@ -96,26 +96,49 @@ export function lay(items: Put[], L: number, W: number): Laid {
       y = (b.y0 + b.y1) / 2;
     return { i, c, y: c % 2 ? -y : y };
   });
-  const order = key.sort((a, b) => a.c - b.c || a.y - b.y).map((k) => k.i);
+  return key.sort((a, b) => a.c - b.c || a.y - b.y).map((k) => k.i);
+}
+/** Moves without cutting pass quicker than they are long. This is the pace of the film
+ * only, the lengths that are shown come from core/cutting_path.py. */
+const HASTE = 0.3;
+/** The way over the outlines and the line it leaves on the cloth. */
+export function track(
+  items: Put[],
+  outlines: XY[][],
+  L: number,
+  W: number,
+  steer?: Steer | null,
+): Pick<Laid, "path" | "lines"> {
+  const X = (x: number) => (x - L / 2) / 1000,
+    Z = (y: number) => (W / 2 - y) / 1000;
+  const order = steer?.order ?? zigzag(outlines);
   const at: number[] = [],
-    end: number[] = Array(items.length).fill(0);
+    idle: number[][] = [],
+    end: number[] = Array(outlines.length).fill(0);
   const line = { p: [] as number[], n: [] as number[], s: [] as number[] },
     lineIndex: number[] = [];
   let s = 0,
-    last: XY | null = null;
-  for (const i of order) {
+    last: XY | null = steer?.start ?? null;
+  const move = (to: XY) => {
+    if (last) {
+      const from = s;
+      s += (Math.hypot(to[0] - last[0], to[1] - last[1]) / 1000) * HASTE;
+      idle.push([X(last[0]), Z(last[1]), X(to[0]), Z(to[1]), from, s]);
+    }
+    at.push(X(to[0]), Z(to[1]), s);
+  };
+  if (last) at.push(X(last[0]), Z(last[1]), 0);
+  order.forEach((i, n) => {
     const v = outlines[i];
-    // Enter where the head already is.
+    // Enter at the chosen corner, or where the head already is.
+    const near = steer ? items[i].vertices[steer.entry[n]] : last;
     let first = 0;
-    if (last)
+    if (near)
       v.forEach((p, k) => {
-        const d = (q: XY) => Math.hypot(q[0] - last![0], q[1] - last![1]);
+        const d = (q: XY) => Math.hypot(q[0] - near[0], q[1] - near[1]);
         if (d(p) < d(v[first])) first = k;
       });
-    if (last)
-      s +=
-        (Math.hypot(v[first][0] - last[0], v[first][1] - last[1]) / 1000) * 0.3;
-    at.push(X(v[first][0]), Z(v[first][1]), s);
+    move(v[first]);
     for (let k = 1; k <= v.length; k++) {
       const a = v[(first + k - 1) % v.length],
         b = v[(first + k) % v.length];
@@ -143,7 +166,43 @@ export function lay(items: Put[], L: number, W: number): Laid {
     }
     last = v[first];
     end[i] = s;
+  });
+  if (steer?.back) move(steer.start);
+  const lines = new BufferGeometry()
+    .setAttribute("position", attribute(line.p, 3))
+    .setAttribute("aSide", attribute(line.n, 3))
+    .setAttribute("aWay", attribute(line.s, 1));
+  lines.setIndex(lineIndex);
+  return {
+    lines,
+    path: { at: new Float32Array(at), length: s, end, order, idle },
+  };
+}
+/** Every point of a piece knows when it is cut. Another way changes that. */
+export function retime({ caps, walls, outlines, path }: Laid) {
+  for (const [geometry, times] of [
+    [caps, 1],
+    [walls, 4],
+  ] as const) {
+    const mark = geometry.getAttribute("aMark") as BufferAttribute;
+    let k = 0;
+    outlines.forEach((v, i) => {
+      for (let n = 0; n < v.length * times; n++) mark.setY(k++, path.end[i]);
+    });
+    mark.needsUpdate = true;
   }
+}
+export function lay(
+  items: Put[],
+  L: number,
+  W: number,
+  steer?: Steer | null,
+): Laid {
+  const outlines = items.map((p) => turned(thin(p.vertices, 0.8)));
+  const X = (x: number) => (x - L / 2) / 1000,
+    Z = (y: number) => (W / 2 - y) / 1000;
+  const { path, lines } = track(items, outlines, L, W, steer),
+    { end } = path;
 
   const cap = {
       p: [] as number[],
@@ -205,18 +264,7 @@ export function lay(items: Put[], L: number, W: number): Laid {
     .setAttribute("aTint", attribute(wall.c, 3))
     .setAttribute("aMark", attribute(wall.m, 3));
   walls.setIndex(wallIndex);
-  const lines = new BufferGeometry()
-    .setAttribute("position", attribute(line.p, 3))
-    .setAttribute("aSide", attribute(line.n, 3))
-    .setAttribute("aWay", attribute(line.s, 1));
-  lines.setIndex(lineIndex);
-  return {
-    caps,
-    walls,
-    lines,
-    outlines,
-    path: { at: new Float32Array(at), length: s, end, order },
-  };
+  return { caps, walls, lines, outlines, path };
 }
 /** Position of the knife after `s` metres. */
 export function along({ at }: Path, s: number): [number, number] {

@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, FiniteFloat, StrictInt
 
-from . import cloth, tickets
+from . import cloth, cutting_path, replanning, tickets
 from . import jobs as work
 from .check import check_marker
 from .data import FINAL, SIZES, DataError, kit_areas, load, need
@@ -57,6 +57,8 @@ class Job:
     result: dict | None = None
     error: str = ""
     rev: int = 0
+    # For a job that plans a ticket again: which ticket, and what it said by then.
+    base: dict | None = None
 
 
 jobs: dict[str, Job] = {}
@@ -214,7 +216,8 @@ def inspect(req: Text):
     note = ""
     if skipped:
         note = f"Đơn hàng không có cỡ {', '.join(skipped)} nên phần mềm bỏ qua cỡ đó."
-    return dict(data=data, areas=kit_areas(data), note=note)
+    spare = [p for p in raw["pieces"] if p.get("size") in skipped]
+    return dict(data=data, areas=kit_areas(data), note=note, spare=spare)
 
 
 class Suggest(Strict):
@@ -335,6 +338,8 @@ def compute(job, settings, locks, start, stop, begin):
             out = work.solve_plan(job.data, settings, job.seconds, tell, cancel)
             for p in out["plans"]:
                 p["metrics"]["minutes"] = (time.monotonic() - begin) / 60
+        elif job.kind == "replan":
+            out = again(job, tell, cancel)
         else:
             out = work.solve_marker(
                 job.data, settings, job.ratio, locks, job.seconds, tell, cancel, start
@@ -389,27 +394,31 @@ def create(req: Run, request: Request):
             check_locks(data, req, ratio)
         if req.start:
             readable(data, req.start, req.settings)
+    job = Job(
+        id=uuid.uuid4().hex,
+        owner=owner,
+        kind=req.kind,
+        name=req.name,
+        data=data,
+        settings=req.settings.model_dump(),
+        seconds=req.seconds,
+        ratio=ratio or None,
+    )
+    return enqueue(job, req.settings, req.locks, req.start, begin)
+
+
+def enqueue(job, settings, locks=(), start=(), begin=None):
     with mutex:
         # A new request replaces the one this browser is still waiting for.
-        for job in [j for j in jobs.values() if j.owner == owner and j.id in live]:
-            end(job)
+        for old in [j for j in jobs.values() if j.owner == job.owner and j.id in live]:
+            end(old)
         if len(live) >= WAITING:
             raise HTTPException(429, "Máy đang bận. Thử lại sau ít phút.")
-        job = Job(
-            id=uuid.uuid4().hex,
-            owner=owner,
-            kind=req.kind,
-            name=req.name,
-            data=data,
-            settings=req.settings.model_dump(),
-            seconds=req.seconds,
-            ratio=ratio or None,
-        )
         jobs[job.id] = job
-        trim(owner)
+        trim(job.owner)
         stop = threading.Event()
         task = pool.submit(
-            compute, job, req.settings, req.locks, req.start, stop, begin
+            compute, job, settings, locks, start, stop, begin or time.monotonic()
         )
         live[job.id] = stop, task
     return dict(id=job.id)
@@ -467,7 +476,8 @@ def history(request: Request):
     rows = []
     with mutex:
         for j in jobs.values():
-            if j.owner != request.state.owner:
+            # A new plan for a ticket belongs to the history of that ticket.
+            if j.owner != request.state.owner or j.kind == "replan":
                 continue
             row = {
                 k: getattr(j, k)
@@ -520,12 +530,51 @@ def delete(key: str, request: Request):
     return dict(deleted=True)
 
 
+# --- The way of the knife ---------------------------------------------------
+
+
+class Head(Strict):
+    """Where the cutting head waits, in mm on the cloth, and whether it goes back."""
+
+    start: tuple[FiniteFloat, FiniteFloat] = (0, 0)
+    back: bool = False
+
+
+class Way(Check):
+    head: Head = Head()
+
+
+hands = threading.BoundedSemaphore(2)  # routes improved at the same time
+
+
+@app.post("/api/path")
+def way(req: Way):
+    """Routes of every marker of a valid plan. It takes a second or two per marker, and
+    markers that did not change are answered from memory. No job of the solver has to
+    wait or stop for it."""
+    need(isinstance(req.result, dict), "Thiếu sơ đồ cần tính đường cắt.")
+    need(all(abs(x) <= 1e6 for x in req.head.start), "Vị trí đầu dao quá xa bàn cắt.")
+    report = work.examine(load(req.data), req.result, req.settings, req.whole)
+    need(not report["errors"], "Sửa lỗi trên sơ đồ trước khi tính đường cắt.")
+    with hands:
+        return cutting_path.of_plan(req.result, req.head.start, req.head.back)
+
+
 # --- Cutting ticket for the phone -------------------------------------------
 
 
 class HandOver(Suggest):
     name: str = Field(min_length=1, max_length=200)
     result: dict
+    # Pieces of the sizes that are not in the order yet.
+    spare: list[dict] = Field([], max_length=2000)
+    head: Head = Head()
+
+
+def routes_of(result, head):
+    with hands:
+        found = cutting_path.of_plan(result, head["start"], head["back"])
+    return {str(m["marker_id"]): cutting_path.slim(m) for m in found["markers"]}
 
 
 @app.post("/api/tickets", status_code=201)
@@ -534,9 +583,147 @@ def hand_over(req: HandOver, request: Request):
     data = load(req.data)
     report = work.examine(data, req.result, req.settings)
     need(not report["errors"], "Chưa giao được. " + " ".join(report["errors"][:2]))
+    # Broken pieces of a size that nobody ordered must not stop the ticket.
+    spare = [
+        p
+        for p in req.spare
+        if p.get("size") in SIZES and p["size"] not in data["order"]
+    ]
     return tickets.issue(
-        request.state.owner, req.name, data, req.settings, req.result, report["metrics"]
+        request.state.owner,
+        req.name,
+        data,
+        req.settings,
+        req.result,
+        report["metrics"],
+        spare,
+        routes_of(req.result, req.head.model_dump()),
     )
+
+
+# --- The order changes while the table is cutting ----------------------------
+
+
+@app.get("/api/ticket/production")
+def production(request: Request):
+    """What was cut, by size and by spread, and every version of the plan."""
+    with tickets.lock:
+        return replanning.production(tickets.planner(request)[1])
+
+
+@app.get("/api/ticket/versions/{version}")
+def version(version: int, request: Request):
+    """The drawings of an older version, with the routes the table followed."""
+    with tickets.lock:
+        folder, state = tickets.planner(request)
+        return tickets.drawings(folder, state, version)
+
+
+@app.post("/api/ticket/impact")
+def impact(req: replanning.Change, request: Request):
+    """What the change does to every size and spread. Nothing is saved or solved."""
+    with tickets.lock:
+        folder, state = tickets.planner(request)
+        stored = tickets.drawings(folder, state)
+    return replanning.impact(state, full(stored), req)
+
+
+def full(stored):
+    need("patterns" in stored, "Phiếu này tạo từ bản cũ, thiếu rập. Hãy tạo phiếu mới.")
+    return stored
+
+
+@app.post("/api/ticket/replan", status_code=202)
+def replan(req: replanning.Again, request: Request):
+    """Plan what is left in the background, in the same queue as every other job."""
+    with tickets.lock:
+        folder, state = tickets.planner(request)
+        stored = tickets.drawings(folder, state)
+    # Wrong sizes and tables that are too short answer at once.
+    _, settings, data, _ = replanning.assess(state, full(stored), req)
+    job = Job(
+        id=uuid.uuid4().hex,
+        owner=request.state.owner,
+        kind="replan",
+        name=state["name"],
+        data=data,
+        settings=settings.model_dump(),
+        seconds=req.seconds,
+        base=dict(
+            ticket=folder.name,
+            revision=state["revision"],
+            version=state["version"],
+            cloth=state["cloth"],
+            order=req.wanted(),
+            limits=req.limits.model_dump(),
+        ),
+    )
+    return enqueue(job, settings)
+
+
+def again(job, tell, cancel):
+    folder = tickets.STORE / job.base["ticket"]
+    with tickets.lock:
+        try:
+            state = tickets.read(folder)
+        except HTTPException as e:
+            raise DataError(e.detail) from e
+        same(state, job.base)
+        stored = tickets.drawings(folder, state)
+    change = replanning.Change(order=job.base["order"], limits=job.base["limits"])
+    return replanning.solve(state, stored, change, job.seconds, tell, cancel)
+
+
+def same(state, base):
+    """A plan for the rest is right only while the table has not gone on."""
+    if any(state[k] != base[k] for k in ("revision", "version", "cloth")):
+        raise DataError(
+            "Tiến độ ở xưởng đã đổi trong lúc tính. Hãy tính lại từ tiến độ mới."
+        )
+
+
+@app.post("/api/ticket/apply")
+def put_into_force(req: replanning.Apply, request: Request):
+    """Make one of the solved ways the plan of the ticket. The code stays the same."""
+    with tickets.lock:
+        folder, state = tickets.planner(request)
+        if state["applied"] == [req.job, req.plan]:
+            # The answer to the first request was lost.
+            return replanning.production(state)
+        stored = tickets.drawings(folder, state)
+    with mutex:
+        job = own(req.job, request)
+        if not job.base or job.base["ticket"] != folder.name or not job.result:
+            raise HTTPException(422, "Phương án này không thuộc phiếu đang mở.")
+        base, plans = job.base, job.result["plans"]
+    need(req.plan < len(plans), "Không tìm thấy phương án.")
+    try:
+        same(state, {**base, "revision": req.revision})
+        same(state, base)
+    except DataError as e:
+        raise HTTPException(409, str(e)) from e
+    chosen, now = plans[req.plan], int(time.time())
+    new, plan = replanning.merged(
+        state, stored, chosen, base["order"], base["limits"], now
+    )
+    # Markers that stay keep their way. Only new ones are worked out.
+    old = stored.get("routes") or {}
+    ids = {str(m["marker_id"]) for m in new["markers"]}
+    fresh = [m for m in chosen["result"]["markers"] if str(m["marker_id"]) not in old]
+    head = next(iter(old.values()), dict(start=(0, 0), back=False))
+    made = routes_of(dict(chosen["result"], markers=fresh), head)
+    plan["routes"] = {k: v for k, v in {**old, **made}.items() if k in ids}
+    with tickets.lock:
+        folder, latest = tickets.planner(request)
+        if latest["applied"] == [req.job, req.plan]:
+            return replanning.production(latest)
+        if latest != state:
+            raise HTTPException(
+                409, "Tiến độ ở xưởng vừa đổi. Hãy tính lại từ tiến độ mới."
+            )
+        new["applied"] = [req.job, req.plan]
+        tickets.advance(folder, new, plan)
+        return replanning.production(new)
 
 
 MOBILE = ROOT / "mobile/dist"

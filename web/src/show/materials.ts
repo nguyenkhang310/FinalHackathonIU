@@ -357,6 +357,47 @@ void main() {
 }`,
   });
 }
+/** The way over the cloth without cutting: a wide line with a light edge.
+ * The shortest way beats like a lamp, about once a second. */
+export function trailMaterial(colour: string) {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    uniforms: {
+      uCut: { value: 0 },
+      uPixel: { value: 0.001 },
+      uGlow: { value: 1 },
+      uInk: { value: new Color(colour) },
+    },
+    vertexShader: `
+attribute vec3 aSide;
+attribute float aWay;
+uniform float uPixel;
+varying float vWay;
+varying float vSide;
+void main() {
+  vec4 p = modelMatrix * vec4(position, 1.);
+  float far = -(viewMatrix * p).z;
+  p.xz += aSide.xz * max(.006, uPixel * far * 3.4);
+  vWay = aWay;
+  vSide = aSide.y;
+  gl_Position = projectionMatrix * viewMatrix * p;
+}`,
+    fragmentShader: `
+uniform float uCut, uGlow;
+uniform vec3 uInk;
+varying float vWay;
+varying float vSide;
+void main() {
+  if (vWay > uCut) discard;
+  float side = abs(vSide);
+  vec3 c = mix(uInk, vec3(1.), smoothstep(.6, .74, side));
+  gl_FragColor = vec4(c, uGlow * (1. - smoothstep(.86, 1., side)));
+  #include <colorspace_fragment>
+}`,
+  });
+}
 /** What is left of a ply when the pieces are gone. */
 export function wasteTop(u: Shared, mask: Texture) {
   const m = new MeshStandardMaterial({

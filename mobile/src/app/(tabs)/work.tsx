@@ -15,13 +15,16 @@ import {
   Kits,
 } from "@/components/ui";
 import { Segments } from "@/components/segments";
-import { label, layersOf, number } from "@/lib/model";
+import { label, layersOf, number, stateOf } from "@/lib/model";
 export default function Work() {
   const {
     sheet: s,
     c,
     blocked,
     mark,
+    begin,
+    renewed,
+    seen,
     report,
     practice,
     show: open,
@@ -82,6 +85,18 @@ export default function Work() {
           {number(cut)} / {number(layers)} lớp vải
         </Txt>
       </View>
+      {renewed > 0 && (
+        <Card style={{ ...apart, paddingVertical: 12 }}>
+          <Icon name="refresh-outline" color={c.accent} />
+          <Txt size={15} style={{ flex: 1 }}>
+            Đơn hàng đã đổi. Đây là kế hoạch bản {renewed}. Bàn đã cắt được giữ
+            nguyên.
+          </Txt>
+          <Press label="Đã xem kế hoạch mới" onPress={seen}>
+            <Icon name="close" size={18} />
+          </Press>
+        </Card>
+      )}
       <Card style={{ paddingVertical: 6, gap: 8 }}>
         <Press
           label="Báo lỗi"
@@ -178,7 +193,9 @@ export default function Work() {
       />
       <Card style={{ paddingVertical: 0, paddingHorizontal: 12, gap: 0 }}>
         {targets.slice(current * 12, (current + 1) * 12).map((p, k) => {
-          const on = s.completed.includes(p.id),
+          const state = stateOf(s, p.id),
+            on = state === "done",
+            doing = state === "doing",
             m = s.markers.find((q) => q.marker_id === p.marker_id)!;
           return (
             <View key={p.id} style={{ ...line, gap: 5 }}>
@@ -226,6 +243,24 @@ export default function Work() {
                   </Txt>
                   <Kits ratio={m.ratio} />
                 </Press>
+                {!on && (
+                  <Press
+                    label={
+                      doing ? `Bỏ bắt đầu bàn ${p.id}` : `Bắt đầu bàn ${p.id}`
+                    }
+                    onPress={() => begin(p.id)}
+                    disabled={blocked}
+                    style={{ minHeight: 44, paddingHorizontal: 8 }}
+                  >
+                    <Txt
+                      size={15}
+                      weight="600"
+                      tone={doing ? c.green : c.accent}
+                    >
+                      {doing ? "Đang cắt" : "Bắt đầu"}
+                    </Txt>
+                  </Press>
+                )}
                 <Press
                   label={`Xem sơ đồ ${p.marker_id}`}
                   onPress={() => go(p.marker_id)}

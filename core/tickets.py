@@ -1,5 +1,8 @@
 """A cutting ticket: one checked plan for the person at the table. The code on the
-ticket opens that plan only, never the browser's jobs. Progress counts spreads."""
+ticket opens that plan only, never the browser's jobs. Progress counts spreads.
+
+When the order changes, the same ticket goes on with a new version of the plan. Spreads
+that were cut keep their numbers, so nothing is counted twice."""
 
 import gzip
 import hashlib
@@ -14,6 +17,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field, FiniteFloat, StrictInt
 
+from .data import SIZES
 from .jobs import Strict
 
 router = APIRouter()
@@ -23,6 +27,8 @@ STORE = Path(
     )
 )
 TTL, MINE, ALL = 86400, 15, 256
+VERSIONS = 40  # of one ticket
+HIDDEN = ("owner", "pieces", "settings", "versions", "file", "applied")
 lock = threading.RLock()
 
 
@@ -47,8 +53,9 @@ def save(folder, state):
 
 
 def remove(folder):
-    for name in ("status.json", "plan.gz", "status.tmp", "plan.tmp"):
-        (folder / name).unlink(missing_ok=True)
+    for name in ("status.*", "plan*.gz", "plan*.tmp"):
+        for path in folder.glob(name):
+            path.unlink(missing_ok=True)
     folder.rmdir()
 
 
@@ -57,16 +64,70 @@ def read(folder):
     if path.exists():
         state = json.loads(path.read_bytes())
         if state["expires"] > time.time():
-            return state
+            return grown(state)
         remove(folder)
     raise HTTPException(410, "Phiếu đã hết hạn hoặc bị thu hồi. Hãy quét mã mới.")
 
 
+def first_version(state):
+    keys = ("marker_id", "ratio", "length", "efficiency")
+    return dict(
+        version=1,
+        at=state["created"],
+        order=state["order"],
+        limits=state["settings"]["limits"],
+        strategy="first",
+        title="Kế hoạch ban đầu",
+        spreads=state["spreads"],
+        markers=[{k: m[k] for k in keys} for m in state["markers"]],
+        fabric=state["fabric"],
+        efficiency=state["efficiency"],
+    )
+
+
+def grown(state):
+    """Tickets from before the versions get what they lack."""
+    if "versions" not in state:
+        limits = dict(max_layers=None, max_sets=None, max_length=None)
+        state = {
+            "started": [],
+            "settings": dict(angles={}, limits=limits),
+            "sizes": list(state["order"]),
+            "file": "plan.gz",
+            "applied": None,
+            "cloth": None,
+            **state,
+            "version": 1,
+        }
+        state["versions"] = [first_version(state)]
+    return state
+
+
 def visible(state):
-    return {k: v for k, v in state.items() if k not in ("owner", "pieces")}
+    return {k: v for k, v in state.items() if k not in HIDDEN}
 
 
-def issue(owner, name, data, settings, result, metrics):
+def drawings(folder, state, version=None):
+    """The placements, patterns and knife routes of the plan, or of an older version."""
+    name = state["file"]
+    if version not in (None, state["version"]):
+        names = {v["version"]: v.get("file") for v in state["versions"]}
+        name = names.get(version)
+        if not name:
+            raise HTTPException(404, "Không có phiên bản này.")
+    stored = json.loads(gzip.decompress((folder / name).read_bytes()))
+    # Tickets from before the 3D view hold the placements only.
+    return stored if isinstance(stored, dict) else dict(placements=stored)
+
+
+def pack(plan):
+    plan = gzip.compress(json.dumps(plan).encode(), 1)
+    if len(plan) > 6 * 1024 * 1024:
+        raise HTTPException(413, "Kế hoạch quá lớn để chuyển sang điện thoại.")
+    return plan
+
+
+def issue(owner, name, data, settings, result, metrics, spare=(), routes=None):
     now = int(time.time())
     spreads = [
         dict(marker_id=m["marker_id"], layers=n)
@@ -89,15 +150,31 @@ def issue(owner, name, data, settings, result, metrics):
         spreads=[dict(id=i, **s) for i, s in enumerate(spreads, 1)],
         revision=0,
         completed=[],
+        started=[],
         issue="",
         issueAt=None,
         cloth=None,
+        version=1,
+        settings=dict(
+            angles=settings.rules()["angles"], limits=settings.limits.model_dump()
+        ),
+        # Sizes that can be added later, because their pattern is in the file.
+        sizes=[
+            s for s in SIZES if any(p["size"] == s for p in [*data["pieces"], *spare])
+        ],
+        file="plan.gz",
+        applied=None,
     )
+    state["versions"] = [first_version(state)]
     # The outlines at 0° let the app draw the finished garment.
-    plan = dict(placements=result["placements"], patterns=data["pieces"])
-    plan = gzip.compress(json.dumps(plan).encode(), 1)
-    if len(plan) > 6 * 1024 * 1024:
-        raise HTTPException(413, "Kế hoạch quá lớn để chuyển sang điện thoại.")
+    plan = pack(
+        dict(
+            placements=result["placements"],
+            patterns=data["pieces"],
+            spare=list(spare),
+            routes=routes or {},
+        )
+    )
     token = secrets.token_hex(24)
     with lock:
         STORE.mkdir(exist_ok=True, parents=True)
@@ -122,17 +199,19 @@ def issue(owner, name, data, settings, result, metrics):
 def show(request: Request, plan: bool = False):
     folder = folder_of(request)
     with lock:
-        out = visible(read(folder))
+        state = read(folder)
+        out = visible(state)
         if plan:
-            stored = json.loads(gzip.decompress((folder / "plan.gz").read_bytes()))
-            # Tickets from before the 3D view hold the placements only.
-            out |= stored if isinstance(stored, dict) else dict(placements=stored)
+            out |= drawings(folder, state)
+            out.pop("spare", None)
     return out
 
 
 class Progress(Strict):
     revision: StrictInt = Field(ge=0)
     completed: list[StrictInt] = Field(max_length=10000)
+    # Spreads on the table right now. Older apps do not send it.
+    started: list[StrictInt] | None = Field(None, max_length=10000)
     issue: str = Field(max_length=300)
     issueAt: StrictInt | None = Field(None, ge=0)
 
@@ -143,13 +222,23 @@ def progress(request: Request, change: Progress):
     with lock:
         state = read(folder)
         done = sorted(set(change.completed))
+        doing = state["started"] if change.started is None else change.started
+        doing = sorted(set(doing) - set(done))
         known = {s["id"] for s in state["spreads"]}
-        if len(done) != len(change.completed) or not known.issuperset(done):
+        if not known.issuperset(done + doing):
+            older = {s["id"] for v in state["versions"] for s in v["spreads"]}
+            if older.issuperset(done + doing):
+                raise HTTPException(
+                    409,
+                    f"Kế hoạch đã sang bản {state['version']}, có bàn không còn cắt "
+                    "nữa. Hãy tải lại phiếu.",
+                )
+        if len(done) != len(change.completed) or not known.issuperset(done + doing):
             raise HTTPException(422, "Danh sách bàn trải không khớp phiếu cắt.")
         note, at = change.issue.strip(), change.issueAt
         if at is not None and (not note or at >= state["pieces"]):
             raise HTTPException(422, "Vị trí mảnh không khớp báo lỗi.")
-        new = dict(completed=done, issue=note, issueAt=at)
+        new = dict(completed=done, started=doing, issue=note, issueAt=at)
         if all(state[k] == v for k, v in new.items()):
             # A retry after a lost answer must not count twice.
             return visible(state)
@@ -184,11 +273,30 @@ def cloth(request: Request, seen: Cloth):
         return visible(state)
 
 
+def planner(request):
+    """The folder and state of a ticket, for the browser that made it."""
+    folder = folder_of(request)
+    state = read(folder)
+    if state["owner"] != digest(request.state.owner):
+        raise HTTPException(403, "Chỉ trình duyệt tạo phiếu mới thay đổi được phiếu.")
+    return folder, state
+
+
 @router.delete("/api/ticket")
 def revoke(request: Request):
-    folder = folder_of(request)
     with lock:
-        if read(folder)["owner"] != digest(request.state.owner):
-            raise HTTPException(403, "Chỉ trình duyệt tạo phiếu mới thu hồi được.")
+        folder, _ = planner(request)
         remove(folder)
     return dict(revoked=True)
+
+
+def advance(folder, state, plan):
+    """Save a new version. The old drawings stay next to the new ones, and the ticket
+    turns to the new ones in a single step."""
+    if len(state["versions"]) > VERSIONS:
+        raise HTTPException(429, "Phiếu đã đổi quá nhiều lần. Hãy tạo phiếu mới.")
+    name = f"plan-{state['version']}.gz"
+    write(folder / name, pack(plan))
+    state["versions"][-2]["file"] = state["file"]
+    state["file"], state["expires"] = name, int(time.time()) + TTL
+    save(folder, state)

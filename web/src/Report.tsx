@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Printer } from "lucide-react";
 import {
   bare,
@@ -25,6 +25,7 @@ export function Report({
   metrics,
   suggested,
   title,
+  children,
 }: {
   source: Source;
   settings: Settings;
@@ -32,6 +33,8 @@ export function Report({
   metrics: Metrics;
   suggested: Suggested;
   title: string;
+  /** Stands after the numbers of the plan. */
+  children?: ReactNode;
 }) {
   const { order, W } = source.data,
     { margin } = settings;
@@ -96,6 +99,7 @@ export function Report({
         <PlanTable metrics={metrics} order={order} />
         <Proposed suggested={suggested} settings={settings} />
         <Indicators metrics={metrics} />
+        {children}
         {markers.map((m, i) => (
           <section className="report-marker" key={m.marker_id}>
             <h2>

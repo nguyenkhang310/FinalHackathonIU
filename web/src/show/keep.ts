@@ -1,9 +1,9 @@
 // One stage serves every visit to the 3D view. It is made ready while nobody
 // waits for it, so opening the view only has to show it.
-import type { Piece, Ratio } from "../domain";
+import type { Head, Piece, Ratio, Route } from "../domain";
 import type { Swatch } from "./fabric";
 import { fetchHall } from "./hall";
-import type { Put } from "./parts";
+import type { Put, Steer } from "./parts";
 import { central, Stage, type Play } from "./stage";
 
 export type Film = {
@@ -16,13 +16,26 @@ export type Film = {
     ratio: Ratio;
     items: Put[];
   }[];
+  /** The ways of the knife that are known, by number of the marker. */
+  routes?: Record<
+    string,
+    Head & { before?: Tour; after: Tour } // without `before` a plain zigzag
+  >;
 };
+type Tour = Pick<Route, "order" | "entry">;
+/** Colours of the moves without cutting. The shortest way is red and beats. */
+export const trails = { before: "#e8590c", after: "#ff1020" };
 export const calm = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const kitsOf = (items: Put[]) =>
   new Map(items.map((p) => [p.set_id, p.size]));
 
-export function playOf(film: Film, at: number, layers: number): Play {
+export function playOf(
+  film: Film,
+  at: number,
+  layers: number,
+  old = false,
+): Play {
   const gives: Ratio = {};
   for (const m of film.markers)
     for (const [size, n] of Object.entries(m.ratio)) {
@@ -30,7 +43,23 @@ export function playOf(film: Film, at: number, layers: number): Play {
       gives[s] = (gives[s] ?? 0) + n! * m.spreads.reduce((a, b) => a + b, 0);
     }
   const { W, order, pieces } = film;
-  return { W, order, pieces, items: film.markers[at].items, layers, gives };
+  const { marker_id, items } = film.markers[at];
+  const way = film.routes?.[marker_id],
+    tour = old ? way?.before : way?.after;
+  return {
+    ...{ W, order, pieces, items, layers, gives },
+    steer: way && tour ? steerOf(way, tour) : null,
+    idle: way && trails[old ? "before" : "after"],
+    beats: !!way && !old,
+  };
+}
+
+// The stage tells by identity whether the way is still the same.
+const steers = new WeakMap<Tour, Steer>();
+function steerOf({ start, back }: Head, tour: Tour) {
+  let s = steers.get(tour);
+  if (!s) steers.set(tour, (s = { ...tour, start, back }));
+  return s;
 }
 
 let kept: Stage | null = null;

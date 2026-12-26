@@ -11,11 +11,12 @@ import { AppState, AccessibilityInfo, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 import { readTheme, saveTheme } from "./theme";
 import { persist, restore } from "./storage";
-import { receive, tellWidth, TicketError, update } from "./client";
+import { peek, receive, tellWidth, TicketError, update } from "./client";
 import {
   keepSnapshot,
   kitsOf,
   nextProgress,
+  nextStart,
   tokenOf,
   viewOf,
   whole,
@@ -85,6 +86,7 @@ const useController = () => {
   const [picked, setPicked] = useState<number | null>(null);
   const [centerAt, setCenterAt] = useState<number | null>(null);
   const [draftAt, setDraftAt] = useState<number | null>(null);
+  const [renewed, setRenewed] = useState(0);
   const select = useCallback(
     (id: number | null, position: number | null = null) => {
       setCenterAt(null);
@@ -196,6 +198,25 @@ const useController = () => {
       }),
     [save, transact],
   );
+  // The office may change the order while the app is open.
+  const look = useCallback(async () => {
+    const { ticket: code, pending: unsent, sheet: old } = current.current;
+    if (!code || unsent || active.current) return;
+    try {
+      const seen = await peek(code);
+      if ((seen.version ?? 1) === (old.version ?? 1)) return;
+      if (await sync()) {
+        const now = current.current.sheet;
+        setRenewed(now.version ?? 1);
+        show(now.markers[0].marker_id);
+        setDraftAt(null);
+        feedback();
+      }
+    } catch (e) {
+      if (e instanceof TicketError && e.status === 410) setExpired(true);
+      // Without a network the next look tries again.
+    }
+  }, [show, sync]);
   const reset = () =>
     transact(async () => {
       await save(demo());
@@ -266,6 +287,13 @@ const useController = () => {
     );
     return () => clearTimeout(timer);
   }, [ticket, sheet.expires, expired]);
+  useEffect(() => {
+    if (!ticket || pending || expired || conflict) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void look();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [ticket, pending, expired, conflict, look]);
   const blocked = busy || expired || conflict;
   return {
     sheet,
@@ -300,6 +328,10 @@ const useController = () => {
     blocked,
     reload: () => open(ticket, true),
     mark: (id: number) => sync(nextProgress(sheet, id)),
+    begin: (id: number) => sync(nextStart(sheet, id)),
+    /** The version that has just replaced the plan on the screen, or 0. */
+    renewed,
+    seen: () => setRenewed(0),
     measured: (width: number | null) =>
       transact(async () => {
         const now = current.current;
@@ -310,6 +342,7 @@ const useController = () => {
     report: (issue: string, at: number | null) =>
       sync({
         completed: sheet.completed,
+        started: sheet.started ?? [],
         revision: sheet.revision,
         issue: issue.trim(),
         issueAt: issue.trim() ? at : null,

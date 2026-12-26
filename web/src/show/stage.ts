@@ -28,6 +28,7 @@ import {
   PMREMGenerator,
   Raycaster,
   Scene,
+  ShaderMaterial,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -54,12 +55,22 @@ import {
   clothSide,
   clothTop,
   lineMaterial,
+  trailMaterial,
   plyDepth,
   printed,
   shared,
   wasteTop,
 } from "./materials";
-import { along, lay, tile, type Laid, type Put } from "./parts";
+import {
+  along,
+  lay,
+  retime,
+  tile,
+  track,
+  type Laid,
+  type Put,
+  type Steer,
+} from "./parts";
 import { cutPly, wholePly } from "./plies";
 import { Threads } from "./threads";
 
@@ -71,6 +82,12 @@ export type Play = {
   layers: number;
   /** Products of each size this spread gives. */
   gives: Ratio;
+  /** The way of the knife. Without one it goes in a plain zigzag. */
+  steer?: Steer | null;
+  /** The colour of its moves without cutting. */
+  idle?: string;
+  /** The line of these moves gets brighter and darker all the time. */
+  beats?: boolean;
 };
 export const phases = [
   ["Trải vải", 10],
@@ -242,6 +259,7 @@ export class Stage {
   private moved = false;
 
   private play!: Play;
+  private moves?: Mesh<BufferGeometry, ShaderMaterial>;
   private laid!: Laid;
   private L = 6;
   private W = 1.5;
@@ -409,7 +427,24 @@ export class Stage {
       old.layers === play.layers &&
       JSON.stringify(old.gives) === JSON.stringify(play.gives)
     ) {
-      // The same table as last time.
+      // The same table as last time, perhaps with another way of the knife.
+      if (old.steer !== play.steer || old.idle !== play.idle) {
+        this.play = play;
+        const { outlines } = this.laid;
+        const next = track(
+          play.items,
+          outlines,
+          this.L * 1000,
+          play.W,
+          play.steer,
+        );
+        this.laid = { ...this.laid, ...next };
+        retime(this.laid);
+        this.lines.geometry = this.mine(next.lines);
+        this.drive();
+        this.trail();
+        this.dirty = true;
+      }
       this.wear(swatch);
       this.choose(kit);
       return;
@@ -422,8 +457,8 @@ export class Stage {
     const long = Math.max(...play.items.map((p) => box(p.vertices).x1));
     this.L = long / 1000;
     this.ply = Math.min(0.0013, 0.11 / this.N);
-    this.laid = lay(play.items, long, play.W);
-    const { caps, walls, lines, path } = this.laid;
+    this.laid = lay(play.items, long, play.W, play.steer);
+    const { caps, walls, lines } = this.laid;
     [caps, walls, lines].forEach((g) => this.mine(g));
     this.look.uPly.value = this.ply;
     this.look.uHigh.value = this.high;
@@ -495,23 +530,70 @@ export class Stage {
               Math.round(1 + (this.N - 1) * (j / (K - 1)) ** 2.2),
             ),
       );
-    // The knife starts at a real pace and gathers speed until all is cut.
-    const T = phases[2][1] * 0.94,
-      slow = Math.min(0.32, path.length / T);
-    let lo = 1e-6,
-      hi = 6;
-    for (let i = 0; i < 60; i++) {
-      const k = (lo + hi) / 2;
-      if ((slow / k) * (Math.exp(k * T) - 1) < path.length) lo = k;
-      else hi = k;
-    }
-    this.rate = { a: slow / lo, k: lo };
+    this.drive();
+    this.trail();
     this.dress(swatch);
     this.gather(kit);
     this.now = { ...this.shotAt(this.time) };
     // All shaders now, so that no scene stutters when it begins.
     this.renderer.compile(this.scene, this.camera);
     this.dirty = true;
+  }
+  /** The knife starts at a real pace and gathers speed until all is cut. */
+  private drive() {
+    const { length } = this.laid.path,
+      T = phases[2][1] * 0.94,
+      slow = Math.min(0.32, length / T);
+    let lo = 1e-6,
+      hi = 6;
+    for (let i = 0; i < 60; i++) {
+      const k = (lo + hi) / 2;
+      if ((slow / k) * (Math.exp(k * T) - 1) < length) lo = k;
+      else hi = k;
+    }
+    this.rate = { a: slow / lo, k: lo };
+  }
+  /** A line over the cloth where the knife moves without cutting. */
+  private trail() {
+    if (this.moves) this.world.remove(this.moves);
+    this.moves = undefined;
+    const { path } = this.laid;
+    this.canvas.dataset.order = path.order.join(" ");
+    if (!this.play.idle) return;
+    const at: number[] = [],
+      side: number[] = [],
+      way: number[] = [],
+      index: number[] = [];
+    for (const [x0, z0, x1, z1, from, to] of path.idle) {
+      const l = Math.hypot(x1 - x0, z1 - z0);
+      if (l < 1e-6) continue;
+      const nx = -(z1 - z0) / l,
+        nz = (x1 - x0) / l,
+        n = way.length;
+      for (const [x, z, s] of [
+        [x0, z0, from],
+        [x1, z1, to],
+      ])
+        for (const k of [1, -1]) {
+          at.push(x, 0, z);
+          side.push(nx * k, k, nz * k);
+          way.push(s);
+        }
+      index.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
+    }
+    const numbers = (a: number[], n: number) =>
+      new BufferAttribute(new Float32Array(a), n);
+    const shape = this.mine(new BufferGeometry())
+      .setAttribute("position", numbers(at, 3))
+      .setAttribute("aSide", numbers(side, 3))
+      .setAttribute("aWay", numbers(way, 1));
+    shape.setIndex(index);
+    this.moves = new Mesh(shape, this.mine(trailMaterial(this.play.idle)));
+    this.moves.position.y = this.high + 0.003;
+    this.moves.renderOrder = 4;
+    this.moves.frustumCulled = false;
+    this.moves.visible = false;
+    this.world.add(this.moves);
   }
   private get high() {
     return this.N * this.ply;
@@ -1357,8 +1439,25 @@ export class Stage {
     line.uShow.value = edge;
     line.uCut.value = this.time >= begins[2] ? s : -1;
     const [hx, hz] = this.tip(s);
-    const work =
-      this.time >= begins[2] && !cut && s < this.laid.path.length - 1e-6;
+    const cutting =
+        this.time >= begins[2] && !cut && s < this.laid.path.length - 1e-6,
+      // The blade leaves the cloth between two pieces, while the eye can follow.
+      lifted =
+        cutting &&
+        !!this.play.steer &&
+        this.rate.k * (s + this.rate.a) < 1.5 &&
+        this.laid.path.idle.some((m) => s >= m[4] && s < m[5]),
+      work = cutting && !lifted;
+    if (this.moves) {
+      // The line follows the knife.
+      this.moves.visible = cutting;
+      const { uCut, uGlow } = this.moves.material.uniforms;
+      uCut.value = s;
+      uGlow.value =
+        this.play.beats && !this.calm
+          ? 0.58 + 0.42 * Math.cos(this.clock * Math.PI * 2.4)
+          : 1;
+    }
     const rest = half + 0.62,
       come = smooth(0.8, 1, this.at(1)),
       go = smooth(0.94, 1, this.at(2)) || (cut ? 1 : 0);
@@ -1370,7 +1469,7 @@ export class Stage {
       gz = this.time < begins[2] ? az * come : hz * (1 - go);
     this.gantry.position.x = gx;
     this.gantry.visible = this.time >= begins[1] - 0.6;
-    this.head.position.set(0, H + (work ? 0 : 0.05), gz);
+    this.head.position.set(0, H + (work ? 0 : lifted ? 0.022 : 0.05), gz);
     // The blade goes up and down and looks where it cuts.
     const [bx, bz] = along(this.laid.path, Math.max(0, s - 0.012)),
       [fx, fz] = along(this.laid.path, s + 0.012);
@@ -1925,6 +2024,7 @@ export class Stage {
       this.dirty = true;
     }
     this.staff(this.calm ? 0 : dt);
+    if (!this.calm && this.play.beats && this.moves?.visible) this.dirty = true;
     // Somebody who breathes needs new pictures. A still table does not.
     if (!this.calm && this.hall.operator.root.visible) this.dirty = true;
     this.aim();
@@ -2020,6 +2120,9 @@ export class Stage {
     camera.updateMatrixWorld();
     this.materials.line.uniforms.uPixel.value =
       this.pixel / this.renderer.getPixelRatio();
+    if (this.moves)
+      this.moves.material.uniforms.uPixel.value =
+        this.materials.line.uniforms.uPixel.value;
     // The sun covers what the camera sees, no more.
     const half = MathUtils.clamp(now.far * 0.6, 1.3, this.L * 0.62 + 1);
     const s = this.sun;
