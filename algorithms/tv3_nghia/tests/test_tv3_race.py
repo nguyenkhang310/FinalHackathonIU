@@ -258,6 +258,18 @@ def test_programs_are_used_as_soon_as_they_are_compiled(compiler, no_start):
     probe.solve(*order(), "one_way", 30, cancel=lambda: bool(log("nest")))
 
 
+def test_missing_program_is_compiled_from_a_source_without_a_date(
+    compiler, tmp_path, monkeypatch
+):
+    """Files from an archive can be dated 0, like a program that is not there."""
+    compiler(0, place=GOOD, nest="wait()")
+    monkeypatch.setattr(algorithm, "HERE", tmp_path)  # the real headers have a date
+    for source in algorithm.SOURCES.values():
+        os.utime(source, (0, 0))
+    assert not algorithm.programs()
+    assert all(p.exists() for p in algorithm.build().values())
+    assert len(algorithm.programs()) == 2
+
 def test_start_helps_out_while_compiling(compiler):
     start.build()
     compiler(8, place=GOOD)
