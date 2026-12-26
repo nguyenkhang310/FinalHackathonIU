@@ -29,6 +29,15 @@ def build(name):
     getattr(importlib.import_module(module), "build", lambda: None)()
 
 
+def planner(name, data, limits, margin=None):
+    """The make_plans of an algorithm that plans this order itself, otherwise None."""
+    try:
+        own = importlib.import_module(f"algorithms.{name}.plan")
+    except ModuleNotFoundError:
+        return None
+    return own.make_plans if own.takes(data, limits, margin) else None
+
+
 def goes_on(nest_marker):
     """True for an algorithm that can go on from a marker instead of a new one."""
     return "start" in inspect.signature(nest_marker).parameters
@@ -123,4 +132,4 @@ def same(a, b):
     )
 
 
-__all__ = ["MEMBERS", "algorithm", "build", "goes_on", "run", "sets_of"]
+__all__ = ["MEMBERS", "algorithm", "build", "goes_on", "planner", "run", "sets_of"]

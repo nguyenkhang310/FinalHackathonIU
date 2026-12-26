@@ -1,0 +1,408 @@
+"""TV3: a cutting plan made of many small markers, exact to the order. For limits that
+leave no room for large ones, where core.plan has few plans to compare.
+
+A marker of up to five kits nests well in seconds, and two runs of the same marker differ
+by as much as two ratios of sizes do. So the planner nests many small ratios side by side,
+one process each, and an integer program picks the ones that fill the order with the least
+cloth: every ratio is a column, one layer of it gives its kits and costs its length. The
+ratios that nearly made it get another try, and the rest of the time goes to the markers
+of the best plan."""
+
+import functools
+import itertools
+import math
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
+
+from core.check import TOL, validate
+from core.data import kit_areas
+from core.metrics import metrics
+from core.nest import run
+from core.plan import MAX_LAYERS, split
+
+from .algorithm import worker_count
+
+ROOM = 4  # with this many kits on a marker, core.plan does as well with less work ...
+CAUTIOUS = 0.75  # ... which counts on this efficiency when markers must fit on a table
+COLUMNS = 130  # ratios to choose from: up to five kits of four sizes
+PIECES = 250  # on a marker, unless that is less than FEW kits
+FEW, MOST = 5, 24  # kits on the largest marker
+# Core seconds for one try at a marker of 100 pieces. With more time both the tries and
+# their number grow: 80 seconds each when there are 1200 in all.
+SHORT, LONG, ALL = 20, 80, 1200
+TRIES = 10  # at least, so a short time makes every try shorter
+TEAM = 4  # processes that share a marker find more than single ones
+WAIT = 15  # seconds that a team needs at least, a smaller one takes longer
+GO_ON = 0.3  # share of the time to go on with the markers of the best plan
+CHOICE = 3  # plans to choose from, and markers of one ratio that are kept for them
+LAST = 2.0  # seconds kept back to choose, check and measure the plans ...
+LATE = 0.1  # ... but no more than this share of the time
+# Cloth over the area of the pieces before anything is nested: by the number of kits.
+LOOSE, ENDS, HARD = 1.2, 0.13, 0.002
+WIDE = 0.01  # how much two ratios of as many kits differ
+NOISE = 0.01  # how much two tries at one marker differ
+LEVEL, KIND = 0.05, 0.02  # how far that guess may be off: for all, by kits or sizes
+SETUP = 0.0005  # one more marker has to save this share of the fabric
+# Until the end it has to save more: the time is shared by all markers of the plan.
+SHARE = 0.002
+POOL = 60  # columns the integer program looks at
+MARKERS = 6  # in a plan at most
+
+class Pool:
+    """The ratios, the best marker of each so far, and the plans made of them."""
+
+    def __init__(self, data, limits, margin):
+        self.order, self.table = data["order"], limits.get("max_length") or math.inf
+        self.want = np.array(list(self.order.values()), float)
+        area, width = kit_areas(data), data["W"] - margin["bottom"] - margin["top"]
+        self.area = np.array([area[s] for s in self.order]) / width
+        count, reach = ({s: 0 for s in self.order} for _ in range(2))
+        for p in data["pieces"]:
+            if (s := p["size"]) in count:
+                count[s] += p["quantity"]
+                reach[s] = max(reach[s], float(np.ptp([x for x, _ in p["vertices"]])))
+        most, n = 1, len(self.order)
+        while math.comb(most + 1 + n, n) - 1 <= COLUMNS:
+            most += 1
+        most = min(most, MOST, max(FEW, PIECES // max(count.values())))
+        most = int(min(most, limits.get("max_sets") or most))
+        high = [range(int(min(most, q)) + 1) for q in self.want]
+        kits = [k for k in itertools.product(*high) if 1 <= sum(k) <= most]
+        self.kits = np.array(kits, float)
+        self.pieces = self.kits @ np.array([count[s] for s in self.order], float)
+        self.ideal = self.kits @ self.area
+        with np.errstate(divide="ignore", invalid="ignore"):
+            top = np.where(self.kits > 0, self.want // np.maximum(self.kits, 1), np.inf)
+        self.top = top.min(1)  # layers that the order allows
+        kits = self.kits.sum(1)
+        # No marker is shorter than its longest piece.
+        reach = ((self.kits > 0) * np.array(list(reach.values()))).max(1)
+        self.guess = LOOSE * self.ideal * (1 + ENDS / kits**1.5 + HARD * kits)
+        self.guess = np.maximum(self.guess, reach)
+        self.long = (self.guess > self.table) & (kits > 1)  # most likely
+        # The best markers of every ratio, and how often it was tried or is on its way.
+        self.done, self.tries = {}, np.zeros(len(self.kits), int)
+        self.busy, self.ready = [], False  # ratios being nested; enough plans are there
+        self.seen, self.rng = [], np.random.default_rng(0)  # (ratio, log of the cloth)
+        same = kits[:, None] == np.unique(kits)
+        self.traits = np.hstack([np.ones((len(kits), 1)), same, self.kits / kits[:, None]])
+        self.trust = np.full(self.traits.shape[1], KIND**2)
+        self.trust[0] = LEVEL**2
+        self.floor = np.maximum(self.ideal, reach)
+        self.bad = self.floor > self.table
+        self.final = np.zeros(len(self.kits), bool)  # as short as can be
+
+    def named(self, i):
+        pairs = zip(self.order, self.kits[i].astype(int).tolist(), strict=True)
+        return {s: n for s, n in pairs if n}
+
+    def queue(self, first=3):
+        """The ratios of a few whole plans by the guess, so that there soon is one."""
+        out = []
+        for _ in range(first):
+            cost = self.guess * np.exp(WIDE * self.rng.standard_normal(len(self.guess)))
+            cost[self.bad | self.long] = math.inf
+            for _, plan in self.plans(1, cost, SHARE):
+                out += sorted(plan, key=lambda i: -plan[i] * self.ideal[i])
+        return [int(i) for i in dict.fromkeys(out)]
+
+    def learn(self, i, out):
+        self.busy.remove(i)
+        if out["ok"]:
+            self.seen.append((i, math.log(out["length"] / self.ideal[i])))
+            markers = self.done.setdefault(i, [])
+            if all(out["placements"] != m["placements"] for m in markers):
+                markers.append(out)
+                markers.sort(key=lambda marker: marker["length"])
+            del markers[CHOICE:]
+            best = markers[0]["length"]
+            self.final[i] = best <= self.floor[i] + TOL and self.tries[i] >= CHOICE
+        elif i not in self.done and self.kits[i].sum() > 1:
+            # One kit has no smaller marker to fall back on, so it gets all the time.
+            self.bad |= (self.kits >= self.kits[i]).all(1)
+            self.bad[list(self.done)] = False
+
+    def expect(self):
+        """Mean and deviation of the log of the cloth, over the area of the pieces, for
+        the next try at every ratio. Learned from all tries: some orders nest best with
+        two kits on a marker, others with five."""
+        guess = np.log(self.guess / self.ideal)
+        if not self.seen:
+            return guess, np.full(len(guess), math.hypot(LEVEL, WIDE, NOISE))
+        at, got = np.array([i for i, _ in self.seen]), np.array([y for _, y in self.seen])
+        rows = self.traits[at]
+        cross = self.trust[:, None] * rows.T
+        spread = rows @ cross + (WIDE**2 + NOISE**2) * np.eye(len(at))
+        gain = np.linalg.solve(spread, cross.T).T
+        mean = guess + self.traits @ (gain @ (got - guess[at]))
+        left = np.diag(self.trust) - gain @ cross.T
+        wide = np.einsum("ij,jk,ik->i", self.traits, left, self.traits) + WIDE**2
+        # What this very ratio has shown.
+        many = np.bincount(at, minlength=len(mean))
+        off = np.bincount(at, got - mean[at], len(mean)) / np.maximum(many, 1)
+        own = np.where(many, WIDE**2 / (WIDE**2 + NOISE**2 / np.maximum(many, 1)), 0)
+        wide = np.where(many, WIDE**2 * (1 - own), wide)
+        return mean + own * off, np.sqrt(wide + NOISE**2)
+
+    def layers(self, cost):
+        """Layers of every ratio in the best plan, None when the order can not be made."""
+        out = np.zeros(len(cost))
+        for _, plan in self.plans(1, cost, SHARE):
+            out[list(plan)] = list(plan.values())
+        return out if out.any() else None
+
+    def enough(self):
+        """The nested markers make as many plans as the user wants to see."""
+        self.ready = self.ready or len(self.plans(CHOICE)) >= CHOICE
+        return self.ready
+
+    def missing(self, cost):
+        """The ratio that the first of the best plans still lacks, None when there is
+        none."""
+        for _, plan in self.plans(CHOICE, cost, SHARE):
+            lacks = [i for i in plan if i not in self.done and i not in self.busy]
+            if lacks:
+                return max(lacks, key=lambda i: plan[i] * self.ideal[i] / (1 + self.tries[i]))
+        return None
+
+    def pick(self, left):
+        """The ratio to nest next, when there is time for `left` more. The dice say how
+        long the next try at some ratios may come out. Of those that would then be in the
+        best plan, the one with the most cloth is it. None when nothing can get shorter."""
+        cost = self.lengths()
+        now = self.layers(cost)
+        if now is None:
+            return None
+        if not self.enough():
+            if (i := self.missing(cost)) is not None:
+                return i
+            self.ready = not self.busy and bool(self.plans(1))  # the limits allow no more
+        mean, wide = self.expect()
+        dice = self.ideal * np.exp(mean + wide * self.rng.standard_normal(len(mean)))
+        some = np.zeros(len(mean), bool)
+        some[self.rng.permutation(len(mean))[: max(left, 8)]] = True
+        off = self.bad | self.final | ~(some | (now > 0))
+        dice[off | (dice > self.table)] = math.inf
+        then = self.layers(np.minimum(cost, dice))
+        hope = np.zeros(1) if then is None else then * self.ideal * (dice < cost)
+        if not hope.any():
+            hope = now * self.ideal / (1 + self.tries) * ~self.final
+        return int(np.argmax(hope)) if hope.any() else None
+
+    def lengths(self, measured=False):
+        out = np.full(len(self.kits), math.inf) if measured else 1.1 * self.guess
+        out[self.bad | self.long] = math.inf
+        for i, markers in list(self.done.items()):
+            out[i] = markers[0]["length"]
+        return out
+
+    def prices(self, cost, use):
+        """Reduced costs of the columns, as a share of their own length."""
+        loose = linprog(cost[use], A_eq=self.kits[use].T, b_eq=self.want)
+        if loose.x is None:
+            return None
+        return 1 - self.kits[use] @ loose.eqlin.marginals / cost[use]
+
+    def plans(self, count, cost=None, setup=SETUP, most=None):
+        """[(fabric, {ratio: layers})], the best first, all with other ratios. `cost` is
+        the length of every ratio, those of the nested markers when there is none, and
+        `most` a limit on the layers of some."""
+        cost, out = self.lengths(True) if cost is None else cost, []
+        use = np.flatnonzero(cost < math.inf)
+        if len(use) > POOL:
+            more = self.prices(cost, use)
+            if more is None:
+                return []
+            keep = np.argsort(more, kind="stable")[:POOL]
+            use = np.union1d(use[keep], use[self.kits[use].sum(1) == 1])
+        if not len(use):
+            return []
+        n, kits, top = len(use), self.kits[use], self.top.copy()
+        for i, layers in (most or {}).items():
+            top[i] = layers
+        top = top[use]
+        unit = float(self.want @ self.area)
+        no, yes, each = np.zeros(n), np.ones(n), np.eye(n)
+        # Layers x of every ratio, and y = 1 when x > 0.
+        rules = [
+            LinearConstraint(np.hstack([kits.T, 0 * kits.T]), self.want, self.want),
+            LinearConstraint(np.hstack([each, -np.diag(top)]), -np.inf, 0),
+            LinearConstraint(np.hstack([each, -each]), 0, np.inf),
+            LinearConstraint(np.hstack([no, yes]), 1, max(MARKERS, len(self.order))),
+        ]
+        while len(out) < count:
+            found = milp(
+                np.hstack([cost[use] / unit, setup * yes]),
+                integrality=np.ones(2 * n),
+                bounds=Bounds(0, np.hstack([top, yes])),
+                constraints=rules,
+                options=dict(time_limit=1, mip_rel_gap=2e-4),
+            )
+            if found.x is None:
+                break
+            x = np.round(found.x[:n]).astype(int)
+            plan = {int(use[k]): int(x[k]) for k in np.flatnonzero(x)}
+            out.append((sum(cost[i] * m for i, m in plan.items()), plan))
+            row = np.hstack([no, np.where(x > 0, 1, -1)])
+            rules.append(LinearConstraint(row, -np.inf, len(plan) - 1))
+        return out
+
+def takes(data, limits, margin=None):
+    """Is this an order for small markers? Yes when the limits allow no others, and when
+    it has one size: then the number of kits decides, and all of them can be tried."""
+    width = data["W"] - sum((margin or {}).values())
+    kit = max(kit_areas(data)[s] for s in data["order"]) / width / CAUTIOUS
+    fit = (limits.get("max_length") or math.inf) / kit
+    return len(data["order"]) == 1 or min(limits.get("max_sets") or fit, fit) < ROOM
+
+def make_plans(
+    data,
+    nest_marker,
+    limits=None,
+    mode="free",
+    angles=None,
+    margin=None,
+    seconds=60,
+    count=3,
+    cancel=None,
+):
+    """Like core.plan.make_plans: at least `count` plans when the limits allow, the one
+    with the least fabric first. `nest_marker` also takes `workers` and `seed`."""
+    begin = time.monotonic()
+    cancel = cancel or (lambda: False)
+    limits = {k: v for k, v in (limits or {}).items() if v}
+    margin = {"bottom": 0, "top": 0, **(margin or {})}
+    pool, lanes = Pool(data, limits, margin), worker_count()
+    last = min(LAST, LATE * seconds)
+    end = begin + seconds - last
+
+    def nest(i, budget, workers=1, start=None):
+        with lock:
+            seed = int(pool.tries[i])
+            pool.tries[i] += 1
+            pool.busy.append(i)
+        out = run(
+            functools.partial(nest_marker, workers=workers, seed=seed),
+            data,
+            pool.named(i),
+            mode,
+            angles,
+            margin,
+            limits.get("max_length"),
+            seconds=max(0.5, budget),
+            cancel=cancel,
+            start=start,
+        )
+        with lock:
+            pool.learn(i, out)
+
+    lock, queue = threading.RLock(), pool.queue()
+    if not queue:
+        return []
+    work, close = (1 - GO_ON) * (seconds - last) * lanes, end - GO_ON * seconds
+    each = min(
+        max(SHORT, LONG * math.sqrt(work / ALL)),
+        work / TRIES / (pool.pieces[queue].mean() / 100),
+    )
+    size = each * pool.pieces / 100  # core seconds for one try
+    team = max(1, min(TEAM, lanes, int(size[queue].mean() / WAIT)))
+    teams = [team + (k < lanes % team) for k in range(lanes // team)]
+
+    def left():
+        """Until the markers of the best plan are pressed. While there are too few plans,
+        nothing else is worth the time."""
+        return (close if pool.enough() else end) - time.monotonic()
+
+    def lane(workers):
+        while not cancel():
+            with lock:
+                if (rest := left()) <= 0.5:
+                    return
+                while queue and pool.bad[queue[0]]:
+                    queue.pop(0)
+                many = round(rest * lanes / size[list(pool.done) or ...].mean())
+                i = queue.pop(0) if queue else pool.pick(many)
+                if i is None:
+                    return
+                # A marker that did not get short enough for the table needs longer.
+                worth = size[i] * 2 ** (0 if i in pool.done else min(4, pool.tries[i]))
+            # The last try of a lane gets all the time that is left.
+            nest(i, rest / max(1, round(rest * workers / worth)), workers)
+
+    with ThreadPoolExecutor(len(teams)) as threads:
+        list(threads.map(lane, teams))
+    best = pool.plans(1, setup=SHARE)
+    if best and not cancel():
+        plan = best[0][1]
+        cloth = {i: math.sqrt(n * pool.ideal[i] * size[i]) for i, n in plan.items()}
+        rows = [[] for _ in range(min(lanes, len(cloth)))]
+        for i in sorted(cloth, key=cloth.get, reverse=True):
+            min(rows, key=lambda r: sum(cloth[k] for k in r)).append(i)
+
+        def press(k):
+            for at, i in enumerate(rows[k]):
+                share = cloth[i] / sum(cloth[j] for j in rows[k][at:])
+                workers = lanes // len(rows) + (k < lanes % len(rows))
+                budget = (end - time.monotonic()) * share
+                if budget > 0.5 and not cancel():
+                    nest(i, budget, workers, pool.done[i][0]["placements"])
+
+        with ThreadPoolExecutor(len(rows)) as threads:
+            list(threads.map(press, range(len(rows))))
+    out = [
+        finish(data, pool, plan, which, mode, angles, limits, margin, begin)
+        for plan, which in choose(pool, count)
+    ]
+    return sorted(out, key=lambda p: (bool(p["errors"]), p["metrics"]["fabric"]))
+
+def choose(pool, count):
+    """[(plan, {ratio: which of its markers})] for the user to choose from, best first."""
+    plans = [plan for _, plan in pool.plans(count)]
+    out = [(plan, {}) for plan in plans]
+    if not plans or len(out) >= count:
+        return out
+    # Tight limits leave few ratios. Then the others divide the layers in another way, or
+    # have the next best markers.
+    main = sorted(plans[0], key=lambda i: -plans[0][i] * pool.ideal[i])
+    for i in main:
+        for _, plan in pool.plans(1, most={i: plans[0][i] - 1}):
+            if plan not in plans:
+                plans.append(plan)
+                out.append((plan, {}))
+    best = {i: pool.done[i][0]["length"] for i in main}
+    more = [(i, k) for i in main for k in range(1, len(pool.done[i]))]
+    more.sort(key=lambda m: pool.done[m[0]][m[1]]["length"] - best[m[0]] < TOL)
+    return (out + [(plans[0], {i: k}) for i, k in more])[:count]
+
+def finish(data, pool, plan, which, mode, angles, limits, margin, begin):
+    """One plan in the form of core.plan, checked. `which` marker of every ratio."""
+    layers = limits.get("max_layers") or MAX_LAYERS
+    order = sorted(plan.items(), key=lambda p: -p[1])
+    parts = [(pool.done[i][which.get(i, 0)], n) for i, n in order]
+    result = dict(
+        markers=[
+            dict(marker_id=k, spreads=split(n, layers))
+            for k, (_, n) in enumerate(parts, 1)
+        ],
+        placements=[
+            dict(marker_id=k, **p)
+            for k, (part, _) in enumerate(parts, 1)
+            for p in part["placements"]
+        ],
+    )
+    kits = max(int(pool.kits[i].sum()) for i in plan)
+    longest = max(part["length"] for part, _ in parts)
+    return dict(
+        result=result,
+        metrics=metrics(data, result, time.monotonic() - begin),
+        errors=validate(data, result, mode, angles, limits, margin),
+        suggested=dict(
+            max_layers=layers,
+            max_sets=limits.get("max_sets") or kits,
+            max_length=limits.get("max_length") or math.ceil(longest),
+        ),
+    )

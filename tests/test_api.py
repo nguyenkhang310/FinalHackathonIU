@@ -346,17 +346,20 @@ def test_plans_follow_limits_and_tickets_carry_them(web):
     assert b.get("/api/ticket", headers=auth).status_code == 410
 
 
-@pytest.mark.parametrize(
-    "order,limits,word",
-    [
-        ({"S": 1}, {}, "đơn hàng chỉ có 1 sản phẩm"),
-        ({"S": 20, "M": 10}, {"max_sets": 1}, "số bộ tối đa"),
-    ],
-)
-def test_fewer_than_three_plans_says_why(web, order, limits, word):
-    job = plan(web[0], 3, {**DATA, "order": order}, limits=limits)
+def test_fewer_than_three_plans_says_why(web):
+    job = plan(web[0], 3, {**DATA, "order": {"S": 1}})
     assert job["status"] == "done", job["error"]
-    assert 0 < len(job["result"]["plans"]) < 3 and word in job["result"]["note"]
+    assert 0 < len(job["result"]["plans"]) < 3
+    assert "đơn hàng chỉ có 1 sản phẩm" in job["result"]["note"]
+
+
+@pytest.mark.parametrize("limits", [dict(max_sets=1), dict(max_sets=2, max_layers=5)])
+def test_tight_limits_still_give_three_plans(web, limits):
+    job = plan(web[0], 6, {**DATA, "order": {"S": 20, "M": 10}}, limits=limits)
+    assert job["status"] == "done", job["error"]
+    assert len(job["result"]["plans"]) == 3 and job["result"]["note"] == ""
+    for p in job["result"]["plans"]:
+        assert max(sum(m["ratio"].values()) for m in p["metrics"]["markers"]) <= 2
 
 
 def test_tight_table_still_gives_valid_plans(web):
