@@ -120,6 +120,34 @@ const bestOf = (docs: Doc[]) =>
         : at,
     0,
   );
+/** A plan that keeps a strict rotation rule keeps every freer one too. So when a freer
+ * mode came out with more cloth on the same settings, it takes the better plan over. */
+function shared(all: Record<Mode, Shelf>) {
+  let out = all;
+  const plain = (r: Settings) => JSON.stringify({ ...r, mode: "" });
+  MODES.slice(1).forEach((m, i) => {
+    const { docs } = out[m],
+      from = out[MODES[i]].docs;
+    const mine = docs[bestOf(docs)] as Doc | undefined,
+      other = from[bestOf(from)] as Doc | undefined;
+    if (!mine?.suggested || !other?.suggested || other.past.length) return;
+    if (docs.some((d) => d.past.length)) return;
+    if (Object.keys(mine.rules.angles).length) return;
+    if (plain(mine.rules) !== plain(other.rules)) return;
+    const [a, b] = [metricsOf(mine), metricsOf(other)];
+    if (!a || !b || b.efficiency <= a.efficiency + 1e-6) return;
+    const copy: Doc = {
+      ...other,
+      ...origin(mine.rules, "plan", {}),
+      id: ++ids,
+    };
+    copy.minutes = mine.minutes;
+    copy.checked = copy.report = null;
+    const list = [copy, ...docs].slice(0, Math.max(3, docs.length));
+    out = { ...out, [m]: { ...out[m], docs: list, index: 0, at: 0 } };
+  });
+  return out;
+}
 /** What one rotation mode reached with its best plan, for the comparison. */
 export type Reached = {
   metrics: Metrics;
@@ -392,6 +420,10 @@ export function useDesk(
     },
     [finish, put],
   );
+  // Once all modes are through, a freer one is never worse than a stricter one.
+  useEffect(() => {
+    if (kind === "plan" && !working.length) setShelves(shared);
+  }, [kind, working.length, shelves]);
   // Nobody waits for a job to stop once none is left.
   useEffect(() => {
     if (!working.length) setStopping(false);

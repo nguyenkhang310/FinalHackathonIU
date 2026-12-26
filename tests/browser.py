@@ -914,6 +914,8 @@ def everything(page, go):
     menu(page, "Tổng quan")
     valid(page)
     assert float(rate(page).replace(",", ".")) == max(rates), rates
+    # A plan of a strict rule is one of the freer rules too.
+    assert rates == sorted(rates), rates
     return rates
 
 
