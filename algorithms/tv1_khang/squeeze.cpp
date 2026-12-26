@@ -36,11 +36,12 @@ struct Shape {
   double hw = 0, hh = 0; // half size of the real piece
   float bw = 0, bh = 0;  // half size of the simplified outline
   double area = 0;
+  int outline = 0; // types of the same shape share their no-fit outlines
   std::vector<Poly> plain, turned; // convex parts around the centre, and negated
 };
 
 struct Item {
-  int type = 0;
+  int type = 0, outline = 0;
   bool turned = false, fixed = false;
   float x = 0, y = 0;
 };
@@ -57,9 +58,9 @@ struct Model {
   int T = 0, N = 0;
 
   // Outline of the pair and the offset in it, for a piece at (x, y) next to j.
-  const Outline &pair(const Item &j, int type, bool turned, float x, float y, float &qx,
+  const Outline &pair(const Item &j, int outline, bool turned, float x, float y, float &qx,
                       float &qy) const {
-    int a = j.type, b = type;
+    int a = j.outline, b = outline;
     const bool alike = turned == j.turned;
     // A + (-B); swapping the pieces or turning both negates the offset.
     bool minus = j.turned;
@@ -69,14 +70,14 @@ struct Model {
     return (alike ? same : opposite)[a * T + b];
   }
   // Depth of the overlap between j and a piece at (x, y).
-  float depth(const Item &j, int type, bool turned, float x, float y) const {
+  float depth(const Item &j, int outline, bool turned, float x, float y) const {
     float qx, qy;
-    const Outline &o = pair(j, type, turned, x, y, qx, qy);
+    const Outline &o = pair(j, outline, turned, x, y, qx, qy);
     return o.rough(qx, qy) <= -o.reach ? 0 : o.depth(qx, qy);
   }
   // Move of the piece at (x, y) that separates it from j.
-  bool push(const Item &j, int type, bool turned, float x, float y, float &ux, float &uy) const {
-    int a = j.type, b = type;
+  bool push(const Item &j, int outline, bool turned, float x, float y, float &ux, float &uy) const {
+    int a = j.outline, b = outline;
     bool minus = j.turned;
     const bool alike = turned == j.turned;
     if (a > b)
@@ -89,9 +90,13 @@ struct Model {
     return true;
   }
   void build(int threads, bool mixed) {
-    T = int(shapes.size());
-    same.assign(T * T, {});
-    opposite.assign(T * T, {});
+    std::vector<const Shape *> kinds;
+    for (const Shape &s : shapes)
+      if (s.outline == int(kinds.size()))
+        kinds.push_back(&s);
+    T = int(kinds.size());
+    same.assign(size_t(T) * T, {});
+    opposite.assign(size_t(T) * T, {});
     std::vector<std::pair<int, int>> jobs;
     for (int a = 0; a < T; ++a)
       for (int b = a; b < T; ++b)
@@ -102,9 +107,9 @@ struct Model {
       pool.emplace_back([&] {
         for (size_t k; (k = next++) < jobs.size();) {
           auto [a, b] = jobs[k];
-          same[a * T + b] = outlineOf(shapes[a].plain, shapes[b].turned);
+          same[a * T + b] = outlineOf(kinds[a]->plain, kinds[b]->turned);
           if (mixed)
-            opposite[a * T + b] = outlineOf(shapes[a].plain, shapes[b].plain);
+            opposite[a * T + b] = outlineOf(kinds[a]->plain, kinds[b]->plain);
         }
       });
     for (auto &t : pool)
@@ -248,9 +253,9 @@ struct Search {
     float sum = 0;
     around(i, x, y, [&](int j) {
       if (n == 64)
-        return (sum += m.depth(at[j], at[i].type, turned, x, y) * wi[j]) >= limit;
+        return (sum += m.depth(at[j], at[i].outline, turned, x, y) * wi[j]) >= limit;
       Near &c = close[n];
-      c.o = &m.pair(at[j], at[i].type, turned, x, y, c.x, c.y);
+      c.o = &m.pair(at[j], at[i].outline, turned, x, y, c.x, c.y);
       const float v = c.o->rough(c.x, c.y);
       if (v <= -c.o->reach)
         return false;
@@ -280,7 +285,7 @@ struct Search {
       float f0 = 0, f1 = 0, u0 = 0, v0 = 0, u1 = 0, v1 = 0;
       around(i, p.x, p.y, [&](int j) {
         float u, v;
-        if (!m.push(at[j], at[i].type, p.turned, p.x, p.y, u, v))
+        if (!m.push(at[j], at[i].outline, p.turned, p.x, p.y, u, v))
           return false;
         float f = wi[j] * std::sqrt(u * u + v * v);
         if (f > f0)
@@ -420,7 +425,7 @@ struct Search {
     in.assign(N, 0);
     for (int i = 0; i < N; ++i)
       around(i, cx[i], cy[i], [&](int j) {
-        const float d = j < i ? 0 : m.depth(at[j], at[i].type, at[i].turned, cx[i], cy[i]);
+        const float d = j < i ? 0 : m.depth(at[j], at[i].outline, at[i].turned, cx[i], cy[i]);
         if (d <= kTouch)
           return false;
         hits.push_back({i * N + j, d});
@@ -528,7 +533,7 @@ struct Search {
             continue;
           const float half = std::min(hw[j], hh[j]);
           if (half < 0.5f * std::min(hw[k], hh[k]) &&
-              m.depth(at[k], at[j].type, at[j].turned, at[j].x, at[j].y) > half)
+              m.depth(at[k], at[j].outline, at[j].turned, at[j].x, at[j].y) > half)
             put(j, at[j].x - from.x + to.x, at[j].y - from.y + to.y, at[j].turned);
         }
       return;
@@ -735,6 +740,7 @@ int main() {
   if (!number(m.W) || !number(seconds) || !number(seed) || !number(threads) ||
       !number(tolerance) || !number(types))
     return 2;
+  std::vector<Poly> seen;
   for (int t = 0; t < int(types); ++t) {
     double copies, turns, n;
     if (!number(copies) || !number(turns) || !number(n) || n < 3)
@@ -753,6 +759,13 @@ int main() {
     Shape s;
     s.copies = int(copies), s.turns = turns != 0, s.hw = (x1 - x0) / 2, s.hh = (y1 - y0) / 2;
     s.area = signedArea(p);
+    auto alike = [&](const Poly &q) {
+      return std::equal(p.begin(), p.end(), q.begin(), q.end(),
+                        [](Pt a, Pt b) { return a.x == b.x && a.y == b.y; });
+    };
+    s.outline = int(std::find_if(seen.begin(), seen.end(), alike) - seen.begin());
+    if (s.outline == int(seen.size()))
+      seen.push_back(p);
     if (tolerance > 0)
       p = simplifyOutward(p, tolerance);
     for (Pt v : p) {
@@ -778,7 +791,7 @@ int main() {
       double turned, x, y, fixed;
       if (!number(turned) || !number(x) || !number(y) || !number(fixed))
         return 2;
-      first.items.push_back({t, turned != 0, fixed != 0, float(x), float(y)});
+      first.items.push_back({t, m.shapes[t].outline, turned != 0, fixed != 0, float(x), float(y)});
     }
   const int T = std::max(1, int(threads));
   Shared shared(T);

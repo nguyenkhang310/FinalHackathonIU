@@ -135,3 +135,11 @@ def test_dividing_lines_match_shapely(seed):
                 assert rows[:, 4].min() <= a.distance(b) + 1e-6
     finally:
         contacts.close()
+
+
+def test_equal_heights_do_not_hide_an_overlap():
+    """Pieces on the same selvedge have exactly equal heights. That once hid overlaps."""
+    data = rapport(9, width=420, kinds=3)
+    for mode in MODES:
+        out = run(nest_marker, data, {"S": 3, "L": 3}, mode, seconds=2)
+        assert out["ok"], out["errors"]

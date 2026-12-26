@@ -205,7 +205,14 @@ struct Segment {
 // The outline of a no-fit polygon, holes included, packed four segments at a time.
 struct Outline {
   struct Block {
-    V4 ax, ay, dx, dy, inv, by, slope;
+    V4 ax, ay, dx, dy, inv, by, slope, low, high;
+    // Where the segment has height ry above its start. An almost level segment magnifies
+    // rounding errors, so the answer is kept within its ends.
+    V4 crossing(V4 ry) const {
+      V4 x = ry * slope;
+      x = x > low ? x : low;
+      return x < high ? x : high;
+    }
   };
   std::vector<Block> blocks;
   std::vector<Segment> exact;
@@ -237,6 +244,19 @@ struct Outline {
     return field[size_t(j) * nx + i];
   }
 
+  // Neighbouring segments meet in one point, but their ends were computed separately. Give
+  // both the same coordinates, else a test at exactly that height counts one crossing twice.
+  void weld() {
+    std::vector<Pt *> ends;
+    for (Segment &s : exact)
+      ends.push_back(&s.a), ends.push_back(&s.b);
+    std::sort(ends.begin(), ends.end(), [](Pt *a, Pt *b) { return a->x < b->x; });
+    for (size_t i = 0; i < ends.size(); ++i)
+      for (size_t j = i + 1; j < ends.size() && ends[j]->x - ends[i]->x < 1e-4; ++j)
+        if (std::fabs(ends[j]->y - ends[i]->y) < 1e-4)
+          *ends[j] = *ends[i];
+  }
+
   void pack() {
     x0 = y0 = 1e30f, x1 = y1 = -1e30f;
     blocks.assign((exact.size() + 3) / 4, {});
@@ -255,6 +275,7 @@ struct Outline {
       b.dx[k] = float(d.x), b.dy[k] = float(d.y);
       double l = dot(d, d);
       b.inv[k] = l > 1e-18 ? float(1 / l) : 0;
+      b.low[k] = std::min(0.f, b.dx[k]), b.high[k] = std::max(0.f, b.dx[k]);
       b.slope[k] = std::fabs(d.y) > 1e-12 ? float(d.x / d.y) : 0;
       x0 = std::min({x0, float(s.a.x), float(s.b.x)});
       x1 = std::max({x1, float(s.a.x), float(s.b.x)});
@@ -276,7 +297,7 @@ struct Outline {
     I4 odd = {};
     for (const Block &b : blocks) {
       V4 rx = qx - b.ax, ry = qy - b.ay;
-      odd ^= ((b.ay > qy) != (b.by > qy)) & (rx < ry * b.slope);
+      odd ^= ((b.ay > qy) != (b.by > qy)) & (rx < b.crossing(ry));
       V4 t = (rx * b.dx + ry * b.dy) * b.inv;
       t = t > zero ? t : zero;
       t = t < one ? t : one;
@@ -297,7 +318,7 @@ struct Outline {
     I4 odd = {};
     for (const Block &b : blocks) {
       V4 rx = qx - b.ax, ry = qy - b.ay;
-      odd ^= ((b.ay > qy) != (b.by > qy)) & (rx < ry * b.slope);
+      odd ^= ((b.ay > qy) != (b.by > qy)) & (rx < b.crossing(ry));
       V4 t = (rx * b.dx + ry * b.dy) * b.inv;
       t = t > zero ? t : zero;
       t = t < one ? t : one;
@@ -371,6 +392,7 @@ inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b)
   const double eps = 1e-7;
   Outline out;
   std::vector<std::pair<double, double>> cover;
+  size_t last = 0; // the part that hid the previous edge often hides the next one
   for (size_t k = 0; k < all.size(); ++k)
     for (size_t e = 0; e < all[k].p.size(); ++e) {
       const Pt s = all[k].p[e], t = all[k].p[(e + 1) % all[k].p.size()], d = t - s;
@@ -381,7 +403,10 @@ inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b)
       const double lx = std::min(s.x, t.x) - eps, hx = std::max(s.x, t.x) + eps;
       const double ly = std::min(s.y, t.y) - eps, hy = std::max(s.y, t.y) + eps;
       bool hidden = false;
-      for (size_t l = 0; l < all.size() && !hidden; ++l) {
+      for (size_t n = 0; n <= all.size() && !hidden; ++n) {
+        const size_t l = n ? n - 1 : last;
+        if (n && l == last)
+          continue;
         const Convex &c = all[l];
         if (hx < c.x0 || lx > c.x1 || hy < c.y0 || ly > c.y1 || l == k)
           continue;
@@ -406,6 +431,8 @@ inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b)
         if (from < to)
           cover.push_back({from, to});
         hidden = from <= 0 && to >= 1;
+        if (hidden)
+          last = l;
       }
       if (hidden)
         continue;
@@ -424,6 +451,6 @@ inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b)
         keep(at, 1);
     }
   if (!out.exact.empty())
-    out.pack(), out.sample();
+    out.weld(), out.pack(), out.sample();
   return out;
 }

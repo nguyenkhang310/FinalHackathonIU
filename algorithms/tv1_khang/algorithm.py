@@ -177,7 +177,7 @@ def nest_marker(
     cancel=None,
 ):
     begin = time.monotonic()
-    end = begin + seconds
+    end = begin + 0.96 * seconds  # a busy machine finishes its last step late
     build()
     job = Job(data, ratio, mode, angles or {}, locks)
     if not job.types:
