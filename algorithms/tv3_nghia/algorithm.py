@@ -1,7 +1,440 @@
-"""Bản khởi đầu: trả nguyên kết quả của bộ giải chung. Thay dần bằng thuật toán của mình.
-Cách viết và quy ước tham số: algorithms/README.md. Việc cần làm: README.md cùng thư mục."""
+"""TV3: race two C++ programs on one marker and keep the shortest valid result.
+
+`place` puts pieces down one by one and answers in under a second. `nest` improves a
+layout with lanes, local repair and squeezing. Both read the whole problem from stdin:
+
+    W limit seconds seed style
+    K, then K times:  count turn m x1 y1 ... xm ym
+    P, then P times:  type half x y                         the locked pieces
+    B, then B times:  N, then N times:  type half x y       starting layouts
+
+`turn` = 1 lets every copy choose 0 or 180 degrees. A type that must lie at 180 is sent
+already turned, so the programs never hear about the three modes. Each shorter layout
+comes back at once as `M length N` and N lines `type half x y`, locks first. `E` means
+done. Nothing is trusted: core.check judges every layout here before it is reported."""
+
+import functools
+import os
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import shapely as sh
 
 from core import start
+from core.check import TOL, check_marker, marker_length, overlaps, pose
+from core.data import sets_of
+
+try:
+    import fcntl
+except ImportError:  # Windows: two processes may both compile, which is only slower
+    fcntl = None
+
+HERE = Path(__file__).resolve().parent
+CACHE = HERE.parents[1] / ".cache/tv3"
+SOURCES = {"place": HERE / "place.cpp", "nest": HERE / "engine/nest.cpp"}
+FLAGS = ("-std=c++17", "-O3", "-ffast-math", "-Wall", "-Wextra")
+
+MARGIN = 0.3  # seconds kept back, so that the answer is never late
+TICK = 0.1  # longest wait before looking at the clock and at cancel() again
+PLACE_SHARE = 0.15  # `place` opens for this share of the time ...
+PLACE_MOST = 2.0  # ... but no more than this many seconds
+RESTARTS = (0.4, 0.7)  # when the worst worker starts again from the best layout
+RESTART_GAP = 0.003  # unless it is within this share of the best length
+WAY_GAP = 0.02  # a choice of kits this much longer than the best one is dropped
+GIVE_UP = 0.45  # no layout by this share of the time: core.start takes over
+STRIKES = 2  # failures in a row before a program is left out
+INVALID = 3  # rejected layouts in a row before a process is stopped
+QUICK = 0.5  # a process that ends this fast without a layout has failed
+
+
+# Compiling
+
+
+def newest(source):
+    """Time of the last change to a program or to any header next to it."""
+    files = [source, *HERE.rglob("*.hpp")]
+    return max(f.stat().st_mtime for f in files)
+
+
+def settled(name):
+    """The program, or the log of its failed compilation, is as new as the source."""
+    made = (CACHE / name, CACHE / f"{name}.log")
+    return any(f.exists() and f.stat().st_mtime >= newest(SOURCES[name]) for f in made)
+
+
+def compile_one(name):
+    program, log = CACHE / name, CACHE / f"{name}.log"
+    # Dated by its start, because the source may change while the compiler runs. The
+    # source can also come from a machine whose clock is ahead.
+    stamp = max(time.time(), newest(SOURCES[name]))
+    with tempfile.TemporaryDirectory(dir=CACHE) as box:
+        made, words = Path(box) / name, ""
+        for extra in (["-march=native"], []):
+            line = ["c++", *FLAGS, *extra, str(SOURCES[name]), "-o", str(made)]
+            try:
+                done = subprocess.run(line, capture_output=True, text=True)
+            except OSError as e:
+                words = str(e)
+                break
+            words = done.stderr
+            if done.returncode == 0:
+                os.utime(made, (stamp, stamp))
+                made.replace(program)  # other processes see the old file or the new one
+                log.unlink(missing_ok=True)
+                return
+    program.unlink(missing_ok=True)
+    log.write_text(words, encoding="utf-8")
+    os.utime(log, (stamp, stamp))
+    print(f"tv3_nghia: không biên dịch được {name}, xem {log}", file=sys.stderr)
+
+
+def build(force=False):
+    """Compile what is missing or out of date. Returns {name: program} that can run."""
+    have = [name for name, source in SOURCES.items() if source.exists()]
+    if force or not all(map(settled, have)):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with (CACHE / "lock").open("w") as lock:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            # Another process may have done the work while this one waited.
+            todo = [name for name in have if force or not settled(name)]
+            with ThreadPoolExecutor(len(SOURCES)) as pool:
+                list(pool.map(compile_one, todo))
+    return {name: CACHE / name for name in have if (CACHE / name).exists()}
+
+
+# The problem
+
+
+class Way:
+    """One decision about the angles, as the problem that both programs read.
+
+    `angle(set_id, piece_id)` is 0, 180, or None when every copy may choose. Copies of
+    one type are interchangeable, so the kits are only named once a layout is there."""
+
+    def __init__(self, data, sets, locks, angle):
+        self.width, self.locks, self.best = data["W"], locks, None
+        self.types, self.owners, index, shape = [], [], {}, {}
+        for sid, size in sets.items():
+            for p in data["pieces"]:
+                if p["size"] != size:
+                    continue
+                key = p["id"], size, angle(sid, p["id"])
+                if key not in index:
+                    index[key] = len(self.types)
+                    v = np.array(p["vertices"], float)
+                    shape[key] = -v if key[2] == 180 else v
+                    self.types.append((p["id"], size, shape[key], key[2] is None))
+                    self.owners.append([])
+                self.owners[index[key]] += [sid] * p["quantity"]
+        self.count = Counter({t: len(o) for t, o in enumerate(self.owners)})
+        self.spare = [list(o) for o in self.owners]
+        self.pins = []
+        for p in locks:
+            key = p["piece_id"], p["size"], angle(p["set_id"], p["piece_id"])
+            turned = pose(shape[key], p["vertices"])
+            if turned is None or (turned and key[2] is not None):
+                raise ValueError("Mảnh khóa sai hình hoặc sai góc.")
+            move = np.array(p["vertices"], float) - (-1 if turned else 1) * shape[key]
+            x, y = (move.max(0) + move.min(0)) / 2
+            self.pins.append((index[key], int(turned == 180), float(x), float(y)))
+            self.spare[index[key]].remove(p["set_id"])
+
+    def area(self):
+        return sum(
+            sh.Polygon(v).area * self.count[t]
+            for t, (_, _, v, _) in enumerate(self.types)
+        )
+
+    def text(self, limit, seconds, seed, style, layouts=()):
+        """What a program reads on stdin."""
+        row = lambda *values: " ".join(map(str, values))
+        lines = [
+            row(self.width, limit or 0, seconds, seed, style),
+            row(len(self.types)),
+        ]
+        for t, (_, _, v, turn) in enumerate(self.types):
+            lines.append(row(self.count[t], int(turn), len(v), *v.ravel().tolist()))
+        lines += [row(len(self.pins)), *(row(*p) for p in self.pins)]
+        lines.append(row(len(layouts)))
+        for poses in layouts:
+            lines += [row(len(poses)), *(row(*p) for p in poses)]
+        return "\n".join(lines) + "\n"
+
+    def layout(self, poses):
+        """(placements, poses) moved to x = 0, or None when pieces are missing."""
+        held = len(self.pins)
+        if Counter(t for t, *_ in poses) != self.count:
+            return None
+        if [p[0] for p in poses[:held]] != [p[0] for p in self.pins]:
+            return None
+        poses = [*self.pins, *poses[held:]]
+        placed = [
+            (-1 if half else 1) * self.types[t][2] + (x, y) for t, half, x, y in poses
+        ]
+        move = 0 if held else float(min(v[:, 0].min() for v in placed))
+        kits = [iter(s) for s in self.spare]
+        items = [
+            {k: p[k] for k in ("set_id", "size", "piece_id", "vertices")}
+            for p in self.locks
+        ]
+        for (t, *_), v in zip(poses[held:], placed[held:], strict=True):
+            name, size, *_ = self.types[t]
+            v = np.round(v - (move, 0), 5) + 0.0  # + 0.0 turns -0.0 into 0.0
+            items.append(
+                dict(
+                    set_id=next(kits[t]), size=size, piece_id=name, vertices=v.tolist()
+                )
+            )
+        return items, [(t, half, x - move, y) for t, half, x, y in poses]
+
+
+def kit_choices(sets, held):
+    """Sets of kits that lie at 180 degrees: half of every size, then none at all.
+
+    `held` has the angle of each kit with a locked piece. Without locks, rounding every
+    half up is the marker of rounding down seen from its other end, so it is left out."""
+    kits = defaultdict(list)
+    for sid, size in sets.items():
+        kits[size].append(sid)
+    fixed = {s for s, angle in held.items() if angle == 180}
+    out, odd = [], lambda i: i % 2
+    for extra in (odd, lambda i: 0, lambda i: 1) if held else (odd, lambda i: 0):
+        turned, seen = set(fixed), 0
+        for ids in kits.values():
+            want = (len(ids) + extra(seen)) // 2 - len(fixed.intersection(ids))
+            turned.update([s for s in ids if s not in held][: max(0, want)])
+            seen += len(ids) % 2
+        out.append(turned)
+    out.append(fixed)
+    return [t for i, t in enumerate(out) if t not in out[:i]]
+
+
+def make_ways(data, sets, mode, angles, locks):
+    """The problems worth trying, the most promising first. ValueError or KeyError when
+    the locked pieces fit none of them."""
+    if mode == "one_way":
+        return [Way(data, sets, locks, lambda sid, name: 0)]
+    if mode == "free":
+        return [Way(data, sets, locks, lambda sid, name: angles.get(name))]
+    shape = {(p["id"], p["size"]): p["vertices"] for p in data["pieces"]}
+    held = {}
+    for p in locks:
+        angle = pose(shape[p["piece_id"], p["size"]], p["vertices"])
+        if held.setdefault(p["set_id"], angle) != angle:
+            raise ValueError("Một bộ có mảnh khóa ngược chiều nhau.")
+    return [
+        Way(data, sets, locks, lambda sid, name, turned=turned: 180 * (sid in turned))
+        for turned in kit_choices(sets, held)
+    ]
+
+
+# The race
+
+
+@functools.cache
+def guard():
+    """Prefix that makes Linux kill a program when this process is killed outright.
+    Every other way out goes through Run.stop."""
+    prefix = ["setpriv", "--pdeathsig", "KILL"]
+    try:
+        works = subprocess.run([*prefix, "true"], capture_output=True).returncode == 0
+    except OSError:
+        works = False
+    return prefix if works else []
+
+
+class Run:
+    """One C++ process. A thread turns its output into (run, length, poses) messages,
+    and (run, None, finished properly) at the end."""
+
+    def __init__(self, name, program, way, text, inbox):
+        self.name, self.way, self.began = name, way, time.monotonic()
+        self.length = way.best[0] if way.best else float("inf")
+        self.invalid, self.useful = 0, False
+        # A file cannot block the way a pipe does when the program is slow to read.
+        with tempfile.TemporaryFile("w+") as f:
+            f.write(text)
+            f.seek(0)
+            self.process = subprocess.Popen(
+                [*guard(), str(program)],
+                stdin=f,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                errors="replace",
+            )
+        self.thread = threading.Thread(target=self.listen, args=(inbox,), daemon=True)
+        self.thread.start()
+
+    def listen(self, inbox):
+        words = (w for line in self.process.stdout for w in line.split())
+        pieces, finished = self.way.count.total(), False
+        try:
+            for word in words:
+                if word == "E":
+                    finished = True
+                    break
+                length, n = float(next(words)), int(next(words))
+                if word != "M" or n != pieces or not length > 0:
+                    break
+                poses = [
+                    (
+                        int(next(words)),
+                        int(next(words)) % 2,
+                        *map(float, (next(words), next(words))),
+                    )
+                    for _ in range(n)
+                ]
+                inbox.put((self, length, poses))
+        except (ValueError, StopIteration, OSError):
+            pass  # rubbish, or killed in the middle of a layout
+        inbox.put((self, None, finished))
+
+    def stop(self):
+        self.process.kill()
+        self.process.wait()
+        self.thread.join()
+        self.process.stdout.close()
+
+
+class Race:
+    """At most `workers` processes at any moment, all on the same marker."""
+
+    def __init__(self, tools, ways, workers, limit, begin, seconds, judge):
+        self.tools, self.ways, self.workers, self.limit = tools, ways, workers, limit
+        self.judge, self.inbox, self.runs = judge, queue.Queue(), {}
+        self.strikes, self.opened, self.seed = Counter(), set(), 0
+        self.end = begin + seconds - MARGIN
+        self.opening = min(PLACE_MOST, PLACE_SHARE * seconds)
+        self.place_end = begin + self.opening
+        self.restarts = [begin + share * seconds for share in RESTARTS]
+
+    def leader(self):
+        """The way with the shortest layout, None before the first one."""
+        found = [w for w in self.ways if w.best]
+        return min(found, key=lambda w: w.best[0]) if found else None
+
+    def choose_way(self, worker):
+        way, best = self.ways[worker % len(self.ways)], self.leader()
+        if best and way.best and way.best[0] > best.best[0] * (1 + WAY_GAP):
+            return best
+        return way
+
+    def launch(self, worker, name, way):
+        left = self.end - time.monotonic()
+        if name == "place" and "nest" in self.tools:
+            left = min(left, 2 * self.opening)
+        self.seed += 1
+        layouts = [way.best[1]] if way.best else []
+        text = way.text(self.limit, round(left, 3), self.seed, worker, layouts)
+        try:
+            self.runs[worker] = Run(name, self.tools[name], way, text, self.inbox)
+        except OSError:
+            self.strike(name)
+
+    def strike(self, name):
+        self.strikes[name] += 1
+        if self.strikes[name] >= STRIKES:
+            self.tools.pop(name, None)
+
+    def refill(self):
+        """Give every idle worker something to do: `place` once, then `nest`."""
+        for worker in range(self.workers):
+            if worker in self.runs or not self.tools:
+                continue
+            name = "nest" if "nest" in self.tools else "place"
+            if "place" in self.tools and worker not in self.opened:
+                name = "place"
+                self.opened.add(worker)
+            self.launch(worker, name, self.choose_way(worker))
+
+    def close(self, worker):
+        self.runs.pop(worker).stop()
+
+    def close_openings(self, now):
+        """`nest` takes over once `place` had its time and there is a layout."""
+        if "nest" not in self.tools or now < self.place_end:
+            return
+        late = now > self.place_end + self.opening
+        for worker, run in list(self.runs.items()):
+            if run.name == "place" and (late or run.way.best):
+                self.close(worker)
+
+    def restart_worst(self, now):
+        if not self.restarts or now < self.restarts[0]:
+            return
+        self.restarts.pop(0)
+        best = self.leader()
+        if self.workers < 2 or not best or "nest" not in self.tools or not self.runs:
+            return
+        worst = max(self.runs, key=lambda i: self.runs[i].length)
+        if self.runs[worst].length > best.best[0] * (1 + RESTART_GAP):
+            self.close(worst)
+            self.launch(worst, "nest", best)
+
+    def read(self, wait):
+        """Judge what has come in, the shortest first: it makes the others pointless."""
+        try:
+            batch = [self.inbox.get(timeout=max(0.001, wait))]
+        except queue.Empty:
+            return
+        batch += [self.inbox.get() for _ in range(self.inbox.qsize())]
+        layouts = [m for m in batch if m[1] is not None]
+        for run, length, poses in sorted(layouts, key=lambda m: m[1]):
+            run.length = min(run.length, length)
+            if run.invalid >= INVALID or (run.way.best and length >= run.way.best[0]):
+                continue
+            real = self.judge(run.way, poses)
+            run.invalid = 0 if real else run.invalid + 1
+            if real:
+                run.useful, self.strikes[run.name] = True, 0
+        ended = {id(run): ok for run, length, ok in batch if length is None}
+        for worker, run in list(self.runs.items()):
+            if run.invalid >= INVALID:
+                self.strike(run.name)
+            elif id(run) in ended:
+                idle = not run.useful and time.monotonic() - run.began < QUICK
+                if idle or not ended[id(run)]:
+                    self.strike(run.name)
+            else:
+                continue
+            self.close(worker)
+
+    def go(self, cancel, spent, give_up):
+        """Run until the time is up, `cancel()` is True, both programs have failed, or
+        `give_up` passes without a layout. `spent()` is how long one check takes. No
+        process survives this call."""
+        try:
+            while not cancel():
+                now = time.monotonic()
+                left = self.end - 2 * spent() - now
+                if left <= 0 or (now > give_up and not self.leader()):
+                    break
+                self.close_openings(now)
+                self.restart_worst(now)
+                self.refill()
+                if not self.runs and not self.tools:
+                    break
+                self.read(min(TICK, left))
+        finally:
+            for worker in list(self.runs):
+                self.close(worker)
+        self.read(0)
+
+
+def worker_count():
+    """How many C++ processes may run at once."""
+    asked = os.environ.get("TV3_WORKERS")
+    return max(1, int(asked) if asked else (os.cpu_count() or 4) // 4)
 
 
 def nest_marker(
@@ -15,6 +448,57 @@ def nest_marker(
     report=None,
     cancel=None,
 ):
-    return start.nest_marker(
-        data, ratio, mode, angles, max_length, locks, seconds, report, cancel
-    )
+    tools = build()
+    begin = time.monotonic()
+    cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)
+    sets = sets_of(ratio)
+    kits = Counter(sets.values())
+    best, slowest = None, 0.0
+
+    def keep(items):
+        """True when `items` is a whole and valid marker. The shortest one is kept."""
+        nonlocal best, slowest
+        clock = time.monotonic()
+        errors, found = check_marker(data, items, mode, angles)
+        length = marker_length(items)
+        slowest = max(slowest, time.monotonic() - clock)
+        if errors or found != kits or (max_length and length > max_length + TOL):
+            return False
+        if best is None or length < best[0]:
+            best = length, items
+            if report:
+                report(items)
+        return True
+
+    def judge(way, poses):
+        made = way.layout(poses)
+        if not made or not keep(made[0]):
+            return False
+        length = marker_length(made[0])
+        if way.best is None or length < way.best[0]:
+            way.best = length, made[1]
+        return True
+
+    if not sets or overlaps([sh.Polygon(p["vertices"]) for p in locks]):
+        return None
+    try:
+        ways = make_ways(data, sets, mode, angles, locks)
+    except (KeyError, ValueError):
+        return None
+    if max_length and ways[0].area() > (max_length + TOL) * data["W"]:
+        return None
+    if not any(ways[0].spare):
+        judge(ways[0], ways[0].pins)
+        return best and best[1]
+    race = Race(tools, ways, worker_count(), max_length, begin, seconds, judge)
+    race.go(cancel, lambda: slowest, begin + GIVE_UP * seconds)
+    left = race.end - time.monotonic()
+    if left > 0 and not cancel() and (best is None or not race.tools):
+        # start returns the locks first, in the order given, but rounded.
+        whole = lambda items: keep([*locks, *items[len(locks) :]])
+        start.nest_marker(
+            data, ratio, mode, angles, max_length, locks, left, whole, cancel
+        )
+    if best is None:  # start stops early when the table is too short for it
+        race.go(cancel, lambda: slowest, race.end)
+    return best and best[1]
