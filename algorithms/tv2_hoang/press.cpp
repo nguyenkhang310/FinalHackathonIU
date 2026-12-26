@@ -46,8 +46,10 @@ struct Nfp {
   int n = 0;
   // One block of memory, eight edges at a time: most of the running time is spent here.
   static constexpr int W = 8;
+  typedef float V __attribute__((vector_size(32)));
+  typedef int I __attribute__((vector_size(32)));
   struct alignas(32) Lane {
-    float x[W], y[W], dx[W], dy[W], inv[W], slope[W], y2[W];
+    V x, y, dx, dy, inv, slope, y2;
   };
   vector<Lane> lanes;
 
@@ -55,21 +57,18 @@ struct Nfp {
   float depth(float px, float py) const {
     if (px <= lx || px >= hx || py <= ly || py >= hy)
       return 0;
-    float near[W];
-    int in[W] = {};
-    fill(near, near + W, 1e30f);
-    for (const Lane &e : lanes)
-#pragma omp simd
-      for (int i = 0; i < W; i++) {
-        const float ax = px - e.x[i], ay = py - e.y[i];
-        float t = (ax * e.dx[i] + ay * e.dy[i]) * e.inv[i];
-        t = t < 0 ? 0 : t;
-        t = t > 1 ? 1 : t;
-        const float ex = ax - t * e.dx[i], ey = ay - t * e.dy[i];
-        const float d = ex * ex + ey * ey;
-        near[i] = d < near[i] ? d : near[i];
-        in[i] ^= ((e.y[i] <= py) != (e.y2[i] <= py)) & (ax < ay * e.slope[i]);
-      }
+    const V zero{}, one = zero + 1.f, qx = zero + px, qy = zero + py;
+    V near = zero + 1e30f;
+    I in{};
+    for (const Lane &e : lanes) {
+      const V ax = qx - e.x, ay = qy - e.y;
+      V t = (ax * e.dx + ay * e.dy) * e.inv;
+      t = t > zero ? t : zero;
+      t = t < one ? t : one;
+      const V ex = ax - t * e.dx, ey = ay - t * e.dy, d = ex * ex + ey * ey;
+      near = d < near ? d : near;
+      in ^= ((e.y <= qy) ^ (e.y2 <= qy)) & (ax < ay * e.slope);
+    }
     int odd = 0;
     float best = 1e30f;
     for (int i = 0; i < W; i++)
@@ -391,6 +390,41 @@ struct Worker {
     const auto &b = types[v[i].type].box[v[i].rot];
     lx[i] = v[i].x + b[0], ly[i] = v[i].y + b[1];
     hx[i] = v[i].x + b[2], hy[i] = v[i].y + b[3];
+    mark(i, true);
+  }
+  // Bit sets of pieces (Khang's idea, tv1_khang/squeeze.cpp). For band c: the pieces that
+  // start in c or before, and those that end in c or after. Two of them give all boxes
+  // that touch a range of bands.
+  static constexpr int COLS = 256, ROWS = 64;
+  vector<uint64_t> bits;
+  int words = 0;
+  float perCol = 1, perRow = 1;
+  static int band(float v, float per, int n) { return max(0, min(n - 1, int(v * per))); }
+  void mark(int i, bool on) {
+    const uint64_t bit = uint64_t(1) << (i & 63);
+    auto set = [&](int base, int from, int to) {
+      for (int c = base + from; c < base + to; c++) {
+        uint64_t &w = bits[size_t(c) * words + (i >> 6)];
+        w = on ? w | bit : w & ~bit;
+      }
+    };
+    set(0, band(lx[i], perCol, COLS), COLS);
+    set(COLS, 0, band(hx[i], perCol, COLS) + 1);
+    set(2 * COLS, band(ly[i], perRow, ROWS), ROWS);
+    set(2 * COLS + ROWS, 0, band(hy[i], perRow, ROWS) + 1);
+  }
+  // Calls f(j) for every placed piece whose box meets the given one.
+  template <class F> void around(float x0, float y0, float x1, float y1, F f) const {
+    const uint64_t *a = &bits[size_t(band(x1, perCol, COLS)) * words];
+    const uint64_t *b = &bits[size_t(COLS + band(x0, perCol, COLS)) * words];
+    const uint64_t *c = &bits[size_t(2 * COLS + band(y1, perRow, ROWS)) * words];
+    const uint64_t *d = &bits[size_t(2 * COLS + ROWS + band(y0, perRow, ROWS)) * words];
+    for (int k = 0; k < words; k++)
+      for (uint64_t w = a[k] & b[k] & c[k] & d[k]; w; w &= w - 1) {
+        const int j = k * 64 + __builtin_ctzll(w);
+        if (lx[j] < x1 && hx[j] > x0 && ly[j] < y1 && hy[j] > y0)
+          f(j);
+      }
   }
   float depth(int i, int rot, double x, double y, int j) const {
     float sign;
@@ -405,20 +439,30 @@ struct Worker {
     const float x0 = x + b[0], y0 = y + b[1], x1 = x + b[2], y1 = y + b[3];
     const float *w = &weight[size_t(i) * n];
     double total = 0;
-    for (int k = 0; k < n; k += 8) { // boxes that meet, eight at a time
-      const float *a = &lx[k], *c = &hx[k], *d = &ly[k], *e = &hy[k];
-      int bits = 0;
-#pragma omp simd reduction(| : bits)
-      for (int q = 0; q < 8; q++)
-        bits |= ((a[q] < x1) & (c[q] > x0) & (d[q] < y1) & (e[q] > y0)) << q;
-      for (; bits; bits &= bits - 1) {
-        const int j = k + __builtin_ctz(bits);
-        if (j == i)
-          continue;
-        total += w[j] * depth(i, rot, x, y, j);
-        if (total >= limit)
-          return total;
+    struct Near {
+      const Nfp *f;
+      float x, y, by;
+    } near[64];
+    int m = 0;
+    around(x0, y0, x1, y1, [&](int j) {
+      if (j == i)
+        return;
+      float sign;
+      const Nfp &f = nfp(v[j].type, v[j].rot, v[i].type, rot, sign);
+      const float px = sign * float(x - v[j].x), py = sign * float(y - v[j].y);
+      if (px <= f.lx || px >= f.hx || py <= f.ly || py >= f.hy)
+        return;
+      const float by = w[j] * types[v[i].type].scale * types[v[j].type].scale;
+      if (m < 64) {
+        near[m++] = {&f, px, py, by};
+        return;
       }
+      const float d = f.depth(px, py); // a very crowded place: no room in the list
+      total += d < EPS ? 0 : d * by;
+    });
+    for (int k = 0; k < m && total < limit; k++) {
+      const float d = near[k].f->depth(near[k].x, near[k].y);
+      total += d < EPS ? 0 : d * near[k].by;
     }
     return total;
   }
@@ -460,13 +504,12 @@ struct Worker {
       P way[2], along[2];
       double worst[2] = {0, 0};
       const auto &b = types[t].box[s.rot];
-      for (int j = 0; j < n; j++) {
-        if (j == i || lx[j] >= s.x + b[2] || hx[j] <= s.x + b[0] ||
-            ly[j] >= s.y + b[3] || hy[j] <= s.y + b[1])
-          continue;
+      around(s.x + b[0], s.y + b[1], s.x + b[2], s.y + b[3], [&](int j) {
+        if (j == i)
+          return;
         const double d = depth(i, s.rot, s.x, s.y, j) * weight[size_t(i) * n + j];
         if (d <= worst[1])
-          continue;
+          return;
         float sign;
         const Nfp &f = nfp(v[j].type, v[j].rot, t, s.rot, sign);
         P a{0, 0}, e = f.exit(sign * (s.x - v[j].x), sign * (s.y - v[j].y), a);
@@ -476,7 +519,7 @@ struct Worker {
         if (at == 0)
           worst[1] = worst[0], way[1] = way[0], along[1] = along[0];
         worst[at] = d, way[at] = e, along[at] = {sign * a.x, sign * a.y};
-      }
+      });
       vector<P> tries;
       if (worst[0] > 0)
         tries.push_back(way[0]);
@@ -556,6 +599,8 @@ struct Worker {
     }
     if (pick.f < now) {
       v[i].x = pick.x, v[i].y = pick.y, v[i].rot = pick.rot;
+      if (placed)
+        mark(i, false);
       box(i);
       score(i);
     }
@@ -563,9 +608,9 @@ struct Worker {
 
   void load(const vector<Item> &from, double length) {
     v = from, L = length, n = v.size();
-    const int room = (n + 7) / 8 * 8; // the spare places never meet anything
-    lx.assign(room, 1e30f), ly.assign(room, 1e30f);
-    hx.assign(room, -1e30f), hy.assign(room, -1e30f);
+    lx.assign(n, 0), ly.assign(n, 0), hx.assign(n, 0), hy.assign(n, 0);
+    words = (n + 63) / 64, perCol = COLS / L, perRow = ROWS / width;
+    bits.assign(size_t(2 * (COLS + ROWS)) * words, 0);
     for (int i = 0; i < n; i++) {
       if (!v[i].lock)
         clampTo(v[i].type, v[i].rot, v[i].x, v[i].y);
@@ -659,7 +704,7 @@ struct Worker {
       weight.assign(size_t(n) * n, 1);
       fill(pen.begin(), pen.end(), 0);
       for (int i : movable)
-        lx[i] = 1e30f; // not on the cloth yet
+        mark(i, false), lx[i] = 1e30f; // not on the cloth yet
       for (int i : movable)
         moveOne(i, false);
       if (separate(100, 3)) {
@@ -775,7 +820,7 @@ int main(int argc, char **argv) {
     }
     const double b[2][4] = {{lx, ly, hx, hy}, {-hx, -hy, -lx, -ly}};
     memcpy(t.box, b, sizeof b);
-    t.scale = pow(t.area / 1e5, .35);
+    t.scale = pow(t.area / 1e5, .6);
   }
   vector<atomic<Nfp *>> fresh(size_t(nt) * nt * 2);
   table.swap(fresh);

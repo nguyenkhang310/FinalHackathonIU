@@ -10,3 +10,4 @@ Theo Điều 10 của thể lệ. Mỗi thành viên ghi ngay khi dùng. Bản n
 | 26/12/2026, trưa | Claude Code (Claude Opus 5.6) | Viết thuật toán TV2 trong `algorithms/tv2_hoang/` theo bài báo Sparrow (arXiv 2509.13329), test và số đo | _điền_ |
 | 26/12/2026, trưa | Claude Code (Claude Opus 5.6) | Viết `core/api.py`, `core/jobs.py`, `core/tickets.py`; làm lại `web/` theo đề chung kết, giữ ngôn ngữ thiết kế cũ; đưa app vào `mobile/` và đổi sang bàn trải; viết `tests/test_api.py`, `tests/browser.py` | _điền_ |
 | 26/12/2026, trưa | Claude Code (Claude Opus 5.6) | Viết thuật toán TV1 trong `algorithms/tv1_khang/` và `tests/test_tv1.py`; đo và ghi kết quả | _điền_ |
+| 26/12/2026, chiều | Claude Code (Claude Opus 5.6) | Gộp nhánh TV1 vào `tv2-hoang`, thử ghép từng phần của TV1 vào TV2, giữ phần tra mảnh gần; tăng tốc `press.cpp`, đo lại | _điền_ |

@@ -26,7 +26,7 @@ def build():
     EXE.parent.mkdir(parents=True, exist_ok=True)
     # Two processes may build at the same time: each writes its own file, then renames.
     fresh = EXE.with_name(f"press-{os.getpid()}")
-    line = ["c++", "-std=c++17", "-O3", "-ffp-contract=off", "-fopenmp-simd"]
+    line = ["c++", "-std=c++17", "-O3", "-ffp-contract=off"]
     line += ["-fno-math-errno", "-fno-trapping-math", "-pthread", str(src)]
     line += ["-o", str(fresh)]
     if subprocess.run([*line, "-march=native"], capture_output=True).returncode:

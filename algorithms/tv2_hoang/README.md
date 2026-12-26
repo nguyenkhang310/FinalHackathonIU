@@ -26,28 +26,39 @@
 
 1. **Vùng cấm (NFP):** góc chỉ có 0° và 180° nên mỗi cặp mảnh chỉ cần tính vùng cấm một lần. Độ chồng là khoảng cách từ một điểm tới viền vùng đó: chính xác, không cần mô phỏng mảnh bằng các hình tròn như Sparrow.
 2. **Tách:** mỗi mảnh đang chồng thử 36 vị trí, tinh chỉnh ba chỗ tốt nhất và chỗ đang đứng, rồi bước đúng lên viền để hết chồng. Cặp kẹt lâu bị tăng trọng số.
-3. **Phạt theo cỡ mảnh:** hai mảnh lớn chồng nhau bị phạt nặng hơn. Riêng việc này thêm khoảng 1 điểm.
+3. **Phạt theo cỡ mảnh:** hai mảnh lớn chồng nhau bị phạt nặng hơn, theo diện tích mũ 0,6. Riêng việc này thêm khoảng 1 điểm, và mũ 0,6 hơn mũ 0,35 thêm 0,3 điểm.
 4. **Ép:** ba phần tư thời gian cắt 0,3 đến 1%, kẹt thì đổi chỗ hai mảnh lớn. Phần còn lại cắt mịn dần từ bản tốt nhất.
-5. **Nhiều luồng:** mặc định một phần tư số luồng của máy cho mỗi sơ đồ, đổi bằng biến `PRESS_THREADS`. Các luồng dùng chung bản ngắn nhất.
+5. **Tìm mảnh gần:** tập bit theo cột và hàng, lấy từ hàm `around` của Khang (TV1), nên không phải quét mọi mảnh. Cùng với phép đo độ chồng viết bằng véc-tơ 8 số, số lần dời mảnh trong cùng thời gian tăng 34 đến 44%.
+6. **Nhiều luồng:** mặc định một phần tư số luồng của máy cho mỗi sơ đồ, đổi bằng biến `PRESS_THREADS`. Các luồng dùng chung bản ngắn nhất.
 
 ## Kết quả
 
-Đo từ 11:28 đến 12:21 ngày 26/12 trên Ryzen 5 4600H (6 nhân, 12 luồng), 11 tệp × 3 chế độ, khoảng 8 bộ mỗi sơ đồ:
+Đo ngày 26/12 trên Ryzen 5 4600H (6 nhân, 12 luồng), 11 tệp × 3 chế độ, khoảng 8 bộ mỗi sơ đồ. Mỗi sơ đồ dùng 3 luồng:
 
 ```sh
-npm run bench -- start --seconds 20 --workers 4
 npm run bench -- tv2_hoang --seconds 20 --workers 4
 ```
 
 | | Lỗi | Chung | `one_way` | `kit_one_way` | `free` |
 |---|---:|---:|---:|---:|---:|
 | `start` | 0 | 80,70% | 79,49% | 80,71% | 81,94% |
-| TV2, lần 1 | 0 | **84,54%** | 83,18% | 84,96% | 85,51% |
-| TV2, lần 2 | 0 | **84,35%** | 82,68% | 85,02% | 85,42% |
-| TV2, 1 luồng | 0 | **84,36%** | 82,92% | 84,49% | 85,70% |
+| TV1 Khang | 0 | 83,60% | 82,19% | 83,54% | 85,13% |
+| TV2 trước khi ghép, lần 1 | 0 | 84,54% | 83,18% | 84,96% | 85,51% |
+| TV2 trước khi ghép, lần 2 | 0 | 84,35% | 82,68% | 85,02% | 85,42% |
+| **TV2 sau khi ghép, lần 1** | 0 | **85,07%** | 83,69% | 85,24% | 86,31% |
+| **TV2 sau khi ghép, lần 2** | 0 | **85,10%** | 83,75% | 85,49% | 86,11% |
 
-Lần 1 hơn `start` ở cả 33 lượt, từ 0,8 đến 9,2 điểm. TV2 mặc định dùng 3 luồng trên máy này. Chạy 1 luồng (`PRESS_THREADS=1`) vẫn được như vậy, nên phần hơn đến từ thuật toán. Bốn lượt chạy cùng lúc đã dùng hết 6 nhân; chưa đo khi máy chỉ giác một sơ đồ.
+TV1 được đo với `NEST_THREADS=3`, sau khi sửa một dòng để GCC 15 biên dịch được (`geometry.hpp` dòng 262, `{}` thành `Block{}`). Chưa đo khi máy chỉ giác một sơ đồ.
 
-**Đã thử, không giữ:** bắt đầu từ sơ đồ của `start`, rải mọi mảnh ngẫu nhiên, đổi chỗ ba cặp mảnh một lúc, để các luồng chạy riêng lâu hơn, làm lại từ đầu khi kẹt.
+**Các phần khác của TV1 đã thử ghép, không giữ:**
 
-**Còn yếu:** 9968 `one_way` khoảng 75%, V3207-BLUE và 228 `one_way` khoảng 78 đến 79%. Hai lần chạy cùng một mã có thể lệch hơn 1 điểm.
+| Phần | Đo được |
+|---|---|
+| Ép cuối bằng quy hoạch tuyến tính (`polish.py`) | Thêm 0,00 đến 0,04 điểm. TV2 tìm trên hình gốc nên gần như không còn khe để ép |
+| Lưới độ sâu tính sẵn để loại sớm chỗ xấu | Không nhanh hơn |
+| Dời, quay lát cắt, rải mảnh nhỏ khi kẹt | Không hơn việc đổi chỗ hai mảnh lớn |
+| Các luồng chạy riêng lúc đầu | 84,90% và 85,09%, so với 85,18% và 85,39% khi tắt (cùng seed) |
+
+**Đã thử, không giữ:** bắt đầu từ sơ đồ của `start`, rải mọi mảnh ngẫu nhiên, đổi chỗ ba cặp mảnh một lúc, để các luồng chạy riêng lâu hơn, làm lại từ đầu khi kẹt, giác hai nửa sơ đồ rồi nối lại (84,77 đến 84,94% so với 85,18%).
+
+**Còn yếu:** 9968 `one_way` khoảng 77%, 228 `one_way` khoảng 79%, V3207-BLUE `one_way` khoảng 81%. Hai lần chạy cùng một mã có thể lệch hơn 1 điểm.
