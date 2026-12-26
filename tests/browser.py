@@ -974,11 +974,8 @@ def shot(page, name):
 
 
 def width(browser, url):
-    """W is fixed by the exam. Only the address for tests lets it change."""
+    """The cloth may be narrower than the file says, never wider."""
     with visit(browser, url) as page:
-        put(page, DATA)
-        expect(page.get_by_label("Khổ vải", exact=True)).not_to_be_editable()
-    with visit(browser, url + "/?thu") as page:
         put(page, DATA)
         field = page.get_by_label("Khổ vải", exact=True)
         expect(field).to_have_value(str(DATA["W"]))
@@ -987,20 +984,34 @@ def width(browser, url):
         field.press("Enter")
         expect(page.get_by_role("alert").first).to_contain_text("rộng hơn khổ")
         expect(field).to_have_value(str(DATA["W"]))
-        wide = DATA["W"] + 150.5
-        field.fill(str(wide).replace(".", ","))
+        # A wider cloth is refused before anything is sent.
+        run = page.get_by_role("button", name="Tối ưu", exact=True)
+        field.fill(str(DATA["W"] + 1))
+        expect(page.get_by_text("Lớn nhất")).to_be_visible()
+        expect(run).to_be_disabled()
+        less = DATA["W"] - 50.5
+        field.fill(str(less).replace(".", ","))
+        expect(run).to_be_enabled()
         field.press("Enter")
-        expect(field).to_have_value(str(wide).replace(".", ","))
-        expect(page.get_by_label("Mẫu cắt", exact=True)).to_contain_text("khổ thử")
+        expect(field).to_have_value(str(less).replace(".", ","))
+        expect(page.get_by_label("Mẫu cắt", exact=True)).to_contain_text("khổ 849,5")
         page.get_by_label("Thời gian", exact=True).select_option("10")
-        page.get_by_role("button", name="Tối ưu", exact=True).click()
+        run.click()
         valid(page)
-        saved(page, {**DATA, "W": wide}, "free", True)
+        saved(page, {**DATA, "W": less}, "free", True)
+        # Tối ưu right after typing waits for the new width, one press is enough.
+        field.fill(str(DATA["W"] - 20))
+        run.click()
+        expect(page.get_by_role("button", name="Dừng xếp")).to_be_visible()
+        valid(page)
+        saved(page, {**DATA, "W": DATA["W"] - 20}, "free", True)
+        fits(page)
+        shot(page, "kho")
         # An empty field goes back to the file.
         field.fill("")
         field.press("Enter")
         expect(field).to_have_value(str(DATA["W"]))
-        expect(page.get_by_label("Mẫu cắt", exact=True)).not_to_contain_text("khổ thử")
+        expect(page.get_by_label("Mẫu cắt", exact=True)).not_to_contain_text(" khổ ")
 
 
 def number(text):

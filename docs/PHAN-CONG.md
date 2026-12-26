@@ -65,7 +65,7 @@ Cột "Phần" là phần của giai đoạn 2 chịu trách nhiệm: **L** lõi
 | 1.2 | Kéo mảnh, khóa vị trí, giác lại phần còn lại | W, L | `locks` |
 | 1.2 | Báo ngay khi bộ thiếu chi tiết | W | `check_marker` ghi rõ bộ nào thiếu mảnh nào |
 | 1.3 **+ bổ sung 2** | Người dùng nhập số bộ từng cỡ, hoặc phần mềm gợi ý, rồi hiện chiều dài và hiệu suất | W, K | `nest.run`, `ratio_for` |
-| 3.1 | Đọc tệp JSON mới, `W` chỉ xem, không cài sẵn kết quả | D, W | `data.py` |
+| 3.1 | Đọc tệp JSON mới, `W` theo tệp, chỉ nhập được khổ hẹp hơn, không cài sẵn kết quả | D, W | `data.py` |
 | 3.2 | 8 chỉ tiêu, có định mức từng cỡ và thời gian theo phút | W | `metrics.py` |
 | 3.2, 3.3 | Tệp kết quả chỉ có `markers` và `placements` | D | `make_plans` |
 | 6 | Hợp lệ với sai số 0,01 mm | D | `check.py` |

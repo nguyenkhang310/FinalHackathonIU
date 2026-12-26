@@ -39,11 +39,9 @@ export type Source = {
   note: string;
   /** Patterns of the sizes that were not ordered. A later change may need them. */
   spare?: Piece[];
-  /** The file as it came, when another cloth width is being tried on it. */
+  /** The file as it came, when the cloth in use is narrower than it says. */
   file?: { name: string; W: number };
 };
-/** The exam fixes W. Only a page opened with ?thu lets the user try another one. */
-export const tryWidth = new URLSearchParams(location.search).has("thu");
 export type Mode = "one_way" | "kit_one_way" | "free";
 export type Settings = {
   mode: Mode;

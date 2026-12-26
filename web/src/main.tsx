@@ -232,22 +232,28 @@ function App() {
       setWrong([]);
       if (page > 1) go(0);
       await suggest(out.data, next);
+      return true;
     } catch (e) {
       setFailed(name + ": " + errorText(e));
+      return false;
     } finally {
       setLoading(false);
     }
   }
-  /** The same pieces and order on another cloth. The name says so, also on what is
-   * exported, because such a result does not answer the file any more. */
-  function changeWidth(W: number) {
+  /** The same pieces and order on a narrower cloth. The name says so, also on what is
+   * exported, because its efficiency is that of the narrower cloth. */
+  const [narrowed, setNarrowed] = useState(false);
+  async function changeWidth(W: number, run: boolean) {
     if (!source) return;
     const file = source.file ?? { name: source.name, W: source.data.W };
     const { data, spare = [] } = source,
       pieces = [...data.pieces, ...spare];
     const text = JSON.stringify({ ...data, pieces, W });
-    if (W === file.W) return void read(file.name, text);
-    void read(`${bare(file.name)} khổ thử ${W}.json`, text, file);
+    const name = `${bare(file.name)} khổ ${String(W).replace(".", ",")}.json`;
+    const done = await (W === file.W
+      ? read(file.name, text)
+      : read(name, text, file));
+    if (done && run) setNarrowed(true);
   }
   // --- Rotation modes. Each keeps its own result.
   const [tour, setTour] = useState<{ now: Mode | null; left: Mode[] } | null>(
@@ -425,6 +431,12 @@ function App() {
       go: runAll,
     });
   }
+  // Tối ưu was pressed right after typing a width. It waits for that width.
+  useEffect(() => {
+    if (!narrowed || loading) return;
+    setNarrowed(false);
+    run();
+  }, [narrowed, loading]);
   // Settings changed and the user asked for automatic nesting.
   const go_ = useRef(run);
   go_.current = run;

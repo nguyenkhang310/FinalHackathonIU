@@ -44,7 +44,7 @@ npm run test:ui                                           # thử cả luồng t
 
 **Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy đủ ba chế độ trong 10 phút. Chọn 5 hoặc 10 phút thì sơ đồ kín hơn một chút. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
 
-**Thử khổ vải khác:** đề cố định `W`, nên ô Khổ vải bị khóa. Khi cần thử, mở web với `/?thu` ở cuối địa chỉ rồi nhập khổ mới và nhấn Enter. Tên mẫu và tệp xuất ra có thêm chữ "khổ thử". Để trống ô thì về khổ trong tệp. Đừng nộp kết quả của khổ thử.
+**Vải hẹp hơn đề:** ô Khổ vải nhận số nhỏ hơn hoặc bằng `W` trong tệp, ví dụ 1450 cho khổ 1500. Nhấn Enter hoặc bấm Tối ưu để giác theo khổ mới, để trống thì về khổ trong tệp. Hiệu suất chia cho khổ đang nhập. Tên mẫu và tệp xuất ra ghi thêm "khổ 1450". Đề ghi `W` cố định, nên khi nộp bài hãy để khổ trong tệp, trừ khi Ban Giám khảo yêu cầu khổ khác.
 
 ## Đưa lên Modal
 
