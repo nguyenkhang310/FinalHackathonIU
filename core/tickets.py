@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field, FiniteFloat, StrictInt
 
-from .data import SIZES
+from .data import in_order
 from .jobs import Strict
 
 router = APIRouter()
@@ -159,9 +159,7 @@ def issue(owner, name, data, settings, result, metrics, spare=(), routes=None):
             angles=settings.rules()["angles"], limits=settings.limits.model_dump()
         ),
         # Sizes that can be added later, because their pattern is in the file.
-        sizes=[
-            s for s in SIZES if any(p["size"] == s for p in [*data["pieces"], *spare])
-        ],
+        sizes=in_order({p["size"] for p in [*data["pieces"], *spare]}),
         file="plan.gz",
         applied=None,
     )

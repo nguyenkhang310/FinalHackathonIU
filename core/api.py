@@ -213,7 +213,11 @@ def inspect(req: Text):
     note = ""
     if skipped:
         note = f"Đơn hàng không có cỡ {', '.join(skipped)} nên phần mềm bỏ qua cỡ đó."
-    spare = [p for p in raw["pieces"] if p.get("size") in skipped]
+    spare = [
+        {**p, "size": str(p["size"])}
+        for p in raw["pieces"]
+        if str(p["size"]) in skipped
+    ]
     return dict(data=data, areas=kit_areas(data), note=note, spare=spare)
 
 
@@ -584,7 +588,9 @@ def hand_over(req: HandOver, request: Request):
     spare = [
         p
         for p in req.spare
-        if p.get("size") in SIZES and p["size"] not in data["order"]
+        if isinstance(p.get("size"), str)
+        and p["size"].strip()
+        and p["size"] not in data["order"]
     ]
     return tickets.issue(
         request.state.owner,

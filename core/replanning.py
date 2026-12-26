@@ -13,7 +13,7 @@ from pydantic import Field, StrictInt
 from scipy.optimize import Bounds, LinearConstraint, milp
 
 from .check import check_marker, marker_length, validate
-from .data import SIZES, DataError, kit_areas, need
+from .data import DataError, in_order, kit_areas, need
 from .jobs import Limits, Settings, Strict, named, ready, solve_plan
 from .metrics import metrics
 from .plan import MAX_LAYERS, split
@@ -35,9 +35,9 @@ class Change(Strict):
 
     def wanted(self):
         for s, n in self.order.items():
-            need(s in SIZES, f"Cỡ {s} không thuộc S, M, L, XL.")
+            need(s.strip(), "Có cỡ trong đơn mới chưa có tên.")
             need(0 <= n <= 1_000_000, f"Số lượng cỡ {s} phải là số không âm.")
-        order = {s: self.order[s] for s in SIZES if self.order.get(s)}
+        order = {s: self.order[s] for s in in_order(self.order) if self.order[s]}
         need(order, "Đơn hàng mới chưa có sản phẩm nào.")
         return order
 
@@ -78,7 +78,7 @@ def tally(state, order=None):
     done, doing, waiting = (made(state, k) for k in ("done", "doing", "pending"))
     first = state["versions"][0]["order"]
     rows = []
-    for s in SIZES:
+    for s in in_order({*first, *state["order"], *order, *done, *doing, *waiting}):
         want, fixed = order.get(s, 0), done[s] + doing[s]
         row = dict(
             size=s,
@@ -457,7 +457,7 @@ def merged(state, stored, chosen, order, limits, now):
 
     # All sizes that were really made, against what stays plus what is still needed.
     fixed = made(state, "done") + made(state, "doing")
-    target = {s: max(order.get(s, 0), fixed[s]) for s in SIZES}
+    target = {s: max(order.get(s, 0), fixed[s]) for s in in_order({*order, *fixed})}
     data = dict(
         W=state["W"],
         order={s: n for s, n in target.items() if n},

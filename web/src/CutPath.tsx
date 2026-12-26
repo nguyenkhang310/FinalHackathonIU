@@ -81,7 +81,7 @@ const Field = memo(function Field({
           <polygon
             key={p.key}
             points={p.vertices.join(" ")}
-            fill={tint[p.size][0]}
+            fill={tint(p.size)[0]}
             opacity={0.34}
           />
         ))}

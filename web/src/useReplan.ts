@@ -5,7 +5,8 @@ import {
   api,
   ApiError,
   errorText,
-  sizes,
+  inOrder,
+  sizesOf,
   type Input,
   type Job,
   type Metrics,
@@ -122,7 +123,11 @@ export type Drawings = { placements: Placement[]; patterns?: Piece[] };
 
 /** The same rule as core/replanning.py, so that the numbers follow every key. */
 export function tallyOf(now: Production, order: Ratio): Tally {
-  const rows = sizes.flatMap((size) => {
+  const all = inOrder([
+    ...now.tally.sizes.map((r) => r.size),
+    ...sizesOf(order),
+  ]);
+  const rows = all.flatMap((size) => {
     const old = now.tally.sizes.find((r) => r.size === size),
       { first = 0, done = 0, doing = 0, pending = 0 } = old ?? {},
       want = order[size] ?? 0,
@@ -177,7 +182,7 @@ export function useReplan(
     limits = bounds ?? now?.limits ?? null;
   // What an answer of the server belongs to. Any change makes the answer old.
   const key = JSON.stringify([
-    ...[token, sizes.map((s) => order[s] ?? 0), limits],
+    ...[token, sizesOf(order).map((s) => [s, order[s]]), limits],
     ...[now?.revision, now?.version, now?.cloth?.width],
   ]);
 

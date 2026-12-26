@@ -234,7 +234,7 @@ def test_nothing_left_never_reaches_the_solver(desk, monkeypatch):
     assert after["tally"]["total"]["need"] == 0
 
 
-def test_a_table_that_is_too_short(web, quick):  # noqa: F811
+def test_a_table_that_is_too_short(web, quick, monkeypatch):  # noqa: F811
     margin, low = dict(margin=dict(top=300)), {**DATA, "W": 600}
     result = plan_of((EVEN, [160]), ({"M": 1}, [115]), ({"L": 1}, [90]), data=low)
     result["markers"].append(dict(marker_id=4, spreads=[40]))
@@ -243,7 +243,13 @@ def test_a_table_that_is_too_short(web, quick):  # noqa: F811
     desk = Desk(web[0], result, settings=margin).mark(done=[1])
     r = desk.post("/replan", order=FIRST, limits=dict(max_length=200), seconds=2)
     assert r.status_code == 422 and "bàn cắt chỉ dài" in r.json()["detail"]
-    # Every piece fits on 470 mm, but no complete kit does.
+    # Every kit fits on 470 mm, but only for a planner that searches.
+    need = {r["size"]: r["need"] for r in desk.get()["tally"]["sizes"] if r["need"]}
+    _, job = desk.solve(FIRST, max_length=470)
+    for p in sound(job, need, limits=dict(max_length=470)):
+        rest = load({**DATA, "order": need})
+        assert validate(rest, p["result"], "free", margin=dict(top=300)) == []
+    monkeypatch.setattr(jobs, "planner", lambda *_: None)
     _, job = desk.solve(FIRST, max_length=470)
     assert job["status"] == "failed" and "chiều dài bàn cắt" in job["error"]
     assert desk.get()["version"] == 1
@@ -373,6 +379,48 @@ def test_a_new_size_needs_its_pattern(web, quick):  # noqa: F811
     key, job = desk.solve({**order, "XL": 5})
     sound(job, {**order, "XL": 5})
     assert column(desk.apply(key, 0).json()["tally"], "pending")["XL"] == 5
+
+
+def test_sizes_with_other_names(web, quick):  # noqa: F811
+    """A file may have any sizes, and a size may be written as a number."""
+    names = {"XS": "XS", "M": "M", "2XL": "2XL", "38": 38}
+    pieces = [
+        {**p, "size": raw}
+        for k, raw in enumerate(names.values())
+        for p in grown("S", 1 + k / 20)
+    ]
+    order = {"2XL": 20, "XS": 10, "M": 30}
+    read = (
+        web[0]
+        .post(
+            "/api/inspect",
+            json=dict(text=json.dumps(dict(W=900, order=order, pieces=pieces))),
+        )
+        .json()
+    )
+    data, spare = read["data"], read["spare"]
+    ratio = {"XS": 1, "M": 1, "2XL": 1}
+    result = plan_of((ratio, [10]), ({"M": 2, "2XL": 1}, [10]), data=data)
+    desk = Desk(web[0], result, data, spare=spare).mark(done=[1])
+    now = desk.get()
+    # From small to large, numbers after the names.
+    assert now["available"] == ["XS", "M", "2XL", "38"]
+    assert column(now["tally"], "done") == {"XS": 10, "M": 10, "2XL": 10}
+    new = {"XS": 5, "M": 30, "2XL": 25, "38": 4}
+    seen = desk.post("/impact", order=new).json()
+    need = {"XS": 0, "M": 20, "2XL": 15, "38": 4}
+    assert column(seen["tally"], "need") == need
+    assert column(seen["tally"], "surplus")["XS"] == 5
+    key, job = desk.solve(new)
+    assert job["status"] == "done", job["error"]
+    left = {s: n for s, n in need.items() if n}
+    whole = load(dict(W=900, order=left, pieces=[*data["pieces"], *spare]))
+    for p in job["result"]["plans"]:
+        assert validate(whole, p["result"], "free") == []
+        assert products(p["result"]) == left
+    after = desk.apply(key, 0).json()
+    assert after["version"] == 2
+    assert column(after["tally"], "pending") == need
 
 
 def test_only_the_planner_changes_the_plan(desk, web):  # noqa: F811

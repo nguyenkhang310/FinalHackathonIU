@@ -24,7 +24,7 @@ import {
   errorText,
   fmt,
   ratioText,
-  sizes,
+  inOrder,
   total,
   toMarkers,
   type Marker,
@@ -143,9 +143,7 @@ function Amounts({ plan, tally }: { plan: Replanning; tally: Tally }) {
     setBad(wrong.current.size);
   };
   // A size without a pattern in the file can never be cut.
-  const rows = sizes.filter(
-    (s) => now.available.includes(s) || tally.sizes.some((r) => r.size === s),
-  );
+  const rows = inOrder([...now.available, ...tally.sizes.map((r) => r.size)]);
   const none = { first: 0, now: 0, order: 0, done: 0, doing: 0 };
   return (
     <section className="glass panel amounts">
