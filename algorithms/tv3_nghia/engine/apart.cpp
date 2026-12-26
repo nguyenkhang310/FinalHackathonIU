@@ -2,6 +2,12 @@
 #define main nest_main
 #include "nest.cpp"
 #undef main
+#ifdef TV3_TRACE
+const auto born = Clock::now();
+#define TRACE(x) x
+#else
+#define TRACE(x)
+#endif
 #include "nfp.hpp"
 #include "apart.hpp"
 struct Search {
@@ -14,7 +20,7 @@ struct Search {
     double loss;
   };
   vector<Try> pool;
-  double cut = KNOB(CUT, .002), pressing = 0;
+  double cut = KNOB(CUT, .003), pressing = 0;
   int presses = 0;
   Search(Solver &solver, double limit, unsigned seed, const vector<Pose> &start)
       : z(solver), race(solver, limit, seed), search(solver.shapes, start, solver.locked.size(), seed), rng(seed) {
@@ -158,7 +164,7 @@ struct Search {
         continue;
       }
       search.s = pool[size_t(u * u * double(pool.size()))].s;
-      if (kind > 1 - KNOB(BIG, .1))
+      if (kind > 1 - KNOB(BIG, 0))
         swapLarge();
       else
         for (int k = 0; k < int(KNOB(SWAPS, 1)); ++k)

@@ -26,6 +26,8 @@ struct Apart {
   int n = 0;
   float len = 0, wide = 0;
   vector<float> weight, deep, base; // per pair
+  vector<float> halfW, halfH;        // of the boxes, once more
+  vector<int> hits;
   mt19937 rng;
   long scans = 0, tries = 0, rounds = 0;
 
@@ -67,6 +69,9 @@ struct Apart {
       items.push_back({of[poses[i].id].first, of[poses[i].id].second, p.turn, i < int(held), float(p.w / 2), float(p.h / 2), p.area});
     }
     weight.assign(size_t(n) * n, 1), deep.assign(size_t(n) * n, 0);
+    hits.resize(n);
+    for (auto &p : items)
+      halfW.push_back(p.w), halfH.push_back(p.h);
     base.assign(size_t(n) * n, 1);
     for (int i = 0; i < n; ++i)
       for (int j = 0; j < n; ++j)
@@ -109,13 +114,37 @@ struct Apart {
     sign = ai ? 1 : -1;
     return tables.get(f, g, ai != aj);
   }
+  int touching(int i, float x, float y, float around) {
+    const float w = halfW[i] + around, h = halfH[i] + around;
+    const float *px = s.x.data(), *py = s.y.data(), *pw = halfW.data(), *ph = halfH.data();
+    int *to = hits.data(), many = 0;
+    for (int j = 0; j < n; ++j) {
+      to[many] = j;
+      many += int((abs(px[j] - x) < w + pw[j]) & (abs(py[j] - y) < h + ph[j]) & (j != i));
+    }
+    return many;
+  }
+  // The same as gather() and price() for a place that is asked only once.
+  float probe(int i, bool ai, float x, float y, float bound) {
+    ++tries;
+    const float *cost = weight.data() + size_t(i) * n, *much = base.data() + size_t(i) * n;
+    const int many = touching(i, x, y, 0);
+    float sum = 0;
+    for (int k = 0; k < many && sum < bound; ++k) {
+      const int j = hits[k];
+      float sign;
+      const Table &t = between(i, ai, j, sign);
+      const float d = ask(link(t, sign, s.x[j], s.y[j], 0, j), x, y);
+      sum += cost[j] * much[j] * (Table::root ? 3 * sqrt(d) : d);
+    }
+    return sum;
+  }
   void gather(int i, bool ai, float x, float y, float around) {
     close.clear();
-    const float w = items[i].w + around, h = items[i].h + around;
     const float *cost = weight.data() + size_t(i) * n, *much = base.data() + size_t(i) * n;
-    for (int j = 0; j < n; ++j) {
-      if (abs(s.x[j] - x) >= w + items[j].w || abs(s.y[j] - y) >= h + items[j].h || j == i)
-        continue;
+    const int many = touching(i, x, y, around);
+    for (int k = 0; k < many; ++k) {
+      const int j = hits[k];
       float sign;
       const Table &t = between(i, ai, j, sign);
       close.push_back(link(t, sign, s.x[j], s.y[j], cost[j] * much[j], j));
@@ -265,7 +294,26 @@ struct Apart {
     spots.clear();
     const bool both = p.turn && !even[p.form];
     const size_t many = size_t(KNOB(MANY, 16));
-    if (best.v > 0) {
+    const int samples = int(KNOB(SAMPLES, 0)), keep = int(KNOB(KEEP, 3));
+    if (best.v > 0 && samples > 0) {
+      auto dice = [&] { return float(rng() / 4294967296.); };
+      for (int k = 0; k < samples; ++k) {
+        const bool a = both && rng() % 2 ? !s.a[i] : s.a[i] != 0;
+        const float wx = len - 2 * p.w, wy = wide - 2 * p.h;
+        float x = p.w + wx * dice(), y = p.h + wy * dice();
+        if (k % 3 == 0)
+          x = min(max(s.x[i] + (dice() - dice()) * 2 * p.w, p.w), len - p.w), y = min(max(s.y[i] + (dice() - dice()) * 2 * p.h, p.h), wide - p.h);
+        const float bound = int(spots.size()) < keep ? 1e30f : spots.back().v, v = probe(i, a, x, y, bound);
+        if (v >= bound)
+          continue;
+        size_t at = spots.size();
+        while (at > 0 && spots[at - 1].v > v)
+          --at;
+        spots.insert(spots.begin() + ptrdiff_t(at), Spot{v, x, y, a});
+        if (int(spots.size()) > keep)
+          spots.pop_back();
+      }
+    } else if (best.v > 0) {
       const float span = float(KNOB(SPAN, 400)), low = p.w, high = len - p.w;
       const bool whole = high - low < 4 * span;
       const float mid = whole ? len / 2 : rng() % 2 ? s.x[i] : low + (high - low) * float(rng() / 4294967296.);
@@ -273,7 +321,7 @@ struct Apart {
       if (both)
         scan(i, !s.a[i], many, mid, whole ? len : span);
     }
-    if (KNOB(EXACT, 4) > 0) { // the grid is off by some mm, so ask again for the best ones
+    if (samples <= 0 && KNOB(EXACT, 4) > 0) { // the grid is off by some mm, so ask again for the best ones
       for (auto &c : spots) {
         gather(i, c.a, c.x, c.y, 0);
         c.v = price(c.x, c.y, 1e30f);
@@ -287,7 +335,7 @@ struct Apart {
         break;
       gather(i, c.a, c.x, c.y, reach);
       c.x = min(max(c.x, p.w), len - p.w), c.y = min(max(c.y, p.h), wide - p.h);
-      c.v = descend(i, c.x, c.y, price(c.x, c.y, 1e30f), 8, 1.5f);
+      c.v = descend(i, c.x, c.y, price(c.x, c.y, 1e30f), samples > 0 ? 16 : 8, 1.5f);
       if (c.v < best.v)
         best = c;
     }
