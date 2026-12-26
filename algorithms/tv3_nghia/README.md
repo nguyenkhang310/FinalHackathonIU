@@ -53,7 +53,7 @@ TV3_WORKERS=4 npm run bench -- tv3_nghia --workers 2 --seconds 60
 npm test -- algorithms/tv3_nghia/tests tests/test_core.py
 ```
 
-- `TV3_WORKERS` là số tiến trình C++ cho một sơ đồ. Không đặt thì web dùng một phần tư số luồng của máy, còn `npm run bench` dùng 1 cho mỗi lượt, vì bench chạy nhiều lượt cùng lúc. Trong container nên đặt tay, vì máy báo số luồng của cả máy chủ.
+- `TV3_WORKERS` là số tiến trình C++ cho một sơ đồ. Không đặt thì web dùng từ 4 tới 8 (đặt trong `core/jobs.py`), còn `npm run bench` dùng 1 cho mỗi lượt, vì bench chạy nhiều lượt cùng lúc. Trong container nên đặt tay, vì máy báo số luồng của cả máy chủ.
 - **Đừng để tổng số tiến trình vượt số nhân thật.** `--workers` (số lượt cùng lúc) × `TV3_WORKERS` phải không quá số nhân thật của máy, thường bằng nửa số luồng. Bench mặc định chạy nửa số luồng lượt cùng lúc. Vì vậy `TV3_WORKERS=4` mà không có `--workers` sẽ chạy gấp bốn số nhân, mỗi sơ đồ chỉ còn khoảng 1/4 thời gian thật, và hiệu suất tụt về khoảng 84%.
 - Lần chạy đầu cần `g++` hoặc `clang++` để biên dịch, mất khoảng một phút. Trong lúc đó `core/start.py` giác thay.
 

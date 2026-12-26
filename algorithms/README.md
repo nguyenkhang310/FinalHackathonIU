@@ -1,17 +1,29 @@
-# Bốn thuật toán giác sơ đồ
+# Thuật toán giác sơ đồ
 
-Giai đoạn 1: bốn người viết bốn thuật toán khác nhau cho **cùng một hàm**, đo bằng cùng một lệnh, rồi lấy bản tốt nhất làm lõi sản phẩm. Ai cũng bắt đầu từ kết quả của `core/start.py` và phải vượt nó.
+Bốn người viết bốn thuật toán cho **cùng một hàm**, đo bằng cùng một lệnh, rồi chọn một. Bản chính thức là [TV3](tv3_nghia/README.md). Ba bản kia giữ nguyên trên nhánh riêng:
 
-| Thư mục | Người | Hướng |
+| Nhánh | Người | Hướng |
 |---|---|---|
-| [tv1_khang](tv1_khang/README.md) | TV1 Khang | Ghép làn: dồn mảnh thành các hàng khít theo khổ vải |
-| [tv2_hoang](tv2_hoang/README.md) | TV2 Hoàng | Cho chồng tạm rồi tách, ép ngắn dần |
-| [tv3_nghia](tv3_nghia/README.md) | TV3 Nghĩa | Đặt từng mảnh vào chỗ trống tốt nhất, tìm thứ tự đặt |
-| [tv4_trang](tv4_trang/README.md) | TV4 Trang | Nhận sơ đồ có sẵn, tháo một vùng xếp lại rồi nén |
+| **`main`**, [tv3_nghia](tv3_nghia/README.md) | TV3 Nghĩa | Xếp mảnh lớn trước, nhét mảnh nhỏ vào khe, rồi rút ngắn dần |
+| [`tv1-khang`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/tv1-khang) | TV1 Khang | Ép ngắn, tách chồng, rồi hoàn thiện chính xác |
+| [`tv2-hoang`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/tv2-hoang) | TV2 Hoàng | Cho chồng tạm rồi tách, ép ngắn dần |
+| [`tv4-trang`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/tv4-trang) | TV4 Trang | Nhận sơ đồ có sẵn, tháo một vùng xếp lại rồi nén |
+
+## Vì sao chọn TV3
+
+Đo ngày 26/12/2026 trên Apple M1, 11 tệp × 3 chế độ, mỗi sơ đồ 8 bộ. Cả 33 sơ đồ đều hợp lệ ở mọi dòng.
+
+| Bản | Điều kiện | `one_way` | `kit_one_way` | `free` | **Chung** |
+|---|---|---:|---:|---:|---:|
+| TV1 | 20 giây, 4 sơ đồ cùng lúc | 82,10% | 84,25% | 85,14% | 83,81% |
+| TV3 | 20 giây, 4 sơ đồ cùng lúc, 2 tiến trình | 83,32% | 85,88% | 86,73% | **85,29%** |
+| TV3 | 60 giây, 2 sơ đồ cùng lúc, 4 tiến trình | 85,08% | 86,95% | 88,18% | **86,72%** |
+
+Trên máy chủ có đủ 4 nhân cho mỗi sơ đồ, TV3 đạt 87,04% trong 60 giây, trung bình sáu lượt. TV2 và TV4 ghi số đo trong README của nhánh, đo trên máy khác nên không đặt chung bảng.
 
 ## Hàm phải viết
 
-Trong `algorithm.py` của mình, giữ nguyên tên và tham số:
+Mỗi thuật toán là một thư mục có `algorithm.py`. `core/nest.py` tự tìm thấy thư mục mới. Giữ nguyên tên và tham số:
 
 ```python
 def nest_marker(data, ratio, mode, angles=None, max_length=None, locks=(),
@@ -28,8 +40,9 @@ def nest_marker(data, ratio, mode, angles=None, max_length=None, locks=(),
 | `max_length` | Chiều dài bàn cắt, mm. `None` là không giới hạn |
 | `locks` | Các mảnh đã khóa, cùng dạng với kết quả. Trả lại y nguyên |
 | `seconds` | Thời gian được dùng. Dừng trước khi hết |
-| `report(items)` | Gọi mỗi khi có sơ đồ đủ bộ ngắn hơn. Web sẽ dùng để vẽ ngay |
+| `report(items)` | Gọi mỗi khi có sơ đồ đủ bộ ngắn hơn. Web dùng để vẽ ngay |
 | `cancel()` | Trả `True` khi người dùng bấm dừng |
+| `start` | Không bắt buộc. Sơ đồ đang xem, để làm tiếp từ đó khi giác lại. Chỉ được gửi nếu hàm có tham số này |
 
 - Đánh số bộ bằng `core.data.sets_of(ratio)`: 1, 2, 3… theo thứ tự S, M, L, XL.
 - Chi tiết 180° là `[-x, -y]` rồi dời. Không lật, không đổi thứ tự đỉnh.
@@ -40,26 +53,17 @@ def nest_marker(data, ratio, mode, angles=None, max_length=None, locks=(),
 ## Đo
 
 ```sh
-npm run bench -- tv4_trang --cases Z80252,228 --modes one_way --seconds 10    # thử nhanh
-npm run bench -- tv4_trang start --seconds 20                                 # 11 tệp × 3 chế độ, so với điểm khởi đầu
-npm run bench -- tv4_trang --plan --seconds 60                                # cả đơn hàng, 3 phương án
-npm test -- tests/test_core.py                                                # đúng quy ước chưa
+npm run bench -- tv3_nghia --cases Z80252,228 --modes one_way --seconds 10    # thử nhanh
+npm run bench -- tv3_nghia start --seconds 20                                 # 11 tệp × 3 chế độ, so với điểm khởi đầu
+TV3_WORKERS=4 npm run bench -- tv3_nghia --workers 2 --seconds 60             # điều kiện của số 87%, trên máy 8 nhân
+npm run bench -- tv3_nghia --plan --workers 1 --seconds 60                    # cả đơn hàng, 3 phương án
 ```
 
-Hiệu suất chung tính như mục 7 của đề. Kết quả đầy đủ nằm trong `.cache/bench/`.
-
-**Điểm phải vượt**, đo trên Apple M1, mỗi lượt 20 giây, 4 lượt cùng lúc, sơ đồ khoảng 8 bộ, cả 33 lượt hợp lệ:
-
-| | Chung | `one_way` | `kit_one_way` | `free` |
-|---|---:|---:|---:|---:|
-| `start` | 80,76% | 79,27% | 81,03% | 82,02% |
-
-Yếu nhất là 9968, 232161 và 228 (72 đến 80%), còn nhiều chỗ để cải thiện. Trên máy khác, chạy lại `start` để có mốc của máy đó.
+Hiệu suất chung tính như mục 7 của đề. Kết quả đầy đủ nằm trong `.cache/bench/`. `--workers` nhân `TV3_WORKERS` không nên vượt số nhân của máy.
 
 **Hai lần chạy cùng một mã vẫn lệch nhau**, có tệp tới 1 điểm khi chỉ cho 8 giây. Chỉ coi là tốt hơn khi hơn trên cả 11 tệp và chạy lại vẫn hơn.
 
 ## Quy ước
 
-- Chỉ sửa trong thư mục của mình, trên nhánh riêng (`tv4-trang`…). Cần đổi `core/` thì nhắn cả nhóm trước.
 - Không nhận diện tệp theo tên, không lưu sẵn kết quả, không nới sai số trong `core/check.py`.
-- Đẩy nhánh lên ít nhất 2 giờ một lần, kèm số đo trong phần "Kết quả" của README thư mục mình.
+- Đổi thuật toán hoặc `core/` thì làm trên nhánh riêng, kèm số đo, rồi mới gộp vào `main`.

@@ -2,11 +2,11 @@
 
 Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc tế. Từ đơn hàng và bộ rập, phần mềm lập kế hoạch cắt đúng số lượng từng cỡ và giác các sơ đồ sao cho tốn ít vải nhất.
 
-> **Trạng thái:** đang phát triển trong giờ thi. Bốn thuật toán được viết song song trong [algorithms/](algorithms/README.md). Web và app đã chạy trọn luồng của đề, hiện dùng thuật toán khởi đầu `start`.
+> **Trạng thái:** nhánh `main` là bản chính thức. Nhóm viết bốn thuật toán song song, đo rồi chọn [TV3](algorithms/tv3_nghia/README.md). Kết quả so sánh nằm trong [algorithms/README.md](algorithms/README.md). Web và app chạy trọn luồng của đề.
 
 ## Phần kế thừa và phần làm mới
 
-- **Commit đầu tiên** là mã Vòng loại của nhóm, viết trước ngày 26/12/2026: bộ giải SeamNest, API, web, kiểm thử, mô hình, và hai bộ giải khóa góc trong [baseline/](baseline/README.md).
+- **Commit đầu tiên** là mã Vòng loại của nhóm, viết trước ngày 26/12/2026: bộ giải SeamNest, API, web, kiểm thử, mô hình, và hai bộ giải khóa góc trong [baseline/](baseline/README.md). Bộ giải Vòng loại (`engine/`, `models/`) đã bỏ khỏi `main`, xem lại ở commit đầu.
 - **Từ commit thứ hai trở đi** là phần làm trong Vòng Chung kết.
 - **Giao diện:** khung web, màu sắc và app điện thoại kế thừa từ Vòng loại. API `core/api.py`, hai màn hình lập kế hoạch, khung vẽ chỉnh tay, báo cáo và phiếu cắt theo bàn trải được viết trong Vòng Chung kết.
 - Việc dùng AI được ghi trong [AI-USAGE.md](AI-USAGE.md).
@@ -16,17 +16,17 @@ Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc
 Cần Node 22 trở lên, [uv](https://docs.astral.sh/uv/) và trình biên dịch C++17. Trên Windows dùng WSL.
 
 ```sh
-npm run data                                              # tải dữ liệu chung kết vào data/final
-npm run bench -- start --cases Z80252 --seconds 10        # giác thử một tệp ở ba chế độ
+npm start                                                 # tự cài gói, biên dịch, rồi mở web ở http://127.0.0.1:8786
+npm run data                                              # tải lại dữ liệu chung kết vào data/final
+npm run bench -- tv3_nghia --cases Z80252 --seconds 10    # giác thử một tệp ở ba chế độ
 npm test                                                  # kiểm tra kiểu, Ruff và pytest
 npm run test:ui                                           # thử cả luồng trên Google Chrome
-npm start                                                 # mở web ở http://127.0.0.1:8786
 ```
 
 | Biến môi trường | Tác dụng |
 |---|---|
 | `ALGORITHM=start npm start` | Chọn thuật toán theo tên thư mục trong `algorithms/`, mặc định `tv3_nghia`. `start` là bộ giải khởi điểm |
-| `TV3_WORKERS=4 npm start` | Số tiến trình TV3 chạy cho một sơ đồ. Web mặc định dùng cả máy, vì mỗi lúc chỉ giác một sơ đồ |
+| `TV3_WORKERS=4 npm start` | Số tiến trình TV3 chạy cho một sơ đồ. Web mặc định dùng cả máy, từ 4 tới 8, vì mỗi lúc chỉ giác một sơ đồ |
 | `PORT=9000 npm start` | Đổi cổng |
 | `HOST=0.0.0.0 npm start` | Cho điện thoại cùng Wi-Fi mở web bằng địa chỉ IP của máy |
 
@@ -57,15 +57,15 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | Đường dẫn | Nội dung |
 |---|---|
 | `core/` | Đọc dữ liệu, kiểm tra hợp lệ, 8 chỉ tiêu, kế hoạch cắt, công cụ đo |
-| `algorithms/` | Bốn thuật toán giác sơ đồ của bốn thành viên |
-| `baseline/` | Hai bộ giải chỉ dùng góc 0° và 0°/180°, điểm khởi đầu chung |
+| `algorithms/tv3_nghia/` | Thuật toán giác sơ đồ của sản phẩm: C++ xếp mảnh, Python điều phối và kiểm tra |
+| `baseline/` | Hai bộ giải chỉ dùng góc 0° và 0°/180°. `core/start.py` gọi khi TV3 chưa có sơ đồ hợp lệ |
 | `core/api.py`, `core/jobs.py` | API của web: tính ngầm, kiểm tra, chỉnh tay, xuất tệp |
 | `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |
 | `web/` | Giao diện web (React) |
 | `web/blender/` | Mã Blender dựng xưởng và máy cho cảnh 3D, xuất ra `web/src/show/hall/`. Tự dựng toàn bộ, không dùng mô hình của người khác. Cách chạy ghi ở đầu `hall.py`, `paint.py`, `machines.py` |
 | `web/src/show/` | Cảnh 3D (three.js), dùng chung cho web và app. Hình quần áo dựng từ đường bao chi tiết trong tệp, không theo tên tệp. Tệp không nhận ra dáng thì ghép thành bảng rập phẳng |
 | `mobile/` | App cho tổ cắt (Expo), chạy trên iOS, Android và trình duyệt |
-| `engine/` | Bộ giải Vòng loại, giữ để đối chiếu |
+| `tests/` | Kiểm thử `core/` và API bằng pytest, cả luồng web bằng Playwright (`browser.py`) |
 | `docs/PHAN-CONG.md` | Mốc thời gian, chia việc, đối chiếu yêu cầu của đề |
 | `AGENTS.md` | Luật của bài và quy ước làm việc |
 

@@ -1,4 +1,4 @@
-"""Run one member's nest_marker and judge what it returns.
+"""Run an algorithm's nest_marker and judge what it returns.
 
 nest_marker(data, ratio, mode, angles, max_length, locks, seconds, report, cancel)
 returns the placements of one marker, or None. See algorithms/README.md.
@@ -7,11 +7,14 @@ An algorithm may also take `start`, a marker of the same kits to go on from."""
 import importlib
 import inspect
 import time
+from pathlib import Path
 
 from .check import TOL, check_marker, marker_length
 from .data import kit_areas, sets_of
 
-MEMBERS = ("tv1_khang", "tv2_hoang", "tv3_nghia", "tv4_trang")
+# Every folder of algorithms/ with an algorithm.py. A branch may bring its own.
+FOLDER = Path(__file__).resolve().parents[1] / "algorithms"
+MEMBERS = tuple(sorted(f.parent.name for f in FOLDER.glob("*/algorithm.py")))
 
 
 def algorithm(name):

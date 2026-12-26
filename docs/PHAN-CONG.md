@@ -1,6 +1,6 @@
 # Phân công
 
-**Cách làm:** cả bốn người cùng viết thuật toán giác sơ đồ, mỗi người một hướng. Đo trên cùng máy, lấy bản tốt nhất làm lõi, rồi chia nhau hoàn thiện sản phẩm quanh lõi đó.
+**Cách làm:** cả bốn người đã cùng viết thuật toán giác sơ đồ, mỗi người một hướng. Đo trên cùng máy, lấy bản tốt nhất làm lõi, rồi chia nhau hoàn thiện sản phẩm quanh lõi đó.
 
 Căn cứ: đề chính thức ngày 26/12/2026 (gọi là "đề"), slide giải thích đề, và bốn yêu cầu bổ sung ở mục 4. Đề và slide không mâu thuẫn nhau.
 
@@ -19,14 +19,14 @@ Căn cứ: đề chính thức ngày 26/12/2026 (gọi là "đề"), slide giả
 
 ## 2. Giai đoạn 1: bốn thuật toán
 
-| Người | Thư mục, nhánh | Hướng | Phải trả lời được |
+| Người | Nhánh | Hướng | Kết quả |
 |---|---|---|---|
-| **TV1 Khang** | [algorithms/tv1_khang](../algorithms/tv1_khang/README.md), `tv1-khang` | Ghép làn, từ bộ giải Vòng loại | Bộ giải cũ lên được bao nhiêu khi bỏ giới hạn và chia lại thời gian? |
-| **TV2 Hoàng** | [algorithms/tv2_hoang](../algorithms/tv2_hoang/README.md), `tv2-hoang` | Cho chồng tạm rồi tách, ép ngắn dần | Ép tiếp được bao nhiêu từ sơ đồ đã kín? |
-| **TV3 Nghĩa** | [algorithms/tv3_nghia](../algorithms/tv3_nghia/README.md), `tv3-nghia` | Đặt từng mảnh theo NFP, tìm thứ tự | Trong 5 giây đầu được bao nhiêu? |
-| **TV4 Trang** | [algorithms/tv4_trang](../algorithms/tv4_trang/README.md), `tv4-trang` | Tháo một vùng, xếp lại, nén bằng quy hoạch tuyến tính | Thêm được bao nhiêu khi chạy sau thuật toán khác? |
+| **TV1 Khang** | `tv1-khang` | Ép ngắn, tách chồng, rồi hoàn thiện chính xác | Không chọn, giữ trên nhánh |
+| **TV2 Hoàng** | `tv2-hoang` | Cho chồng tạm rồi tách, ép ngắn dần | Không chọn, giữ trên nhánh |
+| **TV3 Nghĩa** | `tv3-nghia` | Xếp mảnh lớn trước, rồi rút ngắn dần | **Được chọn**, nằm trong [algorithms/tv3_nghia](../algorithms/tv3_nghia/README.md) của `main` |
+| **TV4 Trang** | `tv4-trang` | Tháo một vùng, xếp lại, nén bằng quy hoạch tuyến tính | Không chọn, giữ trên nhánh |
 
-Mỗi thư mục có danh sách việc theo thứ tự, điều kiện "xong khi" và rủi ro. Quy ước hàm và lệnh đo ở [algorithms/README.md](../algorithms/README.md).
+Bảng đo và quy ước hàm ở [algorithms/README.md](../algorithms/README.md).
 
 Phần dùng chung đã có trong `core/`, không ai phải viết lại:
 
@@ -41,16 +41,11 @@ Phần dùng chung đã có trong `core/`, không ai phải viết lại:
 
 ## 3. Chọn lõi
 
-Chạy trên **một máy**, không mở chương trình nặng khác, từ bốn nhánh đã gộp:
+**Đã chọn TV3** ngày 26/12/2026: không lỗi ở cả 33 sơ đồ, hiệu suất chung cao nhất trong các lượt nhóm đã đo. Quy tắc đã dùng:
 
-```sh
-npm run bench -- all --seconds 30 --workers 4      # khoảng 21 phút, chạy hai lần
-```
-
-1. Thuật toán có lượt không đạt thì sửa trước. Còn lỗi thì xếp dưới mọi thuật toán không lỗi.
-2. So hiệu suất chung. Hơn dưới 0,3 điểm, hoặc hai lần chạy đổi thứ hạng, thì coi là bằng nhau.
-3. Bằng nhau thì lấy bản nhanh hơn, rồi tới bản dễ giải thích hơn.
-4. Bản thắng vào `main`. Phần hay của ba bản kia được ghép thêm nếu đo lại thấy hơn, ví dụ bước nén của TV4 chạy sau bản thắng. Giữ cả bốn thư mục để trình bày quá trình so sánh.
+1. Thuật toán có lượt không đạt thì xếp dưới mọi thuật toán không lỗi.
+2. So hiệu suất chung. Hơn dưới 0,3 điểm thì coi là bằng nhau, lấy bản nhanh hơn, rồi tới bản dễ giải thích hơn.
+3. Bản thắng vào `main`. Phần hay của ba bản kia được ghép thêm nếu đo lại thấy hơn.
 
 ## 4. Đối chiếu yêu cầu
 
@@ -89,7 +84,7 @@ Cột "Phần" là phần của giai đoạn 2 chịu trách nhiệm: **L** lõi
 Người có thuật toán được chọn giữ phần **L**. Dự kiến: Khang hoặc Hoàng giữ L, người còn lại giữ **K**; Nghĩa giữ **W**; Trang giữ **D**. Nếu lõi là của Nghĩa hoặc Trang thì đổi phần với Khang.
 
 **L – Lõi giác sơ đồ**
-1. Đưa bản thắng thành `core/solver.py`, web và kế hoạch cắt chỉ gọi qua `core/nest.py`.
+1. Bản thắng đã vào `main`, web và kế hoạch cắt chỉ gọi qua `core/nest.py`.
 2. Ghép phần hay của các bản khác, đo lại sau mỗi lần ghép.
 3. Giác lại với mảnh khóa trong vài giây. Có sơ đồ đầu tiên thật nhanh rồi cải thiện dần.
 4. Xong khi: 11 tệp × 3 chế độ không lỗi, có khóa, có góc riêng, có chiều dài bàn cắt.

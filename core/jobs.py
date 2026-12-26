@@ -21,8 +21,9 @@ from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
 # The one place that names the solver behind the web. Set ALGORITHM to a folder of
 # algorithms/ to put another one in.
 ALGORITHM = os.environ.get("ALGORITHM", "tv3_nghia")
-# Markers are solved one after another here, so each of them gets the whole machine.
-os.environ.setdefault("TV3_WORKERS", str(max(4, os.cpu_count() or 4)))
+# Markers are solved one after another here, so each of them gets the whole machine. More
+# than eight processes would only share the real cores of most computers.
+os.environ.setdefault("TV3_WORKERS", str(min(8, max(4, os.cpu_count() or 4))))
 PLANS = 3
 KITS = 8  # proposed kits when the user only wants one marker
 
