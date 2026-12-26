@@ -395,6 +395,15 @@ export function useDesk(
       items: toItems(source.data, job.live.placements, 1),
     };
   }, [busy, job?.live, source]);
+  // The most efficient plan. Hand edits can change which one it is.
+  const best = docs.reduce(
+    (at, d, i) =>
+      (d.report?.metrics?.efficiency ?? -1) >
+      (docs[at].report?.metrics?.efficiency ?? -1) + 1e-9
+        ? i
+        : at,
+    0,
+  );
   const report = doc?.report ?? null;
   const metrics: Metrics | null = report?.metrics
     ? { ...report.metrics, minutes: doc!.minutes }
@@ -404,6 +413,7 @@ export function useDesk(
     docs,
     doc,
     index,
+    best,
     setIndex: (i: number) => {
       setIndex(i);
       setAt(0);

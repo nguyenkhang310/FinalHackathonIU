@@ -97,8 +97,7 @@ export default function Scan() {
             tone={c.muted}
             style={{ textAlign: "center", maxWidth: 310, lineHeight: 22 }}
           >
-            Trên web, bấm Giao xuống xưởng rồi quét mã, hoặc dán liên kết bên
-            dưới.
+            Trên web, bấm Giao việc rồi quét mã, hoặc dán liên kết bên dưới.
           </Txt>
         </View>
       )}

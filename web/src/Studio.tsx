@@ -1,39 +1,43 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeftToLine,
+  ArrowRight,
   CircleCheck,
+  Download,
   LoaderCircle,
   LockKeyhole,
   LockKeyholeOpen,
-  MousePointer2,
   Plus,
   Redo2,
   RefreshCw,
   RotateCw,
+  Ruler,
   ScanLine,
   Trash2,
   Undo2,
 } from "lucide-react";
 import {
   api,
+  bare,
+  download,
   errorText,
   fmt,
   ratioText,
-  tint,
+  vectorFile,
   type Item,
-  type Marker,
   type Missing,
   type Settings,
   type Source,
   type XY,
 } from "./domain";
 import { box, shift, turn } from "./geometry";
+import { Tag } from "./Panels";
 import { Board } from "./Board";
 import { reach } from "./Drawing";
 import type { Desk } from "./useDesk";
 
-/** The drawing with everything that can be done to it by hand. */
+/** The cutting board with everything that can be done to it by hand. */
 export function Studio({
   desk,
   source,
@@ -42,6 +46,9 @@ export function Studio({
   seconds,
   notify,
   focus,
+  page,
+  go,
+  children,
 }: {
   desk: Desk;
   source: Source;
@@ -51,6 +58,10 @@ export function Studio({
   notify: (s: string) => void;
   /** A piece reported from the cutting table. */
   focus?: { key: number } | null;
+  page: number;
+  go: (page: number) => void;
+  /** Extra tools at the foot of the board. */
+  children?: ReactNode;
 }) {
   const { doc, busy, report } = desk,
     { W, pieces } = source.data;
@@ -251,60 +262,86 @@ export function Studio({
       : fixed != null
         ? `Góc của ${item?.piece_id} đang đặt cố định ${fixed}°`
         : undefined;
-  const tab = (m: Marker, i: number) => (
-    <button
-      key={m.marker_id}
-      role="tab"
-      aria-selected={i === desk.at}
-      disabled={busy}
-      onClick={() => desk.setAt(i)}
-    >
-      <b>Sơ đồ {m.marker_id}</b>
-      <span>{ratioText(m.ratio)}</span>
-      {!!report?.markers[i]?.errors.length && !busy && (
-        <AlertTriangle aria-label="Có lỗi" />
-      )}
-    </button>
-  );
   if (!shown) return null;
+  const long = reach(items);
+  const rate = (i: number) => {
+    const m = desk.docs[i].report?.metrics;
+    return m ? fmt(m.efficiency, 2) + "%" : "có lỗi";
+  };
   return (
-    <section className="glass panel mainboard" aria-label="Sơ đồ cắt">
+    <section
+      className={"glass panel mainboard " + (page === 1 ? "studio" : "")}
+      aria-label="Sơ đồ cắt"
+    >
       <div className="title">
-        {desk.live || desk.kind === "marker" ? (
+        <div className="tools wrap">
           <h2>
             <ScanLine />
-            {ratioText(shown.ratio)}
+            {page === 0 ? "Sơ đồ cắt vải" : "Vị trí các mảnh"}
           </h2>
-        ) : (
-          <div className="tabs" role="tablist" aria-label="Các sơ đồ">
-            {doc!.markers.map(tab)}
+          <div role="status">
+            {busy ? (
+              <span className="chip sky">
+                <LoaderCircle className="spin" />
+                {desk.live ? "Sơ đồ tốt nhất đang có" : "Đang giác lại"}
+              </span>
+            ) : errors.length ? (
+              <span className="chip danger">
+                <AlertTriangle />
+                {errors.length} lỗi
+              </span>
+            ) : desk.checking || !report ? (
+              <span className="chip">
+                <LoaderCircle className="spin" />
+                Đang kiểm tra
+              </span>
+            ) : (
+              <button
+                className="chip mint"
+                onClick={() => go(4)}
+                title="Kiểm tra tọa độ"
+              >
+                <CircleCheck />
+                Hợp lệ
+              </button>
+            )}
           </div>
-        )}
-        <div className="tools" role="status">
-          {busy ? (
-            <span className="chip sky">
-              <LoaderCircle className="spin" />
-              {desk.live ? "Sơ đồ tốt nhất đang có" : "Đang giác lại"}
-            </span>
-          ) : errors.length ? (
-            <span className="chip danger">
-              <AlertTriangle />
-              {errors.length} lỗi
-            </span>
-          ) : desk.checking || !report ? (
-            <span className="chip">
-              <LoaderCircle className="spin" />
-              Đang kiểm tra
-            </span>
-          ) : (
-            <span className="chip mint">
-              <CircleCheck />
-              Hợp lệ
-            </span>
-          )}
+        </div>
+        <div className="tools">
           <span className="dim">
-            Dài {fmt(reach(items) / 1000, 3)} m · {items.length} mảnh
+            {fmt(long)} × {fmt(W, W % 1 ? 1 : 0)} mm
           </span>
+          <button
+            className="link vector"
+            title="Tải sơ đồ SVG theo milimét"
+            disabled={busy}
+            onClick={() =>
+              download(
+                `${bare(source.name)}-so-do-${shown.marker_id}.svg`,
+                vectorFile(W, long, items),
+                "image/svg+xml",
+              )
+            }
+          >
+            <Download />
+            SVG
+          </button>
+          {desk.kind === "plan" && desk.docs.length > 0 && !desk.live && (
+            <select
+              className="strategy"
+              value={desk.index}
+              aria-label="Phương án đang xem"
+              disabled={busy}
+              onChange={(e) => desk.setIndex(+e.target.value)}
+            >
+              {desk.docs.map((d, i) => (
+                <option key={d.id} value={i}>
+                  {i === desk.best ? "Đề xuất · " : ""}Phương án {i + 1} ·{" "}
+                  {rate(i)}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
       <Board
@@ -325,6 +362,26 @@ export function Studio({
         onMove={drop}
         onKey={keys}
         editable={editable}
+        tabs={
+          desk.kind === "plan" &&
+          !desk.live && (
+            <div className="examples" role="tablist" aria-label="Các sơ đồ">
+              {doc!.markers.map((m, i) => (
+                <button
+                  key={m.marker_id}
+                  role="tab"
+                  aria-selected={i === desk.at}
+                  className={report?.markers[i]?.errors.length ? "wrong" : ""}
+                  disabled={busy}
+                  title={ratioText(m.ratio)}
+                  onClick={() => desk.setAt(i)}
+                >
+                  Sơ đồ {m.marker_id}
+                </button>
+              ))}
+            </div>
+          )
+        }
         tools={
           <>
             <button
@@ -349,86 +406,48 @@ export function Studio({
           </>
         }
       >
-        <div className="handbar" aria-label="Chỉnh tay" role="group">
-          {item ? (
-            <>
-              <span className="picked" aria-live="polite">
-                <i
-                  className="size-tag"
-                  style={{
-                    background: tint[item.size][0],
-                    color: tint[item.size][1],
-                  }}
-                >
-                  {item.size}
-                </i>
-                <b>{item.piece_id}</b>
-                <span>
-                  bộ {item.set_id} · {item.angle}°{item.lock && " · đã khóa"}
-                </span>
-              </span>
-              <button
-                className="btn"
-                disabled={item.lock || !!why}
-                title={why ?? "Phím R"}
-                onClick={rotate}
-              >
-                <RotateCw />
-                {mode === "kit_one_way" ? "Xoay cả bộ 180°" : "Xoay 180°"}
-              </button>
-              <button
-                className="btn"
-                disabled={item.lock}
-                title="Đẩy mảnh sang trái đến khi chạm mảnh khác"
-                onClick={() => void slide()}
-              >
-                <ArrowLeftToLine />
-                Dồn trái
-              </button>
-              <button className="btn" title="Phím K" onClick={lock}>
-                {item.lock ? <LockKeyholeOpen /> : <LockKeyhole />}
-                {item.lock ? "Mở khóa" : "Khóa"}
-              </button>
-              <button
-                className="btn stop"
-                disabled={item.lock}
-                title="Phím Delete"
-                onClick={remove}
-              >
-                <Trash2 />
-                Bỏ mảnh
-              </button>
-            </>
-          ) : (
-            <span className="tip">
-              <MousePointer2 />
-              {busy
-                ? "Sơ đồ sẽ chỉnh được khi tính xong hoặc khi bạn bấm Dừng."
-                : "Chọn một mảnh để kéo, xoay hoặc khóa. Giữ Ctrl và lăn chuột để phóng to."}
+        {item && (
+          <div className="selected picked" role="group" aria-label="Chỉnh tay">
+            <b title={item.piece_id}>
+              <Tag size={item.size} /> {item.piece_id}
+            </b>
+            <span aria-live="polite">
+              Bộ {item.set_id} · {item.angle}°{item.lock && " · Đã khóa"}
             </span>
-          )}
-          <div className="push">
-            {locks > 0 && !busy && (
-              <button
-                className="link"
-                onClick={() =>
-                  update((list) => list.map((p) => ({ ...p, lock: false })))
-                }
-              >
-                Mở khóa {locks} mảnh
-              </button>
-            )}
             <button
-              className="btn"
-              disabled={!editable}
-              onClick={again}
-              title={`Tối đa ${Math.min(seconds, 20)} giây. Mảnh khóa đứng yên.`}
+              disabled={item.lock || !!why}
+              title={why ?? "Phím R"}
+              onClick={rotate}
             >
-              <RefreshCw />
-              Giác lại phần còn lại
+              <RotateCw />
+              {mode === "kit_one_way" ? "Xoay cả bộ 180°" : "Xoay 180°"}
+            </button>
+            <button
+              disabled={item.lock}
+              title="Đẩy mảnh sang trái đến khi chạm mảnh khác"
+              onClick={() => void slide()}
+            >
+              <ArrowLeftToLine />
+              Dồn trái
+            </button>
+            <button title="Phím K" onClick={lock}>
+              {item.lock ? <LockKeyholeOpen /> : <LockKeyhole />}
+              {item.lock ? "Mở khóa" : "Khóa mảnh"}
+            </button>
+            <button
+              className="danger"
+              disabled={item.lock}
+              title="Phím Delete"
+              onClick={remove}
+            >
+              <Trash2 />
+              Bỏ mảnh
+            </button>
+            <button className="push" onClick={() => select(null)}>
+              Đóng
             </button>
           </div>
-        </div>
+        )}
         {(errors.length > 0 || missing.length > 0) && (
           <div className="issues" role="alert">
             {errors.slice(0, 4).map((e) => (
@@ -438,7 +457,7 @@ export function Studio({
               </button>
             ))}
             {errors.length > 4 && (
-              <span className="note">và {errors.length - 4} lỗi khác</span>
+              <p className="note">và {errors.length - 4} lỗi khác</p>
             )}
             {missing.length > 0 && (
               <div className="tools wrap">
@@ -456,7 +475,57 @@ export function Studio({
             )}
           </div>
         )}
+        {locks > 0 && !busy && (
+          <div className="selected">
+            <LockKeyhole />
+            {locks} mảnh đã khóa
+            <button
+              onClick={() =>
+                update((list) => list.map((p) => ({ ...p, lock: false })))
+              }
+            >
+              Mở khóa tất cả
+            </button>
+          </div>
+        )}
       </Board>
+      <div className="board-foot">
+        <span>
+          <Ruler />
+          {desk.kind === "plan" && !desk.live && `Sơ đồ ${shown.marker_id} dài`}
+          {(desk.kind === "marker" || desk.live) && "Chiều dài"}{" "}
+          <b>{fmt(long / 1000, 3)} m</b>
+        </span>
+        <span>{ratioText(shown.ratio)}</span>
+        {children}
+        <button
+          className="link again"
+          disabled={!editable}
+          onClick={again}
+          title={`Tối đa ${Math.min(seconds, 20)} giây. Mảnh khóa đứng yên.`}
+        >
+          <RefreshCw />
+          Giác lại phần còn lại
+        </button>
+        {page === 0 ? (
+          <button className="link push" onClick={() => go(1)}>
+            Mở sơ đồ
+            <ArrowRight />
+          </button>
+        ) : (
+          <button className="link push" onClick={() => go(4)}>
+            Kiểm tra tọa độ
+            <ArrowRight />
+          </button>
+        )}
+      </div>
+      {!busy && !item && (
+        <p className="note">
+          Chọn một mảnh để kéo, xoay hoặc khóa.{" "}
+          <span className="touch">Chụm hai ngón để phóng to.</span>
+          <span>Giữ Ctrl và lăn chuột để phóng to.</span>
+        </p>
+      )}
     </section>
   );
 }

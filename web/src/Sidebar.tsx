@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { motion } from "motion/react";
 import {
+  LayoutDashboard,
   ChevronDown,
-  ClipboardList,
-  FileText,
-  ScanLine,
   X,
+  Scissors,
+  Layers3,
+  ChartNoAxesColumn,
+  FileText,
   History as HistoryIcon,
   FileCheck2,
   Sun,
@@ -14,10 +16,12 @@ import {
 import { useSidebarMotion } from "./useSidebarMotion";
 
 export const pages = [
-  ["Kế hoạch cắt", ClipboardList],
-  ["Một sơ đồ", ScanLine],
+  ["Tổng quan", LayoutDashboard],
+  ["Sơ đồ cắt", Scissors],
+  ["Thư viện mẫu", Layers3],
+  ["So sánh", ChartNoAxesColumn],
+  ["Kiểm tra", FileCheck2],
   ["Báo cáo", FileText],
-  ["Kiểm tra tệp", FileCheck2],
   ["Lịch sử", HistoryIcon],
 ] as const;
 
@@ -129,9 +133,9 @@ export function Sidebar({
           </span>
         </button>
         <nav aria-label="Điều hướng chính">
-          {[0, 1].map(nav)}
+          {[0, 1, 2].map(nav)}
           <hr />
-          {[2, 3, 4].map(nav)}
+          {[3, 4, 5, 6].map(nav)}
         </nav>
         <div className="side-end">
           <button

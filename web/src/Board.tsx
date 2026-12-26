@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useId,
   useState,
   type ReactNode,
 } from "react";
@@ -11,6 +12,10 @@ import {
   Grid2X2,
   Maximize,
   Minimize,
+  Move,
+  Pause,
+  Play,
+  RotateCcw,
   Scan,
   ZoomIn,
   ZoomOut,
@@ -19,7 +24,6 @@ import { fmt, sizes, tint, type Item, type Size } from "./domain";
 import { box, clashes, shift, step } from "./geometry";
 import { Cut, Edges, reach } from "./Drawing";
 
-const PAD = { left: 48, right: 16, top: 12, bottom: 30 };
 type View = { s: number; x: number; y: number };
 type Drag = {
   key: number;
@@ -43,6 +47,7 @@ export function Board({
   onMove,
   onKey,
   editable,
+  tabs,
   tools,
   children,
 }: {
@@ -59,8 +64,9 @@ export function Board({
   onMove?: (key: number, dx: number, dy: number, clear: boolean) => void;
   onKey?: (e: React.KeyboardEvent) => void;
   editable: boolean;
+  tabs?: ReactNode;
   tools?: ReactNode;
-  /** Shown under the drawing, also when it fills the screen. */
+  /** Shown right under the cloth, also when it fills the screen. */
   children?: ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null),
@@ -69,7 +75,9 @@ export function Board({
     [view, setView] = useState<View>({ s: 0.1, x: 0, y: 0 }),
     [large, setLarge] = useState(false),
     [grid, setGrid] = useState(true),
-    [only, setOnly] = useState<{ size?: Size; set?: number }>({}),
+    [only, setOnly] = useState<{ size?: Size; set?: number; id?: string }>({}),
+    [shownCount, setCount] = useState<number | null>(null),
+    [playing, setPlaying] = useState(false),
     [clash, setClash] = useState<number[]>([]);
   const now = useRef(view);
   now.current = view;
@@ -85,25 +93,20 @@ export function Board({
 
   const whole = useCallback(
     (w: number, h: number): View => {
-      const inW = w - PAD.left - PAD.right,
-        inH = h - PAD.top - PAD.bottom;
       // A phone shows the full width of the cloth and scrolls along it.
-      const s =
-        w < 620 ? inH / W : Math.min(inW / Math.max(start, W * 0.35), inH / W);
-      return { s, x: PAD.left, y: PAD.top + inH - (inH - W * s) / 2 };
+      const s = w < 620 ? h / W : Math.min(w / start, h / W);
+      return { s, x: 0, y: h - (h - W * s) / 2 };
     },
     [W, start],
   );
   useLayoutEffect(() => {
     const el = frame.current!;
     const read = () => {
-      const w = el.clientWidth;
-      const free = window.innerHeight * (large ? 1 : 0.6);
-      const want =
-        ((w - PAD.left - PAD.right) / start) * W + PAD.top + PAD.bottom;
-      const h = large
-        ? el.clientHeight
-        : Math.round(Math.max(w < 620 ? 300 : 280, Math.min(want, free, 760)));
+      const w = el.clientWidth,
+        free = window.innerHeight * (large ? 0.7 : 0.62);
+      const h = Math.round(
+        Math.min(free, Math.max(w < 620 ? 230 : 190, (w / start) * W)),
+      );
       setArea((a) => (a.w === w && a.h === h ? a : { w, h }));
     };
     read();
@@ -118,7 +121,11 @@ export function Board({
   useLayoutEffect(() => {
     if (area.w) setView(whole(area.w, area.h));
   }, [area, whole, fit]);
-  useEffect(() => setOnly({}), [fit]);
+  useEffect(() => {
+    setOnly({});
+    setCount(null);
+    setPlaying(false);
+  }, [fit]);
 
   const base = area.w ? whole(area.w, area.h).s : 0.1;
   const hold = useCallback(
@@ -134,6 +141,7 @@ export function Board({
     },
     [area, length, W],
   );
+  const reset = () => setView(whole(area.w, area.h));
   const zoom = useCallback(
     (by: number, px = area.w / 2, py = area.h / 2) =>
       setView((v) => {
@@ -175,6 +183,28 @@ export function Board({
       });
     // Only when the choice changes. Moving a piece must not move the view.
   }, [selected]);
+  // Replay the marker from the start of the cloth to its end.
+  const n = items.length,
+    count = Math.min(shownCount ?? n, n);
+  const rank = useMemo(() => {
+    const order = [...items].sort(
+      (a, b) => box(a.vertices).x0 - box(b.vertices).x0,
+    );
+    return new Map(order.map((p, i) => [p.key, i]));
+  }, [items]);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setInterval(
+      () => setCount((k) => (k ?? 0) + Math.max(1, Math.ceil(n / 150))),
+      40,
+    );
+    return () => clearInterval(timer);
+  }, [playing, n]);
+  useEffect(() => {
+    if (!playing || count < n) return;
+    setPlaying(false);
+    setCount(null);
+  }, [playing, count, n]);
   useEffect(() => {
     if (!large) return;
     const key = (e: KeyboardEvent) => {
@@ -317,42 +347,38 @@ export function Board({
       ),
     [items],
   );
+  const names = useMemo(
+    () => [...new Set(items.map((p) => p.piece_id))].sort(),
+    [items],
+  );
+  const id = useId();
   const present = sizes.filter((s) => items.some((p) => p.size === s));
-  const x = step(area.w / view.s, area.w / 90),
-    y = step(area.h / view.s, area.h / 60);
+  const x = step(area.w / view.s, area.w / 76),
+    y = step(area.h / view.s, area.h / 42);
   const lines = (from: number, to: number, by: number) => {
     const out: number[] = [];
     for (let i = Math.ceil(from / by); i * by <= to; i++) out.push(i * by);
     return out;
   };
   const xs = lines(
-      Math.max(0, (PAD.left - view.x) / view.s),
-      (area.w - view.x) / view.s,
+      Math.max(0, -view.x / view.s),
+      (area.w - view.x + 1) / view.s,
       x,
     ),
     ys = lines(
-      Math.max(0, (view.y - area.h + PAD.bottom) / view.s),
-      Math.min(W, view.y / view.s),
+      Math.max(0, (view.y - area.h - 1) / view.s),
+      Math.min(W, (view.y + 1) / view.s),
       y,
     );
-  const wide = Math.max(length, table ?? 0);
+  const wide = Math.max(length, table ?? 0),
+    zoomed = view.s > base * 1.05;
   return (
-    <div className={"viewer" + (large ? " full" : "")}>
+    <div className={"viewer " + (large ? "full" : "")}>
       <div className="board-tools">
-        <div className="tools legend">
-          {present.map((s) => (
-            <button
-              key={s}
-              aria-pressed={only.size === s}
-              title={"Làm nổi các mảnh cỡ " + s}
-              onClick={() => setOnly(only.size === s ? {} : { size: s })}
-            >
-              <i style={{ background: tint[s][0] }} />
-              {s}
-            </button>
-          ))}
+        <div className="tools wrap">
+          {tabs}
           <select
-            aria-label="Làm nổi một bộ"
+            aria-label="Lọc theo bộ"
             value={only.set ?? 0}
             onChange={(e) =>
               setOnly(+e.target.value ? { set: +e.target.value } : {})
@@ -365,12 +391,24 @@ export function Board({
               </option>
             ))}
           </select>
+          <select
+            aria-label="Lọc theo loại mảnh"
+            value={only.id ?? ""}
+            onChange={(e) =>
+              setOnly(e.target.value ? { id: e.target.value } : {})
+            }
+          >
+            <option value="">Tất cả mảnh</option>
+            {names.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
         </div>
         <div className="tools">
           {tools}
           <button
             className="icon"
-            title="Lưới đo"
+            title="Lưới đo 100 mm"
             aria-label="Lưới đo"
             aria-pressed={grid}
             onClick={() => setGrid(!grid)}
@@ -382,30 +420,24 @@ export function Board({
             className="icon"
             title="Thu nhỏ (phím −)"
             aria-label="Thu nhỏ"
-            onClick={() => zoom(0.75)}
+            onClick={() => zoom(0.8)}
           >
             <ZoomOut />
           </button>
-          <button
-            className="scale"
-            title="Vừa khung (phím 0)"
-            aria-label="Vừa khung"
-            onClick={() => setView(whole(area.w, area.h))}
-          >
-            <Scan />
+          <button className="scale" title="Đặt lại khung nhìn" onClick={reset}>
             {fmt((view.s / base) * 100)}%
           </button>
           <button
             className="icon"
             title="Phóng to (phím +)"
             aria-label="Phóng to"
-            onClick={() => zoom(1.34)}
+            onClick={() => zoom(1.25)}
           >
             <ZoomIn />
           </button>
           <button
             className="icon"
-            title={large ? "Thoát toàn màn hình (Esc)" : "Toàn màn hình"}
+            title={large ? "Thoát toàn màn hình" : "Toàn màn hình"}
             aria-label={large ? "Thoát toàn màn hình" : "Toàn màn hình"}
             onClick={() => setLarge(!large)}
           >
@@ -413,115 +445,184 @@ export function Board({
           </button>
         </div>
       </div>
-      <div
-        ref={frame}
-        className="stage"
-        style={large ? undefined : { height: area.h || 320 }}
-      >
-        <svg
-          ref={stage}
-          role="application"
-          tabIndex={0}
-          aria-label={
-            `Sơ đồ ${items.length} mảnh, dài ${fmt(length)} mm. ` +
-            "Phím [ và ] để chọn mảnh, mũi tên để dời, R để xoay, K để khóa, Delete để bỏ."
-          }
-          className={view.s > base * 1.05 ? "zoomed" : ""}
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={(e) => up(e, true)}
-          onPointerCancel={(e) => up(e, false)}
-          onKeyDown={(e) => {
-            if (e.key === "+" || e.key === "=") zoom(1.34);
-            else if (e.key === "-") zoom(0.75);
-            else if (e.key === "0") setView(whole(area.w, area.h));
-            else onKey?.(e);
-          }}
+      <div className="board-frame">
+        <div className="xaxis" aria-hidden="true">
+          {xs.map((v) => (
+            <span key={v} style={{ left: view.x + v * view.s }}>
+              {fmt(v)}
+            </span>
+          ))}
+        </div>
+        <div className="yaxis" aria-hidden="true">
+          {ys.map((v) => (
+            <span key={v} style={{ bottom: area.h - view.y + v * view.s }}>
+              {fmt(v)}
+            </span>
+          ))}
+        </div>
+        <span className="axis-unit">mm</span>
+        <div
+          ref={frame}
+          className={"fabric " + (zoomed ? "zoomed" : "")}
+          style={{ height: area.h || 260 }}
         >
-          <g
-            transform={`translate(${view.x} ${view.y}) scale(${view.s} ${-view.s})`}
+          <svg
+            ref={stage}
+            role="application"
+            tabIndex={0}
+            aria-label={
+              `Sơ đồ ${n} mảnh, dài ${fmt(length)} mm. ` +
+              "Phím [ và ] để chọn mảnh, mũi tên để dời, R để xoay, K để khóa, Delete để bỏ."
+            }
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={(e) => up(e, true)}
+            onPointerCancel={(e) => up(e, false)}
+            onKeyDown={(e) => {
+              if (e.key === "+" || e.key === "=") zoom(1.25);
+              else if (e.key === "-") zoom(0.8);
+              else if (e.key === "0") reset();
+              else onKey?.(e);
+            }}
           >
-            {table !== null && (
-              <rect className="table" width={table} height={W} />
-            )}
-            <rect className="cloth" width={length} height={W} />
-            <Edges W={W} length={wide} margin={margin} />
-            {grid && (
-              <path
-                className="grid"
+            <defs>
+              <pattern
+                id={id}
+                width="100"
+                height="100"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M0 100V0H100"
+                  stroke="currentColor"
+                  fill="none"
+                  strokeWidth={0.6 / view.s}
+                  opacity=".3"
+                />
+              </pattern>
+            </defs>
+            <g
+              transform={`translate(${view.x} ${view.y}) scale(${view.s} ${-view.s})`}
+            >
+              {table !== null && (
+                <rect className="table" width={table} height={W} />
+              )}
+              <rect className="cloth" width={length} height={W} />
+              {grid && <rect width={wide} height={W} fill={`url(#${id})`} />}
+              <Edges W={W} length={wide} margin={margin} />
+              <rect
+                className="outline"
+                width={length}
+                height={W}
                 vectorEffect="non-scaling-stroke"
-                d={
-                  lines(x, wide, x)
-                    .map((v) => `M${v} 0V${W}`)
-                    .join("") +
-                  lines(y, W - 1, y)
-                    .map((v) => `M0 ${v}H${wide}`)
-                    .join("")
-                }
               />
-            )}
-            <rect
-              className="outline"
-              width={length}
-              height={W}
-              vectorEffect="non-scaling-stroke"
-            />
-            {items.map((item, i) => (
-              <Cut
-                key={item.key}
-                item={item}
-                most={14 / level}
-                least={6.5 / level}
-                bad={bad.includes(i) || clash.includes(item.key)}
-                active={item.key === selected}
-                dim={
-                  (!!only.size && only.size !== item.size) ||
-                  (!!only.set && only.set !== item.set_id)
-                }
-                still={!editable}
-              />
-            ))}
-            {table !== null && (
-              <path
-                className="table-end"
-                vectorEffect="non-scaling-stroke"
-                d={`M${table} 0V${W}`}
-              />
-            )}
-          </g>
-          <g className="ruler" aria-hidden="true">
-            <rect width={PAD.left - 6} height={area.h} />
-            <rect
-              y={area.h - PAD.bottom + 8}
-              width={area.w}
-              height={PAD.bottom}
-            />
-            {xs.map((v) => (
-              <g key={v} transform={`translate(${view.x + v * view.s} 0)`}>
-                <path d={`M0 ${area.h - PAD.bottom + 8}v5`} />
-                <text y={area.h - 5} textAnchor="middle">
-                  {fmt(v)}
-                </text>
-              </g>
-            ))}
-            {ys.map((v) => (
-              <g key={v} transform={`translate(0 ${view.y - v * view.s})`}>
-                <path d={`M${PAD.left - 6} 0h-5`} />
-                <text x={PAD.left - 14} y="4" textAnchor="end">
-                  {fmt(v)}
-                </text>
-              </g>
-            ))}
-            <text x="6" y={area.h - 5} className="unit">
-              mm
-            </text>
-          </g>
-        </svg>
-        {!items.length && (
-          <span className="empty-fabric">Sơ đồ chưa có mảnh nào</span>
-        )}
+              {items.map(
+                (item, i) =>
+                  rank.get(item.key)! < count && (
+                    <Cut
+                      key={item.key}
+                      item={item}
+                      most={13 / level}
+                      least={6 / level}
+                      bad={bad.includes(i) || clash.includes(item.key)}
+                      active={item.key === selected}
+                      dim={
+                        (!!only.size && only.size !== item.size) ||
+                        (!!only.set && only.set !== item.set_id) ||
+                        (!!only.id && only.id !== item.piece_id)
+                      }
+                      still={!editable}
+                    />
+                  ),
+              )}
+              {table !== null && (
+                <path
+                  className="table-end"
+                  vectorEffect="non-scaling-stroke"
+                  d={`M${table} 0V${W}`}
+                />
+              )}
+            </g>
+          </svg>
+          {!n && <span className="empty-fabric">Sơ đồ chưa có mảnh nào</span>}
+        </div>
       </div>
       {children}
+      <div className="timeline">
+        <button
+          className="icon"
+          title={playing ? "Tạm dừng" : "Phát lại quá trình xếp"}
+          disabled={!n}
+          onClick={() => {
+            if (count === n) setCount(0);
+            onSelect(null);
+            setPlaying(!playing);
+          }}
+        >
+          {playing ? <Pause /> : <Play />}
+        </button>
+        <input
+          aria-label="Số mảnh hiển thị"
+          type="range"
+          min="0"
+          max={n}
+          value={count}
+          style={{ backgroundSize: (100 * count) / Math.max(1, n) + "% 100%" }}
+          onChange={(e) => {
+            setCount(+e.target.value === n ? null : +e.target.value);
+            setPlaying(false);
+            onSelect(null);
+          }}
+        />
+        <span>
+          {count} / {n} mảnh
+        </span>
+        <button
+          title="Hiện toàn bộ"
+          className="icon"
+          onClick={() => {
+            setCount(null);
+            setPlaying(false);
+            setOnly({});
+            onSelect(null);
+            reset();
+          }}
+        >
+          <RotateCcw />
+        </button>
+      </div>
+      <div className="legend">
+        {present.map((s) => (
+          <button
+            key={s}
+            aria-pressed={only.size === s}
+            onClick={() => setOnly(only.size === s ? {} : { size: s })}
+          >
+            <i style={{ background: tint[s][0] }} />
+            Cỡ {s}
+          </button>
+        ))}
+        {(margin.top > 0 || margin.bottom > 0) && (
+          <span>
+            <i className="edge-key" />
+            Biên bỏ trống
+          </span>
+        )}
+      </div>
+      {large && (
+        <small>
+          {zoomed ? (
+            <>
+              <Move /> Kéo để di chuyển
+            </>
+          ) : (
+            <>
+              <Scan /> {fmt(length)} × {fmt(W)} mm
+            </>
+          )}{" "}
+          · Esc để thoát
+        </small>
+      )}
     </div>
   );
 }

@@ -142,6 +142,8 @@ export type Marker = {
   items: Item[];
 };
 
+/** The mark on every value the user did not type. */
+export const AUTO = "Phần mềm đề xuất";
 export const states: Record<Status, string> = {
   queued: "Đang chờ",
   running: "Đang tính",
@@ -227,6 +229,28 @@ export function download(
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
+
+// Millimetres, with the Y axis pointing up as in the exam.
+// Only the outer group flips the display axis.
+export function vectorFile(W: number, length: number, items: Item[]) {
+  const parts = items.map(
+    (p) =>
+      `<polygon points="${p.vertices.join(" ")}" fill="${tint[p.size][0]}" ` +
+      `data-piece="${p.piece_id.replace(/["&<>]/g, "")}" data-size="${p.size}" data-set="${p.set_id}"/>`,
+  );
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${length}mm" height="${W}mm" ` +
+    `viewBox="0 0 ${length} ${W}"><title>ShipCODE</title>` +
+    `<g transform="translate(0 ${W}) scale(1 -1)" stroke="#12203a">${parts.join("")}</g></svg>`
+  );
+}
+export const area = (v: XY[]) =>
+  Math.abs(
+    v.reduce((sum, [x, y], i) => {
+      const [a, b] = v[(i + 1) % v.length];
+      return sum + x * b - y * a;
+    }, 0),
+  ) / 2;
 
 const angleOf = (piece: Piece | undefined, v: XY[]) => {
   if (!piece) return 0;

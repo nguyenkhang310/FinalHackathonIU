@@ -76,6 +76,7 @@ def visit(browser, url, **options):
     page.on("pageerror", lambda e: trouble.append(str(e)))
     page.goto(url)
     expect(page.get_by_text("Kéo tệp JSON vào đây")).to_be_visible()
+    page.on("dialog", lambda d: d.accept())
     yield page
     assert not trouble, trouble
     context.close()
@@ -84,12 +85,20 @@ def visit(browser, url, **options):
 def put(page, data, name="thu.json"):
     text = data if isinstance(data, str) else json.dumps(data)
     file = {"name": name, "mimeType": "application/json", "buffer": text.encode()}
-    page.get_by_label("Tệp đề JSON").set_input_files(file)
+    page.get_by_label("Nhập mẫu cắt").set_input_files(file)
 
 
 def fits(page):
     wide, seen = page.evaluate("[document.documentElement.scrollWidth, innerWidth]")
     assert wide <= seen, f"Trang rộng {wide} px trên màn hình {seen} px"
+
+
+def kind(page, name):
+    page.get_by_label("Cần tính").select_option(label=name)
+
+
+def menu(page, name):
+    page.get_by_role("navigation").get_by_role("button", name=name, exact=True).click()
 
 
 def valid(page):
@@ -98,7 +107,7 @@ def valid(page):
 
 def saved(page, data, mode, whole, limits=None, margin=None):
     with page.expect_download() as wait:
-        page.get_by_role("button", name="Tải JSON").click()
+        page.get_by_role("button", name="Xuất JSON").click()
     text = Path(wait.value.path()).read_text()
     out = json.loads(text)
     assert set(out) == {"markers", "placements"}
@@ -113,12 +122,12 @@ def flow(browser, url, mode):
     """The whole path in one direction rule, first a plan and then one marker."""
     with visit(browser, url) as page:
         put(page, DATA)
-        page.get_by_role("radio", name=MODES[mode]).check()
+        page.get_by_label("Chế độ quay").select_option(label=MODES[mode])
         page.get_by_label("Biên trên").fill("12")
         page.get_by_label("Số lớp tối đa").fill("4")
-        page.get_by_label("Thời gian tính").select_option("10")
-        page.get_by_role("button", name="Tính kế hoạch").click()
-        expect(page.get_by_role("button", name="Dừng")).to_be_visible()
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu").click()
+        expect(page.get_by_role("button", name="Dừng xếp")).to_be_visible()
         expect(
             page.get_by_role("radio", name=re.compile("Phương án"))
         ).not_to_have_count(0, timeout=SOLVE)
@@ -142,7 +151,7 @@ def flow(browser, url, mode):
         page.get_by_role("button", name="Bỏ mảnh").click()
         alert = page.locator(".issues")
         expect(alert).to_contain_text(re.compile(rf"bộ {kit}\b.*{name}"))
-        expect(page.get_by_role("button", name="Tải JSON")).to_be_disabled()
+        expect(page.get_by_role("button", name="Xuất JSON")).to_be_disabled()
         # It stays on top when a new margin makes many other pieces wrong.
         page.get_by_label("Biên dưới").fill("60")
         expect(alert.locator("button").nth(1)).to_be_visible()
@@ -172,7 +181,7 @@ def flow(browser, url, mode):
         assert turn.is_disabled() == (mode == "one_way")
 
         # A locked piece stays where it is when the rest is nested again.
-        page.get_by_role("button", name="Khóa", exact=True).click()
+        page.get_by_role("button", name="Khóa mảnh").click()
         held = page.locator(".cut.locked")
         expect(held).to_have_count(1)
         before = held.locator("polygon").get_attribute("points")
@@ -185,7 +194,7 @@ def flow(browser, url, mode):
         out = saved(page, DATA, mode, True, LIMITS, MARGIN)
 
         # The file goes back in through the file check.
-        page.get_by_role("button", name="Kiểm tra tệp").click()
+        menu(page, "Kiểm tra")
         file = {"name": "kq.json", "mimeType": "application/json"}
         page.get_by_label("Tệp kết quả").set_input_files(
             {**file, "buffer": json.dumps(out).encode()}
@@ -197,8 +206,10 @@ def flow(browser, url, mode):
         )
         expect(page.get_by_text(re.compile(r"kq.json có \d+ lỗi"))).to_be_visible()
 
-        page.get_by_role("button", name="Báo cáo").click()
-        expect(page.locator(".sheet-drawing").first).to_be_visible()
+        menu(page, "Báo cáo")
+        drawing = page.locator(".sheet-drawing").first
+        expect(drawing).to_be_visible()
+        assert drawing.bounding_box()["width"] > 500
         expect(page.locator(".report .indicators tbody tr")).to_have_count(8)
         assert len(page.pdf(prefer_css_page_size=True)) > 10_000
 
@@ -207,7 +218,7 @@ def single(browser, url):
     """One marker: kit boxes, suggestion, keyboard, stop, automatic nesting."""
     with visit(browser, url) as page:
         put(page, DATA)
-        page.get_by_role("button", name="Một sơ đồ").click()
+        kind(page, "Một sơ đồ")
         page.get_by_role("button", name="Gợi ý số bộ").click()
         expect(page.locator(".kits").get_by_text("Phần mềm đề xuất")).to_be_visible()
         # A suggestion that arrives late must not replace what the user typed.
@@ -224,10 +235,10 @@ def single(browser, url):
         expect(page.get_by_label("Số bộ cỡ S")).to_have_value("2")
         expect(page.get_by_label("Số bộ cỡ M")).to_have_value("1")
         expect(page.get_by_label("Số bộ cỡ XL")).to_be_disabled()
-        page.get_by_label("Thời gian tính").select_option("60")
-        page.get_by_role("button", name="Giác sơ đồ").click()
+        page.get_by_label("Thời gian", exact=True).select_option("60")
+        page.get_by_role("button", name="Tối ưu").click()
         expect(page.locator(".cut").first).to_be_visible(timeout=SOLVE)
-        page.get_by_role("button", name="Dừng").click()
+        page.get_by_role("button", name="Dừng xếp").click()
         expect(page.get_by_text("Đã dừng.")).to_be_visible(timeout=SOLVE)
         valid(page)
         out = saved(page, DATA, "free", False)
@@ -249,15 +260,15 @@ def single(browser, url):
         page.keyboard.press("Control+z")
         valid(page)
 
-        page.get_by_label("Thời gian tính").select_option("5")
-        page.get_by_text("Tự giác lại khi đổi").click()
-        page.get_by_label("Thêm một bộ cỡ S").click()
+        page.get_by_label("Thời gian", exact=True).select_option("5")
+        page.get_by_role("switch", name="Tự giác lại").click()
+        page.get_by_label("Số bộ cỡ S").fill("3")
         expect(page.locator(".progress")).to_be_visible()
         expect(page.locator(".progress")).to_have_count(0, timeout=SOLVE)
         expect(page.locator(".cut")).to_have_count(12)
         valid(page)
 
-        page.get_by_role("button", name="Lịch sử").click()
+        menu(page, "Lịch sử")
         expect(page.locator("tbody tr")).to_have_count(2)
         page.reload()  # the last job comes back by itself
         expect(page.locator(".cut")).to_have_count(12)
@@ -281,23 +292,23 @@ def odd(browser, url):
             alert.get_by_label("Đóng").click()
 
         put(page, dict(W=733.5, order={"M": 7}, pieces=only), "mot-co.json")
-        expect(page.get_by_text("733,5 mm")).to_be_visible()
+        expect(page.get_by_label("Khổ vải")).to_have_value("733,5")
         page.get_by_label("Số bộ tối đa").fill("abc")
         expect(
             page.get_by_text("Nhập số nguyên").or_(page.get_by_text("Nhập một con số"))
         ).to_be_visible()
-        expect(page.get_by_role("button", name="Tính kế hoạch")).to_be_disabled()
+        expect(page.get_by_role("button", name="Tối ưu")).to_be_disabled()
         page.get_by_label("Số bộ tối đa").fill("2")
 
         page.get_by_label("Chiều dài bàn cắt").fill("100")  # too tight for any piece
-        page.get_by_label("Thời gian tính").select_option("10")
-        page.get_by_role("button", name="Tính kế hoạch").click()
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu").click()
         expect(alert).to_contain_text(re.compile("bàn|dài"), timeout=SOLVE)
         page.get_by_label("Chiều dài bàn cắt").fill("")
-        page.get_by_role("button", name="Tính kế hoạch").click()
+        page.get_by_role("button", name="Tối ưu").click()
         valid(page)
         if page.get_by_role("radio", name=re.compile("Phương án")).count() < 3:
-            expect(page.locator(".hint")).to_contain_text("phương án")
+            expect(page.locator(".hint", has_text="Chỉ có")).to_be_visible()
         fits(page)
 
 
@@ -307,10 +318,10 @@ def big(browser, url):
     data = {"W": 1500, "order": {"S": 200}, "pieces": pieces}
     with visit(browser, url) as page:
         put(page, data)
-        page.get_by_role("button", name="Một sơ đồ").click()
+        kind(page, "Một sơ đồ")
         page.get_by_label("Số bộ cỡ S").fill("70")
-        page.get_by_label("Thời gian tính").select_option("5")
-        page.get_by_role("button", name="Giác sơ đồ").click()
+        page.get_by_label("Thời gian", exact=True).select_option("5")
+        page.get_by_role("button", name="Tối ưu").click()
         valid(page)
         expect(page.locator(".cut")).to_have_count(420)
         page.evaluate(
@@ -318,8 +329,8 @@ def big(browser, url):
             const tick = (t) => { gaps.push(t - last); last = t; requestAnimationFrame(tick); };
             requestAnimationFrame(tick); }"""
         )
-        page.locator(".stage").scroll_into_view_if_needed()
-        area = page.locator(".stage").bounding_box()
+        page.locator(".fabric").scroll_into_view_if_needed()
+        area = page.locator(".fabric").bounding_box()
         y = area["y"] + 30
         for _ in range(3):
             page.get_by_role("button", name="Phóng to").click()
@@ -340,17 +351,26 @@ def phone(browser, url):
     with visit(browser, url, is_mobile=True, has_touch=True, **options) as page:
         fits(page)
         put(page, DATA)
-        page.get_by_label("Thời gian tính").select_option("10")
+        page.get_by_label("Thời gian", exact=True).select_option("10")
         fits(page)
-        page.get_by_role("button", name="Tính kế hoạch").click()
+        page.get_by_role("button", name="Tối ưu").click()
         valid(page)
         fits(page)
         page.locator(SOLID).first.tap()
         expect(page.get_by_role("button", name="Bỏ mảnh")).to_be_visible()
         fits(page)
-        for name in ["Một sơ đồ", "Báo cáo", "Kiểm tra tệp", "Lịch sử"]:
+        for name in [
+            "Sơ đồ cắt",
+            "Thư viện mẫu",
+            "So sánh",
+            "Kiểm tra",
+            "Báo cáo",
+            "Lịch sử",
+        ]:
             page.get_by_label("Menu", exact=True).click()
-            page.get_by_role("navigation").get_by_role("button", name=name).click()
+            page.get_by_role("navigation").get_by_role(
+                "button", name=name, exact=True
+            ).click()
             expect(page.locator("main > header h1")).to_have_text(name)
             fits(page)
 
@@ -363,10 +383,10 @@ def ticket(browser, url):
     options = {"viewport": {"width": 390, "height": 844}}
     with visit(browser, url) as page:
         put(page, DATA, "ao.json")
-        page.get_by_label("Thời gian tính").select_option("10")
-        page.get_by_role("button", name="Tính kế hoạch").click()
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu").click()
         valid(page)
-        page.get_by_role("button", name="Giao xuống xưởng").click()
+        page.get_by_role("button", name="Giao việc").click()
         page.get_by_role("button", name="Tạo mã QR").click()
         link = page.get_by_role("link", name="Mở phiếu").get_attribute("href")
         assert not page.get_by_text("Kế hoạch đã đổi").count()

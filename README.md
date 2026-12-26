@@ -31,14 +31,14 @@ npm start                                                 # mở web ở http://
 
 ## Dùng web
 
-1. **Mở tệp:** kéo tệp JSON vào, hoặc chọn một tệp mẫu.
-2. **Kế hoạch cắt:** chọn chế độ quay, để trống các giới hạn nếu muốn phần mềm đề xuất, rồi bấm Tính kế hoạch. Màn hình Một sơ đồ giác riêng một sơ đồ với số bộ tự chọn.
+1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp trong Thư viện mẫu.
+2. **Tối ưu:** chọn chế độ quay, để trống các giới hạn nếu muốn phần mềm đề xuất, rồi bấm Tối ưu. Ở ô Cần tính, chọn Một sơ đồ để giác riêng một sơ đồ với số bộ tự nhập hoặc được gợi ý.
 3. **Chỉnh tay:** kéo, xoay, khóa hoặc bỏ mảnh. Lỗi hiện ngay dưới sơ đồ. Giác lại phần còn lại giữ nguyên mảnh đã khóa.
-4. **Tải JSON** hoặc in **Báo cáo** ra PDF. Nút tải chỉ mở khi kết quả không còn lỗi.
+4. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
 ## App cho tổ cắt
 
-`npm run app` cài gói và đóng gói app vào `mobile/dist`. Mở lại `npm start`, web sẽ có nút Giao xuống xưởng: quét mã để xem sơ đồ trên điện thoại, đánh dấu bàn trải đã cắt và báo lỗi. Tiến độ hiện lại trên web.
+`npm run app` cài gói và đóng gói app vào `mobile/dist`. Mở lại `npm start`, web sẽ có nút Giao việc dưới sơ đồ: quét mã để xem sơ đồ trên điện thoại, đánh dấu bàn trải đã cắt và báo lỗi. Tiến độ hiện lại trên web.
 
 Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile start`. Bản cài riêng cần đặt `EXPO_PUBLIC_API_URL` là địa chỉ máy chủ khi đóng gói.
 

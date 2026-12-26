@@ -12,7 +12,7 @@ const targets = [
   ".side-end",
   "main > :not(.content)",
   "main > .content > *",
-  ".mainboard > *",
+  ".mainboard :is(.board-frame, .timeline, .board-tools, .title, .legend, .board-foot, .selected)",
 ].join(", ");
 
 function measure(node: HTMLElement) {
