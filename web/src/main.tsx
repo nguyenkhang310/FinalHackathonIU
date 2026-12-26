@@ -1,223 +1,257 @@
 import { createRoot } from "react-dom/client";
-import {
-  useState,
-  useRef,
-  useEffect,
-  useLayoutEffect,
-  useCallback,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, MotionConfig, AnimatePresence } from "motion/react";
 import {
-  Upload,
-  Download,
-  Scissors,
-  Menu,
-  X,
-  ChevronDown,
-  CircleCheck,
-  Square,
-  SlidersHorizontal,
-  Ruler,
-  Clock3,
-  FileJson2,
   AlertTriangle,
-  LockKeyhole,
-  ArrowRight,
-  Box,
-  ScanLine,
-  LoaderCircle,
-  RefreshCw,
-  ChevronUp,
+  Download,
+  FileText,
+  FolderOpen,
   Info as InfoIcon,
+  LoaderCircle,
+  Menu,
+  RefreshCw,
+  Shapes,
+  X,
 } from "lucide-react";
 import {
   api,
-  ApiError,
-  fmt,
-  link,
+  apiText,
+  bare,
+  defaults,
   download,
-  vectorFile,
   errorText,
-  readFile,
-  qualities,
-  strategyLabel,
-  type Config,
-  type Job,
-  type RecordRow,
-  type Placement,
-  type Input,
+  fmt,
+  ratioText,
+  toResult,
+  total,
   type Info,
-  type Quality,
+  type Input,
+  type Job,
+  type Ratio,
+  type Row,
+  type Settings,
+  type Source,
 } from "./domain";
 import { pages, Sidebar } from "./Sidebar";
-import { Board } from "./Board";
+import { AUTO, Files, Modal, Pieces, Setup } from "./Setup";
+import { Studio } from "./Studio";
 import { Dispatch } from "./Dispatch";
-import {
-  Metrics,
-  Compare,
-  Economics,
-  Pieces,
-  Library,
-  History,
-  Performance,
-  Verify,
-} from "./Panels";
+import { Indicators, PlanTable, Proposed, Steps } from "./Tables";
+import { History, Report, Verify } from "./Pages";
+import { effective, useDesk, type Desk } from "./useDesk";
 import "./styles.css";
+import "./studio.css";
 
-type Source = { data: Input; name: string };
-const initial: Config = { quality: "auto", gap: 1, seconds: 15 };
 function App() {
   const [page, setPage] = useState(0),
     [menu, setMenu] = useState(false),
     [dark, setDark] = useState(
       () => localStorage.getItem("sn-theme") === "dark",
     );
-  const [info, setInfo] = useState<Info>({ samples: [], modes: [] }),
-    [job, setJob] = useState<Job | null>(null),
-    [history, setHistory] = useState<RecordRow[]>([]);
-  const [cfg, setConfig] = useState<Config>(initial),
+  const [info, setInfo] = useState<Info>({
+      samples: [],
+      jobs: [],
+      mobile: false,
+      layers: 80,
+    }),
+    [rows, setRows] = useState<Row[]>([]),
     [source, setSource] = useState<Source>(),
-    [loading, setLoading] = useState(true),
-    [stopping, setStopping] = useState(false);
-  const [variant, setVariant] = useState(-1),
-    [plan, setPlan] = useState<Placement[] | null>(null),
-    [locks, setLocks] = useState<number[]>([]),
-    [focus, setFocus] = useState(false),
-    [reportTarget, inspect] = useState<{ index: number } | null>(null),
-    [highlight, setHighlight] = useState(""),
-    [message, setMessage] = useState(""),
+    [settings, setSettings] = useState<Settings>(defaults),
+    [ratio, setRatio] = useState<Ratio>({}),
+    [proposed, setProposed] = useState(false),
+    [seconds, setSeconds] = useState({ plan: 60, marker: 20 }),
+    [auto, setAuto] = useState(false),
+    [wrong, setWrong] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true),
     [offline, setOffline] = useState(false),
-    [expanded, setExpanded] = useState(true);
-  const [removeId, setRemoveId] = useState(""),
-    [drag, setDrag] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const file = useRef<HTMLInputElement>(null),
+    [message, setMessage] = useState(""),
+    [failed, setFailed] = useState(""),
+    [files, showFiles] = useState(false),
+    [drag, setDrag] = useState(false),
+    [ask, setAsk] = useState<{ text: string; yes: string; go: () => void }>(),
+    [focus, setFocus] = useState<{ key: number } | null>(null);
+  const input = useRef<HTMLInputElement>(null),
     menuButton = useRef<HTMLButtonElement>(null),
-    generation = useRef(0),
-    toast = useRef<number>(0);
-  const index = variant < 0 ? (job?.best ?? -1) : variant,
-    view = job?.results[index];
-  const active = job?.status === "running",
-    busy = active || loading;
-  const canExport = !!(job && view && view.valid && plan);
+    toast = useRef(0);
   const notify = useCallback((s: string) => {
     setMessage(s);
     clearTimeout(toast.current);
-    toast.current = window.setTimeout(() => setMessage(""), 5500);
+    toast.current = window.setTimeout(() => setMessage(""), 6000);
   }, []);
+  const plan = useDesk("plan", source, settings, ratio, info.layers, notify),
+    single = useDesk("marker", source, settings, ratio, info.layers, notify);
+  const desk = page === 1 ? single : plan;
+
   function go(i: number) {
     setPage(i);
     setMenu(false);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
-  function clearView() {
-    setVariant(-1);
-    setLocks([]);
-    setHighlight("");
-    setFocus(false);
-    setPlan(null);
+  const onBad = useCallback(
+    (label: string, bad: boolean) =>
+      setWrong((list) => {
+        const rest = list.filter((s) => s !== label);
+        return bad ? [...rest, label] : rest;
+      }),
+    [],
+  );
+  const suggest = useCallback(
+    async (data: Input, now: Settings) => {
+      try {
+        const out = await api<{ ratio: Ratio }>("suggest", {
+          data,
+          settings: effective(now, "marker"),
+        });
+        setRatio(out.ratio);
+        setProposed(true);
+      } catch (e) {
+        setRatio(data.order.S ? { S: 1 } : {});
+        setProposed(false);
+        notify(errorText(e));
+      }
+    },
+    [notify],
+  );
+
+  // --- Input files
+  async function read(name: string, text: string) {
+    setLoading(true);
+    setFailed("");
+    try {
+      if (/"placements"\s*:/.test(text) && !/"pieces"\s*:/.test(text))
+        throw Error(
+          "Đây là tệp kết quả, chưa phải tệp đề. Mở tệp này ở mục Kiểm tra tệp.",
+        );
+      const out = await api<{ data: Input; note: string }>("inspect", { text });
+      const next = { ...settings, angles: {} };
+      plan.clear();
+      single.clear();
+      setSettings(next);
+      setSource({ name, data: out.data, note: out.note });
+      showFiles(false);
+      if (page > 1) go(0);
+      await suggest(out.data, next);
+    } catch (e) {
+      setFailed(name + ": " + errorText(e));
+    } finally {
+      setLoading(false);
+    }
   }
-  function pick(i: number) {
-    setVariant(i);
-    setLocks([]);
-    setFocus(false);
-    setHighlight("");
-    if (page === 3) go(1);
+  async function upload(f: File) {
+    if (f.size > 30 * 1024 * 1024) {
+      setFailed("Tệp vượt quá 30 MB.");
+      return;
+    }
+    await read(f.name, await f.text());
   }
-  async function histories() {
-    const rows = await api<RecordRow[]>("jobs");
-    setHistory(rows);
-    return rows;
-  }
-  async function open(key: string, navigate = true) {
-    const seq = ++generation.current;
+  async function pick(name: string) {
     setLoading(true);
     try {
-      const r = await api<Job>("jobs/" + key);
-      if (seq !== generation.current) return;
-      // Reopen the same run from history even if its selected index hasn't changed.
-      setRevision(seq);
-      setOffline(false);
-      clearView();
-      setLocks(Array.from({ length: r.lockCount }, (_, i) => i));
-      setJob(r);
-      setSource({ name: r.name, data: r.data });
-      setConfig({ gap: r.gap, quality: r.quality, seconds: r.seconds });
-      setStopping(false);
-      if (navigate) go(0);
+      const r = await fetch("/api/sample/" + encodeURIComponent(name));
+      if (!r.ok) throw Error("Không mở được tệp mẫu.");
+      await read(name + ".json", await r.text());
+    } catch (e) {
+      setFailed(errorText(e));
+      setLoading(false);
+    }
+  }
+
+  // --- Jobs
+  const list = useCallback(async () => setRows(await api<Row[]>("jobs")), []);
+  async function reopen(id: string) {
+    setLoading(true);
+    try {
+      const job = await api<Job>("jobs/" + id);
+      const saved = job.settings!;
+      plan.clear();
+      single.clear();
+      setSource({ name: job.name, data: job.data!, note: "" });
+      setSettings(saved);
+      setProposed(false);
+      if (job.ratio) setRatio(job.ratio);
+      else void suggest(job.data!, saved);
+      go(job.kind === "plan" ? 0 : 1);
+      const at = job.kind === "plan" ? plan : single;
+      void at.open(job, { name: job.name, data: job.data!, note: "" });
     } catch (e) {
       notify(errorText(e));
     } finally {
-      if (seq === generation.current) setLoading(false);
-    }
-  }
-  async function launch(s: Source, settings: Config = cfg, reuse = false) {
-    setLoading(true);
-    try {
-      const result = await api<{ id: string }>("jobs", {
-        ...s,
-        ...settings,
-        ...(reuse && job && locks.length
-          ? { previous: job.id, locks, variant: index }
-          : {}),
-      });
-      await open(result.id, page !== 1);
-    } catch (e) {
-      notify(errorText(e));
       setLoading(false);
-      histories().catch(() => {});
     }
   }
   async function boot() {
     setLoading(true);
     try {
-      const { recent, example, ...out } = await api<
-        Info & { recent?: RecordRow[]; example?: Input }
-      >("info?startup=true");
+      const out = await api<Info>("info");
       setInfo(out);
+      setRows(out.jobs);
       setOffline(false);
-      const rows = recent ?? (await api<RecordRow[]>("jobs"));
-      setHistory(rows);
-      // A shared link may only select a public input. Never share a job,
-      // a ticket or a saved solution. Refresh resumes the new job as usual.
-      const url = new URL(window.location.href);
-      const requested = url.searchParams.has("sample");
-      const id = url.searchParams.get("sample") ?? "";
-      const key = /^\d{1,6}$/.test(id) ? "set_" + id.padStart(6, "0") : "";
-      const active = rows.find((row) => row.status === "running");
-      if (requested) {
-        url.searchParams.delete("sample");
-        window.history.replaceState(window.history.state, "", url);
-      }
-      if (active) {
-        await open(active.id);
-        if (key && active.name !== key + ".json")
-          notify("Đang tối ưu mẫu khác. Hãy mở lại liên kết khi chạy xong.");
-      } else if (key && out.samples.includes(key)) {
-        const data =
-          key === out.samples[0] && example
-            ? example
-            : await api<Input>("sample/" + key);
-        await launch({ name: key + ".json", data }, initial);
-      } else if (requested) {
-        setLoading(false);
-        go(2);
-        notify("Không tìm thấy mẫu trong thư viện.");
-      } else if (rows.length) await open(rows[0].id);
-      else if (out.samples.length) {
-        const key = out.samples[0];
-        const data = example ?? (await api<Input>("sample/" + key));
-        await launch({ name: key + ".json", data }, initial);
-      } else setLoading(false);
-    } catch (e) {
+      if (out.jobs.length && !source) await reopen(out.jobs[0].id);
+    } catch {
       setOffline(true);
+    } finally {
       setLoading(false);
+    }
+  }
+  useEffect(() => void boot(), []);
+  useEffect(() => {
+    if (page === 4) list().catch((e) => notify(errorText(e)));
+  }, [page, plan.busy, single.busy, list, notify]);
+
+  /** Nest again. A plan with locked pieces keeps its markers and its locks. */
+  function run(fresh = false) {
+    const { doc } = desk,
+      time = seconds[desk.kind];
+    if (desk.kind === "marker")
+      return void desk.launch(time, doc ? { doc: doc.id, markers: [0] } : null);
+    const locked = doc?.markers.some((m) => m.items.some((p) => p.lock));
+    if (doc && locked && !fresh)
+      return void desk.launch(Math.min(time, 20), {
+        doc: doc.id,
+        markers: doc.markers.map((_, i) => i),
+      });
+    void desk.launch(time);
+  }
+  function start() {
+    const edited = plan.docs.some((d) => d.past.length);
+    if (desk.kind === "plan" && edited)
+      setAsk({
+        text:
+          "Tính kế hoạch mới sẽ thay các sơ đồ đang chỉnh tay. " +
+          "Muốn giữ mảnh đã khóa, dùng nút Giác lại phần còn lại dưới sơ đồ.",
+        yes: "Tính kế hoạch mới",
+        go: () => run(true),
+      });
+    else run(true);
+  }
+  // Settings changed and the user asked for automatic nesting.
+  const go_ = useRef(run);
+  go_.current = run;
+  const waits = auto && desk.stale && !wrong.length;
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => go_.current(), 900);
+    return () => clearTimeout(timer);
+  }, [waits, desk.made, desk.kind]);
+
+  async function save() {
+    if (!source || !desk.doc) return;
+    try {
+      const text = await apiText("export", {
+        data: source.data,
+        settings: effective(settings, desk.kind),
+        result: toResult(desk.doc.markers),
+        whole: desk.kind === "plan",
+      });
+      const tail = desk.kind === "plan" ? "-ket-qua" : "-so-do";
+      download(bare(source.name) + tail + ".json", text);
+      notify("Tệp đã được đọc lại, kiểm tra và tải về.");
+    } catch (e) {
       notify(errorText(e));
     }
   }
-  useEffect(() => {
-    void boot();
-  }, []);
+
+  // --- Shell
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.setItem("sn-theme", dark ? "dark" : "light");
@@ -227,270 +261,33 @@ function App() {
   }, [dark]);
   useEffect(() => {
     if (!menu) return;
-    const mobile = window.matchMedia("(max-width: 1010px)");
-    const close = () => setMenu(false);
-    const trigger = menuButton.current;
+    const mobile = window.matchMedia("(max-width: 1010px)"),
+      close = () => setMenu(false),
+      trigger = menuButton.current;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
     mobile.addEventListener("change", close);
+    window.addEventListener("keydown", key);
     return () => {
       mobile.removeEventListener("change", close);
+      window.removeEventListener("keydown", key);
       trigger?.focus({ preventScroll: true });
     };
   }, [menu]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMenu(false);
-        setRemoveId("");
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
-  useEffect(() => {
-    if (!job || !active) return;
-    const key = job.id;
-    let gone = false,
-      timer = 0;
-    async function poll() {
-      try {
-        const data = await api<Job>("jobs/" + key);
-        if (gone) return;
-        setJob(data);
-        setOffline(false);
-        if (data.status !== "running") {
-          setStopping(false);
-          histories().catch((e) => notify(errorText(e)));
-          if (data.error) notify(data.error);
-          return;
-        }
-      } catch (e) {
-        if (!gone && e instanceof ApiError && [401, 404].includes(e.status)) {
-          setJob((current) => current && { ...current, status: "interrupted" });
-          setStopping(false);
-          setLocks([]);
-          notify("Phiên chạy đã kết thúc. Chọn Tối ưu để chạy lại.");
-          return;
-        }
-        if (!gone) setOffline(true);
-      }
-      if (!gone) timer = window.setTimeout(poll, info.hosted ? 950 : 400);
-    }
-    timer = window.setTimeout(poll, 250);
-    return () => {
-      gone = true;
-      clearTimeout(timer);
-    };
-  }, [job?.id, active, revision, info.hosted]);
-  useEffect(() => {
-    if (page === 6) histories().catch((e) => notify(errorText(e)));
-  }, [page, active]);
-  // Clear stale positions before painting a different result or allowing a lock.
-  useLayoutEffect(() => {
-    inspect(null);
-    if (!job || index < 0 || !view) {
-      setPlan(null);
-      return;
-    }
-    let gone = false;
-    setPlan(null);
-    api<{ placements: Placement[] }>("jobs/" + job.id + "/result/" + index)
-      .then((o) => {
-        if (!gone) setPlan(o.placements);
-      })
-      .catch((e) => {
-        if (!gone) notify(errorText(e));
-      });
-    return () => {
-      gone = true;
-    };
-  }, [index, job?.id, !!view, revision]);
-  async function upload(f: File) {
-    if (busy) return;
-    setLoading(true);
-    try {
-      const data = await readFile(f);
-      if (!data || !Array.isArray(data.pieces))
-        throw Error(
-          "Cần JSON đầu vào có danh sách pieces. Dùng mục Kiểm tra để mở kết quả.",
-        );
-      await api("inspect", data);
-      await launch({ name: f.name, data });
-    } catch (e) {
-      notify(errorText(e));
-      setLoading(false);
-    }
-  }
-  async function erase() {
-    try {
-      await api("jobs/" + removeId, undefined, "DELETE");
-      const rows = await histories();
-      if (removeId === job?.id) {
-        setJob(null);
-        setSource(undefined);
-        clearView();
-        if (rows.length) await open(rows[0].id, false);
-      }
-    } catch (e) {
-      notify(errorText(e));
-    }
-    setRemoveId("");
-  }
-  const stop = async () => {
-    if (!job) return;
-    setStopping(true);
-    try {
-      await api("jobs/" + job.id + "/stop", {});
-    } catch (e) {
-      notify(errorText(e));
-      setStopping(false);
-    }
-  };
-  const selectView = (i: number) => {
-    if (locks.length && index !== i) {
-      notify("Mở khóa các mảnh trước khi đổi phương án.");
-      return;
-    }
-    pick(i);
-  };
-  const openButton = (
-    <button
-      className="btn"
-      disabled={busy}
-      onClick={() => file.current?.click()}
-    >
-      <Upload />
-      Nhập JSON
-    </button>
+
+  const ready = !!desk.metrics && !desk.busy && !desk.checking;
+  const chooser = (
+    <Files
+      samples={info.samples}
+      busy={loading}
+      browse={() => input.current?.click()}
+      pick={(s) => void pick(s)}
+    />
   );
-  const board = job && view && (
-    <section
-      className={"glass panel mainboard " + (page === 1 ? "studio" : "")}
-    >
-      <div className="title">
-        <div className="tools wrap">
-          <h2>
-            <ScanLine />
-            {page === 0 ? "Sơ đồ cắt vải" : "Vị trí các mảnh"}
-          </h2>
-          <button
-            className="chip mint"
-            onClick={() => go(4)}
-            title="Kiểm tra tọa độ"
-          >
-            <CircleCheck />
-            Hợp lệ
-          </button>
-        </div>
-        <div className="tools">
-          <span className="dim">
-            {fmt(job.data.L)} × {fmt(job.data.W)} mm
-          </span>
-          <button
-            className="link vector"
-            title="Tải sơ đồ SVG theo milimét"
-            disabled={!plan}
-            onClick={() =>
-              plan &&
-              download(
-                "seamnest.svg",
-                vectorFile(job.data, plan),
-                "image/svg+xml",
-              )
-            }
-          >
-            <Download />
-            SVG
-          </button>
-          <select
-            className="strategy"
-            value={variant}
-            aria-label="Phương án đang xem"
-            disabled={!!locks.length}
-            onChange={(e) => selectView(+e.target.value)}
-          >
-            <option value="-1">
-              Tốt nhất · {strategyLabel(job.results[job.best]?.title)}
-            </option>
-            {job.results.map((r, i) => (
-              <option key={i} value={i}>
-                {strategyLabel(r.title)} · {r.n} bộ
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      {plan ? (
-        <Board
-          data={job.data}
-          plan={plan}
-          locks={locks}
-          onLocks={(a) => {
-            setLocks(a);
-            if (a.length) setVariant(index);
-          }}
-          focus={focus ? view.closest : []}
-          reportTarget={reportTarget}
-          highlight={highlight}
-          onHighlight={(s) => {
-            setHighlight(s);
-            setFocus(false);
-          }}
-          editable={!busy && (cfg.quality !== "viewer" || locks.length > 0)}
-        />
-      ) : (
-        <div className="skeleton" />
-      )}
-      <div className="board-foot">
-        <button
-          className={"link " + (focus ? "accent" : "")}
-          disabled={!view.closest.length}
-          onClick={() => {
-            setFocus(!focus);
-            setHighlight("");
-          }}
-        >
-          <Ruler />
-          Khoảng cách nhỏ nhất{" "}
-          <b>{view.minGap === null ? "—" : fmt(view.minGap, 3) + " mm"}</b>
-        </button>
-        {info.mobile && !busy && plan && view.n > 0 && view.valid && (
-          <Dispatch
-            key={job.id + ":" + index}
-            job={job.id}
-            index={index}
-            inspect={(i) => {
-              if (!plan[i]) return;
-              setFocus(false);
-              setHighlight("");
-              inspect({ index: i });
-              go(1);
-            }}
-            notify={notify}
-          />
-        )}
-        {page === 1 && view.pairs > 0 && <span>{view.pairs} cặp ghép</span>}
-        {page === 1 && view.filled > 0 && (
-          <span>{view.filled} lần lấp chỗ trống</span>
-        )}
-        {page === 0 ? (
-          <button className="link push" onClick={() => go(1)}>
-            Mở sơ đồ
-            <ArrowRight />
-          </button>
-        ) : (
-          <button className="link push" onClick={() => go(4)}>
-            Kiểm tra tọa độ
-            <ArrowRight />
-          </button>
-        )}
-      </div>
-      {view.limited && job.quality !== "viewer" && (
-        <p className="hint alert">
-          Đã giới hạn số mảnh để bảo vệ bộ nhớ. Phương án này có thể chưa tận
-          dụng hết vải.
-        </p>
-      )}
-    </section>
+  const alert = (text: string) => (
+    <p className="hint alert" role="alert">
+      <AlertTriangle />
+      {text}
+    </p>
   );
   return (
     <div
@@ -541,43 +338,61 @@ function App() {
             <h1>{pages[page][0]}</h1>
           </div>
           <div className="actions">
-            {openButton}
-            {canExport ? (
-              <a
-                className="btn export"
-                href={link(job!, index)}
-                download
-                onClick={(event) => {
-                  if (!info.hosted || !plan) return;
-                  // A completed diagram stays downloadable even after scale-down.
-                  event.preventDefault();
-                  download(
-                    (job!.quality === "viewer"
-                      ? "seamnest-demo-iu-"
-                      : "seamnest-") +
-                      job!.id.slice(0, 8) +
-                      "-" +
-                      index +
-                      ".json",
-                    JSON.stringify({ placements: plan }),
-                  );
-                }}
-              >
-                <Download />
-                {job!.quality === "viewer" ? "Xuất Demo IU" : "Xuất JSON"}
-              </a>
-            ) : (
-              <button className="btn export" disabled>
-                <Download />
-                Xuất JSON
-              </button>
+            <button className="btn" onClick={() => showFiles(true)}>
+              <FolderOpen />
+              Mở tệp
+            </button>
+            {page < 3 && source && desk.doc && (
+              <>
+                {page === 0 && info.mobile && ready && (
+                  <Dispatch
+                    key={desk.doc.id}
+                    source={source}
+                    settings={effective(settings, "plan")}
+                    result={toResult(desk.doc.markers)}
+                    notify={notify}
+                    inspect={(at) => {
+                      let left = at;
+                      desk.doc!.markers.forEach((m, i) => {
+                        const p = left >= 0 && m.items[left];
+                        if (p) {
+                          desk.setAt(i);
+                          setTimeout(() => setFocus({ key: p.key }), 60);
+                        }
+                        left -= m.items.length;
+                      });
+                    }}
+                  />
+                )}
+                {page === 0 && (
+                  <button
+                    className="btn"
+                    disabled={!ready}
+                    onClick={() => go(2)}
+                  >
+                    <FileText />
+                    Báo cáo
+                  </button>
+                )}
+                <button
+                  className="btn export"
+                  disabled={!ready}
+                  title={
+                    ready ? undefined : "Chỉ tải được khi sơ đồ không còn lỗi"
+                  }
+                  onClick={() => void save()}
+                >
+                  <Download />
+                  Tải JSON
+                </button>
+              </>
             )}
           </div>
         </header>
         <input
-          aria-label="Nhập mẫu cắt"
+          aria-label="Tệp đề JSON"
           type="file"
-          ref={file}
+          ref={input}
           hidden
           accept=".json,application/json"
           onChange={(e) => {
@@ -587,222 +402,62 @@ function App() {
           }}
         />
         {offline && (
-          <div className="hint alert">
+          <div className="hint alert" role="alert">
             <AlertTriangle />
-            Máy chủ chưa sẵn sàng.
-            <button className="link" onClick={boot}>
+            Chưa kết nối được máy chủ.
+            <button className="link" onClick={() => void boot()}>
               <RefreshCw />
               Thử lại
             </button>
           </div>
         )}
-        {page < 2 && (
-          <section className="glass config">
+        {failed && !files && (
+          <div className="hint alert" role="alert">
+            <AlertTriangle />
+            {failed}
             <button
-              className="mobile-settings"
-              onClick={() => setExpanded(!expanded)}
+              className="icon push"
+              aria-label="Đóng"
+              onClick={() => setFailed("")}
             >
-              <SlidersHorizontal />
-              <span>{source?.name || "Thiết lập"}</span>
-              {expanded ? <ChevronUp /> : <ChevronDown />}
+              <X />
             </button>
-            <div className={"control-row " + (!expanded ? "hide-mobile" : "")}>
-              <label>
-                <span>
-                  <FileJson2 />
-                  Mẫu cắt
-                </span>
-                <button
-                  title={source?.name}
-                  className="file-select"
-                  onClick={() => go(2)}
-                >
-                  <span>{source?.name || "Chọn mẫu"}</span>
-                  <ChevronDown />
-                </button>
-              </label>
-              <label>
-                <span>
-                  <SlidersHorizontal />
-                  Chế độ tối ưu
-                </span>
-                <select
-                  aria-label="Chế độ tối ưu"
-                  value={
-                    info.mixed &&
-                    cfg.quality === "auto" &&
-                    cfg.gap === 1 &&
-                    cfg.seconds === 116
-                      ? "contest"
-                      : cfg.quality
-                  }
-                  disabled={busy}
-                  onChange={(e) => {
-                    if (e.target.value === "contest") {
-                      setConfig({ quality: "auto", gap: 1, seconds: 116 });
-                      return;
-                    }
-                    const quality = e.target.value as Quality;
-                    setConfig({
-                      ...cfg,
-                      quality,
-                      seconds: { quick: 5, auto: 15, deep: 90, viewer: 15 }[
-                        quality
-                      ],
-                    });
-                  }}
-                >
-                  {Object.entries(qualities).map(([id, a]) => (
-                    <option key={id} value={id}>
-                      {a}
-                    </option>
-                  ))}
-                  {info.mixed && <option value="contest">Thi đấu</option>}
-                </select>
-              </label>
-              <label>
-                <span>
-                  <Ruler />
-                  Khoảng cách
-                </span>
-                <select
-                  aria-label="Khoảng cách"
-                  value={cfg.gap}
-                  disabled={busy}
-                  onChange={(e) => setConfig({ ...cfg, gap: +e.target.value })}
-                >
-                  {[1, 1.2, 1.5, 2, 3, 5, 10].map((v) => (
-                    <option key={v} value={v}>
-                      {fmt(v, Number.isInteger(v) ? 0 : 1)} mm
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>
-                  <Clock3 />
-                  Thời gian
-                </span>
-                <select
-                  aria-label="Thời gian"
-                  value={cfg.seconds}
-                  disabled={busy}
-                  onChange={(e) =>
-                    setConfig({ ...cfg, seconds: +e.target.value })
-                  }
-                >
-                  {[5, 15, 30, 45, 60, 90, 116].map((t) => (
-                    <option key={t} value={t}>
-                      {t} giây
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {active ? (
-              <button
-                className="btn run stop"
-                onClick={stop}
-                disabled={stopping}
-              >
-                <Square />
-                {stopping ? "Đang dừng" : "Dừng xếp"}
-              </button>
-            ) : (
-              <button
-                className="btn run primary"
-                disabled={
-                  !source ||
-                  busy ||
-                  (cfg.quality === "viewer" && locks.length > 0)
-                }
-                onClick={() => source && launch(source, cfg, true)}
-              >
-                {locks.length ? <LockKeyhole /> : <Scissors />}
-                {locks.length ? "Xếp lại" : "Tối ưu"}
-              </button>
-            )}
-          </section>
-        )}
-        {active && job && (
-          <div className="progress">
-            <LoaderCircle className="spin" />
-            {strategyLabel(job.phase.title)}
-            <span>
-              {job.phase.index + 1}/{job.phase.total} lượt
-            </span>
-            <div>
-              <i
-                style={{
-                  width:
-                    (100 * (job.phase.index + 0.5)) / job.phase.total + "%",
-                }}
-              />
-            </div>
           </div>
         )}
-        {job && page < 2 && job.gap !== cfg.gap && (
-          <p className="hint">
-            <InfoIcon />
-            Khoảng cách hiện tại là {fmt(job.gap, 2)} mm. Chọn{" "}
-            {locks.length ? "Xếp lại" : "Tối ưu"} để cập nhật.
-          </p>
+        {page < 2 && source && (
+          <Setup
+            key={desk.kind}
+            {...{
+              source,
+              settings,
+              setSettings,
+              ratio,
+              proposed,
+              auto,
+              setAuto,
+              wrong,
+              onBad,
+            }}
+            kind={desk.kind}
+            setRatio={(r) => {
+              setRatio(r);
+              setProposed(false);
+            }}
+            suggest={() => void suggest(source.data, settings)}
+            suggested={plan.doc?.suggested ?? null}
+            seconds={seconds[desk.kind]}
+            setSeconds={(n) => setSeconds({ ...seconds, [desk.kind]: n })}
+            busy={desk.busy}
+            stopping={desk.stopping}
+            run={start}
+            stop={() => void desk.stop()}
+            openFiles={() => showFiles(true)}
+            setAngles={(angles) => setSettings({ ...settings, angles })}
+          />
         )}
-        {page < 2 &&
-          job &&
-          (cfg.quality === "viewer" || job.quality === "viewer") && (
-            <section className="glass panel">
-              <div className="title">
-                <h2>
-                  <InfoIcon /> Demo IU
-                </h2>
-                <button
-                  className="link"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(
-                        JSON.stringify(job.data),
-                      );
-                      notify("Đã sao chép JSON đầu vào.");
-                    } catch {
-                      download("rap-iu.json", JSON.stringify(job.data));
-                      notify(
-                        "Đã tải tệp đầu vào. Chép nội dung vào ô JSON trên trang IU.",
-                      );
-                    }
-                  }}
-                >
-                  Chép đầu vào
-                </button>
-              </div>
-              <p className="note">
-                Bản trình diễn chỉ xoay theo bội số 90° và hiển thị tối đa 400
-                mảnh.
-              </p>
-              {cfg.quality === "viewer" && locks.length > 0 ? (
-                <p className="note">Mở khóa tất cả mảnh để chạy Demo IU.</p>
-              ) : job.quality !== "viewer" ? (
-                <p className="note">Chọn Tối ưu để tạo bản demo.</p>
-              ) : (
-                <p className="note">
-                  Dán nội dung đã chép vào ô JSON trên{" "}
-                  <a
-                    className="link"
-                    href="https://it-hackathon-2026.vercel.app/"
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    trang IU
-                  </a>
-                  , rồi chọn Nạp bố trí và mở tệp seamnest-demo-iu. Chỉ dùng dữ
-                  liệu được phép chia sẻ.
-                  {info.mixed &&
-                    " Để lấy kết quả dự thi, hãy chạy lại ở chế độ Thi đấu."}
-                </p>
-              )}
-            </section>
-          )}
-        {job?.error && <p className="hint alert">{job.error}</p>}
+        {page < 2 && source && (
+          <Notices desk={desk} source={source} auto={auto} run={run} />
+        )}
         <motion.div
           className="flow content"
           key={page}
@@ -810,87 +465,171 @@ function App() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
-          {page < 2 && job && view && (
-            <>
-              <Metrics job={job} view={view} />
-              {board}
-              {page === 0 ? (
-                <div className={job.quality === "viewer" ? "flow" : "duo"}>
-                  <Compare
-                    job={job}
-                    index={index}
-                    choose={selectView}
-                    onExpand={() => go(3)}
-                  />
-                  {job.quality !== "viewer" && (
-                    <Economics job={job} view={view} />
-                  )}
+          {page < 2 && !source && (
+            <section className="glass panel start">
+              {loading && !info.samples.length ? (
+                <div className="blank">
+                  <LoaderCircle className="spin" />
+                  <h2>Đang mở</h2>
                 </div>
               ) : (
-                <Pieces
-                  data={job.data}
-                  active={highlight}
-                  select={setHighlight}
+                <>
+                  <Steps />
+                  {chooser}
+                </>
+              )}
+            </section>
+          )}
+          {page < 2 && source && (
+            <>
+              {page === 0 ? <Plans desk={plan} /> : <Single desk={single} />}
+              {(desk.doc || desk.live) && (
+                <Studio
+                  desk={desk}
+                  source={source}
+                  settings={effective(settings, desk.kind)}
+                  auto={auto}
+                  seconds={seconds[desk.kind]}
+                  notify={notify}
+                  focus={focus}
                 />
+              )}
+              {!desk.doc && !desk.live && desk.busy && (
+                <section className="glass panel">
+                  <div className="skeleton">
+                    <LoaderCircle className="spin" />
+                    {desk.job?.status === "queued"
+                      ? "Đang chờ tới lượt"
+                      : "Đang xếp sơ đồ đầu tiên"}
+                  </div>
+                </section>
+              )}
+              {page === 0 && plan.metrics && !plan.busy && (
+                <div className="results">
+                  <PlanTable
+                    metrics={plan.metrics}
+                    order={source.data.order}
+                    current={plan.at}
+                    choose={(i) => {
+                      plan.setAt(i);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                  />
+                  {plan.doc?.suggested && (
+                    <Proposed
+                      suggested={plan.doc.suggested}
+                      settings={settings}
+                    />
+                  )}
+                  <Indicators metrics={plan.metrics} />
+                </div>
+              )}
+              {!desk.doc && !desk.busy && (
+                <section className="glass panel">
+                  <h2>
+                    <Shapes />
+                    Bộ rập
+                  </h2>
+                  <Pieces
+                    source={source}
+                    settings={settings}
+                    setAngles={(angles) => setSettings({ ...settings, angles })}
+                  />
+                </section>
               )}
             </>
           )}
-          {page === 2 && (
-            <Library
-              info={info}
-              load={(data, name) => launch({ data, name })}
-              locked={busy}
-              notify={notify}
-            />
-          )}
-          {page === 3 && job && view && (
-            <>
-              <Compare job={job} index={index} choose={selectView} wide />
-              {job.quality !== "viewer" && <Economics job={job} view={view} />}
-            </>
-          )}
-          {page === 4 && job && view && plan && (
-            <Verify
-              key={job.id + ":" + index}
-              job={job}
-              data={job.data}
-              plan={plan}
-            />
-          )}
-          {page === 5 && <Performance job={job} info={info} />}
-          {page === 6 && (
-            <History
-              rows={history}
-              hosted={!!info.hosted}
-              open={(id) => {
-                if (active && job?.id !== id)
-                  notify("Hãy dừng lượt hiện tại trước khi đổi sơ đồ.");
-                else void open(id);
-              }}
-              remove={setRemoveId}
-            />
-          )}
-          {[0, 1, 3, 4].includes(page) &&
-            (!job || !view || (page === 4 && !plan)) && (
+          {page === 2 &&
+            (source && plan.doc?.suggested && plan.metrics && !plan.busy ? (
+              <Report
+                source={source}
+                settings={effective(settings, "plan")}
+                markers={plan.doc.markers}
+                metrics={plan.metrics}
+                suggested={plan.doc.suggested}
+                title={"Phương án " + (plan.index + 1)}
+              />
+            ) : (
               <section className="glass panel blank">
-                {busy ? (
-                  <>
-                    <LoaderCircle className="spin" />
-                    <h2>Đang chuẩn bị sơ đồ</h2>
-                  </>
-                ) : (
-                  <>
-                    <Box />
-                    <h2>Chưa có sơ đồ</h2>
-                    <button className="btn" onClick={() => go(2)}>
-                      Chọn mẫu cắt
-                    </button>
-                  </>
-                )}
+                <FileText />
+                <h2>
+                  {plan.busy
+                    ? "Đang tính kế hoạch"
+                    : plan.doc
+                      ? "Kế hoạch đang có lỗi"
+                      : "Chưa có kế hoạch cắt"}
+                </h2>
+                <button className="btn" onClick={() => go(0)}>
+                  Mở Kế hoạch cắt
+                </button>
               </section>
-            )}
+            ))}
+          {page === 3 &&
+            (source ? (
+              <Verify key={source.name} source={source} settings={settings} />
+            ) : (
+              <section className="glass panel start">
+                <p className="note">
+                  Mở tệp đề trước, rồi chọn tệp kết quả cần đối chiếu.
+                </p>
+                {chooser}
+              </section>
+            ))}
+          {page === 4 && (
+            <History
+              rows={rows}
+              open={(id) => void reopen(id)}
+              remove={(id) =>
+                setAsk({
+                  text: "Xóa lượt tính này khỏi lịch sử? Tệp đã tải về vẫn còn.",
+                  yes: "Xóa lượt tính",
+                  go: () =>
+                    void api("jobs/" + id, undefined, "DELETE")
+                      .then(list)
+                      .catch((e) => notify(errorText(e))),
+                })
+              }
+            />
+          )}
         </motion.div>
       </main>
+      {files && (
+        <Modal
+          wide
+          title={
+            <>
+              <FolderOpen />
+              Mở tệp đề
+            </>
+          }
+          close={() => {
+            showFiles(false);
+            setFailed("");
+          }}
+        >
+          {failed && alert(failed)}
+          {chooser}
+        </Modal>
+      )}
+      {ask && (
+        <Modal title={ask.yes} close={() => setAsk(undefined)}>
+          <p className="note">{ask.text}</p>
+          <div className="actions">
+            <button className="btn" onClick={() => setAsk(undefined)}>
+              Hủy
+            </button>
+            <button
+              className="btn primary"
+              onClick={() => {
+                setAsk(undefined);
+                ask.go();
+              }}
+            >
+              {ask.yes}
+            </button>
+          </div>
+        </Modal>
+      )}
       {drag && (
         <div className="drop" onDragLeave={() => setDrag(false)}>
           Thả tệp JSON vào đây
@@ -899,42 +638,202 @@ function App() {
       <AnimatePresence>
         {message && (
           <motion.div
-            role="alert"
+            role="status"
             className="toast"
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 15 }}
           >
             {message}
-            <button className="icon" onClick={() => setMessage("")}>
+            <button
+              className="icon"
+              aria-label="Đóng thông báo"
+              onClick={() => setMessage("")}
+            >
               <X />
             </button>
           </motion.div>
         )}
       </AnimatePresence>
-      {removeId && (
-        <div className="modal">
-          <section
-            className="glass panel"
-            role="dialog"
-            aria-label="Xóa lượt chạy"
-          >
-            <h2>Xóa lượt chạy này?</h2>
-            <p className="note">
-              Các phương án của lượt này sẽ bị xóa. Tệp gốc vẫn được giữ lại.
-            </p>
-            <div className="actions">
-              <button className="btn" onClick={() => setRemoveId("")}>
-                Hủy
-              </button>
-              <button className="btn stop" onClick={erase}>
-                Xóa lượt chạy
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </div>
+  );
+}
+
+/** What is running, and what the user should know about the result. */
+function Notices({
+  desk,
+  source,
+  auto,
+  run,
+}: {
+  desk: Desk;
+  source: Source;
+  auto: boolean;
+  run: () => void;
+}) {
+  const { job, doc } = desk;
+  if (desk.busy && job) {
+    const done = job.steps.filter((s) => ["done", "fail"].includes(s.state)),
+      now = job.steps.find((s) => s.state === "run");
+    return (
+      <div className="progress" role="status">
+        <LoaderCircle className="spin" />
+        <b>
+          {job.status === "queued"
+            ? "Đang chờ tới lượt"
+            : job.kind === "plan"
+              ? `Đang giác sơ đồ ${Math.min(done.length + 1, job.steps.length)}/${job.steps.length}`
+              : "Đang giác " + ratioText(job.ratio ?? {})}
+        </b>
+        {now && (
+          <span className="soft">
+            {ratioText(now.ratio)}
+            {now.efficiency !== null && ` · ${fmt(now.efficiency, 2)}%`}
+          </span>
+        )}
+        <div>
+          <i
+            style={{
+              width: Math.min(100, (100 * job.elapsed) / job.seconds) + "%",
+            }}
+          />
+        </div>
+        <span>
+          {fmt(job.elapsed)} / {fmt(job.seconds)} giây
+        </span>
+      </div>
+    );
+  }
+  return (
+    <>
+      {desk.error && (
+        <p className="hint alert" role="alert">
+          <AlertTriangle />
+          {desk.error}
+        </p>
+      )}
+      {job?.status === "stopped" && !desk.error && doc && (
+        <p className="hint">
+          <InfoIcon />
+          Đã dừng. Đang hiện kết quả tốt nhất tìm được trước lúc dừng.
+        </p>
+      )}
+      {desk.note && (
+        <p className="hint">
+          <InfoIcon />
+          {desk.note}
+        </p>
+      )}
+      {source.note && !doc && (
+        <p className="hint">
+          <InfoIcon />
+          {source.note}
+        </p>
+      )}
+      {desk.stale && !auto && (
+        <p className="hint">
+          <InfoIcon />
+          {desk.report?.errors.length
+            ? "Thiết lập đã đổi, sơ đồ hiện tại không còn phù hợp."
+            : "Thiết lập đã đổi. Sơ đồ hiện tại vẫn hợp lệ."}
+          <button className="link" onClick={run}>
+            <RefreshCw />
+            Giác lại theo thiết lập mới
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The plans side by side. The most efficient one comes first. */
+function Plans({ desk }: { desk: Desk }) {
+  if (!desk.docs.length || desk.live) return null;
+  const best = desk.docs.reduce(
+    (at, d, i) =>
+      (d.report?.metrics?.efficiency ?? -1) >
+      (desk.docs[at].report?.metrics?.efficiency ?? -1) + 1e-9
+        ? i
+        : at,
+    0,
+  );
+  return (
+    <section className="stats plans" aria-label="Các phương án">
+      <div className="plan-list" role="radiogroup" aria-label="Chọn phương án">
+        {desk.docs.map((d, i) => {
+          const m = d.report?.metrics;
+          return (
+            <button
+              key={d.id}
+              role="radio"
+              aria-checked={i === desk.index}
+              disabled={desk.busy}
+              className="stat"
+              onClick={() => desk.setIndex(i)}
+            >
+              <span className="name">
+                Phương án {i + 1}
+                {i === best && m && (
+                  <span className="chip auto" title="Hiệu suất cao nhất">
+                    {AUTO}
+                  </span>
+                )}
+              </span>
+              <span className="value">
+                {m ? fmt(m.efficiency, 2) : "—"}
+                <em>%</em>
+              </span>
+              <span className="more">
+                {m
+                  ? `${fmt(m.fabric, 2)} m vải · ${m.marker_count} sơ đồ · ${m.spread_count} bàn trải`
+                  : d.report
+                    ? `Có ${d.report.errors.length} lỗi`
+                    : "Đang kiểm tra"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+function Single({ desk }: { desk: Desk }) {
+  const live = desk.busy ? desk.job?.live : null,
+    m = desk.report?.markers[0];
+  if (!live && !m) return null;
+  const valid = live || desk.metrics;
+  const rows = [
+    ["Chiều dài sơ đồ", fmt(live ? live.length / 1000 : m!.length, 3), "m"],
+    [
+      "Hiệu suất",
+      valid ? fmt(live ? live.efficiency : m!.efficiency, 2) : "—",
+      "%",
+    ],
+    [
+      "Số bộ trên sơ đồ",
+      fmt(total(live ? live.ratio : (desk.marker?.ratio ?? {}))),
+      "bộ",
+    ],
+    [
+      "Thời gian xử lý",
+      fmt(live ? desk.job!.elapsed / 60 : (desk.doc?.minutes ?? 0), 2),
+      "phút",
+    ],
+  ];
+  return (
+    <section className="stats" aria-label="Kết quả giác sơ đồ">
+      <dl>
+        {rows.map(([label, value, unit]) => (
+          <div className="stat" key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {value}
+              <span>{unit}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 createRoot(document.getElementById("root")!).render(

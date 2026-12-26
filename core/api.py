@@ -27,7 +27,7 @@ from pydantic import Field, StrictInt
 from . import jobs as work
 from . import tickets
 from .check import check_marker
-from .data import FINAL, MODES, SIZES, DataError, kit_areas, load, need
+from .data import FINAL, SIZES, DataError, kit_areas, load, need
 from .jobs import Settings, Strict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -167,7 +167,7 @@ def about(request: Request):
     return dict(
         name="ShipCODE",
         algorithm=work.ALGORITHM,
-        modes=MODES,
+        layers=work.MAX_LAYERS,
         samples=list(samples()),
         mobile=(MOBILE / "index.html").is_file(),
         jobs=history(request),

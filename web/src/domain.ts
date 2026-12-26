@@ -1,177 +1,174 @@
 export type XY = [number, number];
+export const sizes = ["S", "M", "L", "XL"] as const;
+export type Size = (typeof sizes)[number];
+export type Ratio = Partial<Record<Size, number>>;
 export type Piece = {
   id: string;
+  size: Size;
   quantity: number;
-  radius?: number;
-  vertices?: XY[];
+  vertices: XY[];
 };
-export type Input = { L: number; W: number; pieces: Piece[] };
+export type Input = { W: number; order: Ratio; pieces: Piece[] };
+export type Source = { name: string; data: Input; note: string };
+export type Mode = "one_way" | "kit_one_way" | "free";
+export type Settings = {
+  mode: Mode;
+  angles: Record<string, number>;
+  limits: {
+    max_layers: number | null;
+    max_sets: number | null;
+    max_length: number | null;
+  };
+  margin: { bottom: number; top: number };
+};
+export const defaults: Settings = {
+  mode: "free",
+  angles: {},
+  limits: { max_layers: null, max_sets: null, max_length: null },
+  margin: { bottom: 0, top: 0 },
+};
+export const modes: Record<Mode, [string, string]> = {
+  one_way: ["Tất cả 1 chiều", "Mọi chi tiết giữ 0° như tệp rập."],
+  kit_one_way: ["Mỗi bộ 1 chiều", "Cả bộ cùng 0° hoặc cùng 180°."],
+  free: ["Tự do", "Từng chi tiết 0° hoặc 180°."],
+};
+
 export type Placement = {
-  piece_id: string;
+  marker_id: number;
   set_id: number;
-  vertices?: XY[];
-  center?: XY;
+  size: Size;
+  piece_id: string;
+  vertices: XY[];
+};
+export type Result = {
+  markers: { marker_id: number; spreads: number[] }[];
+  placements: Placement[];
+};
+export type Metrics = {
+  marker_count: number;
+  spread_count: number;
+  markers: {
+    marker_id: number;
+    ratio: Ratio;
+    spreads: number[];
+    length: number;
+    efficiency: number;
+  }[];
+  efficiency: number;
+  fabric: number;
+  consumption: number;
+  consumption_by_size: Ratio;
+  waste: number;
+  minutes: number;
+};
+export type Missing = {
+  set_id: number;
+  size: Size;
+  piece_id: string;
+  count: number;
 };
 export type Report = {
-  n: number;
-  WA: number;
-  valid: boolean;
-  util: number;
-  minGap: number | null;
-  closest: number[];
-  errors: { message: string; indices: number[] }[];
-  errorCount: number;
+  errors: string[];
+  markers: {
+    marker_id: number;
+    ratio: Ratio;
+    length: number;
+    efficiency: number;
+    bad: number[];
+    missing: Missing[];
+    errors: string[];
+  }[];
+  metrics: Metrics | null;
+  result?: Result;
 };
-export type Variant = Report & {
-  mode: number;
-  title: string;
-  improved: boolean;
+export type Suggested = {
+  max_layers: number;
+  max_sets: number;
+  max_length: number;
+};
+export type Step = {
+  ratio: Ratio;
+  state: "wait" | "run" | "done" | "fail";
+  length: number | null;
+  efficiency: number | null;
+};
+export type Status = "queued" | "running" | "done" | "stopped" | "failed";
+export type Job = {
+  id: string;
+  kind: "plan" | "marker";
+  name: string;
+  status: Status;
+  created: number;
   elapsed: number;
   seconds: number;
-  used: number;
-  pairs: number;
-  filled: number;
-  repairs: number;
-  limited: boolean;
-  aborted: boolean;
+  ratio: Ratio | null;
+  rev: number;
+  steps: Step[];
+  live: {
+    ratio: Ratio;
+    length: number;
+    efficiency: number;
+    placements: Omit<Placement, "marker_id">[];
+  } | null;
+  result: {
+    // A plan job.
+    plans?: { result: Result; metrics: Metrics; suggested: Suggested }[];
+    note?: string;
+    // A single marker.
+    result?: Result;
+    report?: Report;
+  } | null;
+  error: string;
+  data?: Input;
+  settings?: Settings;
 };
-export type Quality = "quick" | "auto" | "deep" | "viewer";
-export type Config = { quality: Quality; seconds: number; gap: number };
-export type Ticket = Config & {
-  id: string;
-  contest?: boolean;
-  name: string;
-  created: number;
-  status: "running" | "done" | "failed" | "stopped" | "interrupted";
-  elapsed: number;
-  lockCount: number;
-};
-export type Job = Ticket & {
-  data: Input;
-  choice: { ai: boolean; order: number[]; modes?: number[]; gain: number[] };
-  best: number;
-  m: number;
-  area: number | null;
-  bound: number;
-  results: Variant[];
-  phase: { title: string; index: number; total: number };
-  error?: string;
-  skipped: { title: string; reason: string }[];
-};
-export type RecordRow = Ticket & { result: Variant | null };
+export type Row = Pick<
+  Job,
+  "id" | "kind" | "name" | "status" | "created" | "elapsed" | "ratio"
+> & { mode: Mode; efficiency: number | null; fabric: number | null };
 export type Info = {
   samples: string[];
-  modes: string[];
-  hosted?: boolean;
-  mobile?: boolean;
-  sprint?: boolean;
-  mixed?: boolean;
-  contest?: {
-    count: number;
-    sets: number;
-    meanUtil: number;
-    waste: number;
-  } | null;
-  training?: {
-    ai: number;
-    top1: number;
-    train: number;
-    holdout: number;
-    single: number[];
-    best3: number;
-    trainBest: number;
-    features: number;
-    wins: number;
-    losses: number;
-  };
-  evaluation?: {
-    count: number;
-    sets: number;
-    totalWA: number;
-    meanUtil: number;
-    comparison?: {
-      previousMeanUtil: number;
-      savedWA: number;
-      extraSets: number;
-      improved: number;
-      equal: number;
-      regressed: number;
-    };
-    valid: number;
-    better: number;
-    worse: number;
-    maxSeconds: number;
-  };
+  jobs: Row[];
+  mobile: boolean;
+  layers: number;
 };
-// Keep labels consistent for saved runs and new jobs, including the step size.
-const strategyNames = new Map([
-  ["Hộp bao", "Xếp theo khung"],
-  ["Cân bằng biên", "Căn đều mép"],
-  ["Căn theo dải", "Xếp theo hàng"],
-  ["Căn dải theo biên cong", "Theo đường cong"],
-  ["Ép biên cong", "Ghép sát đường cong"],
-  ["Nén và xoay đồng thời", "Xoay và xếp sát"],
-  ["Dời mảnh và xếp lại", "Dời mảnh"],
-  ["Đọc hình học", "Đang đọc mẫu"],
-]);
-export function strategyLabel(title = "") {
-  const [name, ...details] = title.split(" · ");
-  return [strategyNames.get(name) ?? name, ...details].join(" · ");
-}
 
-export const qualities = {
-  quick: "Nhanh",
-  auto: "Cân bằng",
-  deep: "Chuyên sâu",
-  viewer: "Demo IU",
+// What the interface draws. A key follows one piece through every edit.
+export type Item = Placement & { key: number; angle: number; lock?: boolean };
+export type Marker = {
+  marker_id: number;
+  spreads: number[];
+  ratio: Ratio;
+  items: Item[];
 };
-export const state = {
-  running: "Đang xếp",
+
+export const states: Record<Status, string> = {
+  queued: "Đang chờ",
+  running: "Đang tính",
   done: "Hoàn tất",
-  failed: "Lỗi",
   stopped: "Đã dừng",
-  interrupted: "Gián đoạn",
+  failed: "Lỗi",
 };
-export const colors = [
-  "#d06566",
-  "#f58a39",
-  "#205195",
-  "#58b8b4",
-  "#2589c4",
-  "#788fd7",
-  "#2c9fc9",
-  "#e4766a",
-  "#5575b5",
-  "#e5b04f",
-  "#629da8",
-  "#3d69a3",
-  "#a079c3",
-  "#6da784",
-  "#c55260",
-  "#9c8a75",
-];
-const pigment = (i: number) => colors[i % colors.length] || "#778799";
-export const hue = (i: number) =>
-  `var(--piece-${i % colors.length}, ${pigment(i)})`;
+// The colours the exam slides give to the four sizes, and the text on them.
+export const tint: Record<Size, [string, string]> = {
+  S: ["#a8d3f5", "#0b2340"],
+  M: ["#f5ae45", "#2b1a02"],
+  L: ["#25796a", "#ffffff"],
+  XL: ["#6a3d9f", "#ffffff"],
+};
 export const fmt = (n: number, places = 0) =>
   n.toLocaleString("vi-VN", {
     minimumFractionDigits: places,
     maximumFractionDigits: places,
   });
-export const pc = (n: number) => fmt(n * 100, 2) + "%";
-export const pieceLabel = (id: string) => {
-  if (id.length <= 24) return id;
-  const chars = Array.from(id);
-  return chars.length <= 24
-    ? id
-    : chars.slice(0, 12).join("") + "…" + chars.slice(-8).join("");
-};
-export const areaLabel = (n: number | null, places = 0) => {
-  if (n === null || !Number.isFinite(n)) return "Vượt phạm vi hiển thị";
-  return (
-    (n >= 1e12 ? n.toExponential(3).replace(".", ",") : fmt(n, places)) + " mm²"
-  );
-};
+export const total = (r: Ratio) =>
+  sizes.reduce((sum, s) => sum + (r[s] ?? 0), 0);
+export const ratioText = (r: Ratio) =>
+  sizes
+    .filter((s) => r[s])
+    .map((s) => s + "×" + r[s])
+    .join("  ");
+export const bare = (name: string) => name.replace(/\.json$/i, "");
 export const date = (n: number) =>
   new Date(n * 1000).toLocaleString("vi-VN", {
     hour: "2-digit",
@@ -180,18 +177,15 @@ export const date = (n: number) =>
     month: "2-digit",
     year: "numeric",
   });
-export const errorText = (err: unknown) =>
-  err instanceof Error ? err.message : "Lỗi kết nối máy chủ";
-export const area = (p: Piece) =>
-  p.radius
-    ? Math.PI * p.radius ** 2
-    : Math.abs(
-        p.vertices!.reduce(
-          (a, [x, y], i, v) =>
-            a + x * v[(i + 1) % v.length][1] - y * v[(i + 1) % v.length][0],
-          0,
-        ),
-      ) / 2;
+export const errorText = (e: unknown) =>
+  e instanceof DOMException && e.name === "TimeoutError"
+    ? "Máy chủ chưa trả lời. Hãy thử lại."
+    : e instanceof TypeError
+      ? "Chưa kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
+      : e instanceof Error
+        ? e.message
+        : "Lỗi kết nối máy chủ.";
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -199,11 +193,7 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-export async function api<T>(
-  path: string,
-  body?: unknown,
-  method?: string,
-): Promise<T> {
+async function send(path: string, body?: unknown, method?: string) {
   const r = await fetch("/api/" + path, {
     method: method ?? (body ? "POST" : "GET"),
     body: body ? JSON.stringify(body) : undefined,
@@ -212,30 +202,20 @@ export async function api<T>(
   });
   if (!r.headers.get("content-type")?.includes("application/json"))
     throw new ApiError(r.status, "Máy chủ đang bận. Vui lòng thử lại.");
-  const result = await r.json();
-  if (!r.ok)
+  if (!r.ok) {
+    const detail = (await r.json()).detail;
     throw new ApiError(
       r.status,
-      typeof result.detail === "string"
-        ? result.detail
-        : "Dữ liệu không hợp lệ. Kiểm tra cấu hình và định dạng JSON.",
+      typeof detail === "string" ? detail : "Dữ liệu chưa hợp lệ.",
     );
-  return result;
-}
-export async function readFileText(f: File) {
-  if (f.size > 48 * 1024 * 1024) throw Error("Tệp vượt quá 48 MB.");
-  return (await f.text()).replace(/^\uFEFF/, "");
-}
-export async function readFile(f: File) {
-  const text = await readFileText(f);
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw Error("Không đọc được JSON. Hãy kiểm tra tệp.");
   }
+  return r;
 }
-export const link = (job: Job, i: number) =>
-  "/api/jobs/" + job.id + "/result/" + i;
+export const api = async <T>(path: string, body?: unknown, method?: string) =>
+  (await (await send(path, body, method)).json()) as T;
+export const apiText = async (path: string, body: unknown) =>
+  (await send(path, body)).text();
+
 export function download(
   name: string,
   data: string,
@@ -248,45 +228,95 @@ export function download(
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
 
-// Coordinates stay in millimetres, with a positive Y axis in the solver.
-// Only the outer SVG group flips the display axis.
-export function vectorFile(data: Input, plan: Placement[]) {
-  const ids = new Map(data.pieces.map((p, i) => [p.id, { i, r: p.radius }]));
-  const parts = plan.map((p) => {
-    const piece = ids.get(p.piece_id)!;
-    const attrs =
-      ' data-set="' +
-      p.set_id +
-      '" data-type="' +
-      piece.i +
-      '" fill="' +
-      pigment(piece.i) +
-      '"';
-    return p.center
-      ? '<circle cx="' +
-          p.center[0] +
-          '" cy="' +
-          p.center[1] +
-          '" r="' +
-          piece.r +
-          '"' +
-          attrs +
-          "/>"
-      : '<polygon points="' + p.vertices!.join(" ") + '"' + attrs + "/>";
+const angleOf = (piece: Piece | undefined, v: XY[]) => {
+  if (!piece) return 0;
+  const [a, b] = piece.vertices;
+  const sign = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0 : 1;
+  const same = (b[sign] - a[sign]) * (v[1][sign] - v[0][sign]);
+  return same >= 0 ? 0 : 180;
+};
+let keys = 0;
+export function toItems(
+  data: Input,
+  placements: Omit<Placement, "marker_id">[],
+  marker_id: number,
+): Item[] {
+  const map = new Map(data.pieces.map((p) => [p.id + "|" + p.size, p]));
+  return placements.map((p) => ({
+    ...p,
+    marker_id,
+    key: ++keys,
+    angle: angleOf(map.get(p.piece_id + "|" + p.size), p.vertices),
+  }));
+}
+const countSets = (items: { set_id: number; size: Size }[]) => {
+  const out: Ratio = {};
+  for (const size of new Map(items.map((p) => [p.set_id, p.size])).values())
+    out[size] = (out[size] ?? 0) + 1;
+  return out;
+};
+export function toMarkers(data: Input, result: Result): Marker[] {
+  return result.markers.map((m) => {
+    const items = toItems(
+      data,
+      result.placements.filter((p) => p.marker_id === m.marker_id),
+      m.marker_id,
+    );
+    return { ...m, ratio: countSets(items), items };
   });
-  return (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-    data.L +
-    'mm" height="' +
-    data.W +
-    'mm" viewBox="0 0 ' +
-    data.L +
-    " " +
-    data.W +
-    '"><title>SeamNest · ShipCODE</title><g transform="translate(0 ' +
-    data.W +
-    ') scale(1 -1)">' +
-    parts.join("") +
-    "</g></svg>"
+}
+/** Only the fields of the exam. Keys, angles and locks stay in the browser. */
+export const toResult = (markers: Marker[]): Result => ({
+  markers: markers.map(({ marker_id, spreads }) => ({ marker_id, spreads })),
+  placements: markers.flatMap((m) =>
+    m.items.map(({ marker_id, set_id, size, piece_id, vertices }) => ({
+      marker_id,
+      set_id,
+      size,
+      piece_id,
+      vertices,
+    })),
+  ),
+});
+export const toLocks = (items: Item[]) =>
+  items
+    .filter((p) => p.lock)
+    .map(({ set_id, size, piece_id, vertices }) => ({
+      set_id,
+      size,
+      piece_id,
+      vertices,
+    }));
+/** Kits are numbered S first, then M, L, XL. Keep locked kits on their size. */
+export function renumber(items: Item[], from: Ratio, to: Ratio) {
+  const start = (r: Ratio, size: Size) =>
+    sizes
+      .slice(0, sizes.indexOf(size))
+      .reduce((sum, s) => sum + (r[s] ?? 0), 1);
+  return items.flatMap((p) => {
+    const nth = p.set_id - start(from, p.size);
+    if (nth < 0 || nth >= (to[p.size] ?? 0)) return [];
+    return [{ ...p, set_id: start(to, p.size) + nth }];
+  });
+}
+/** Mark the pieces of a new layout that were locked in the old one. */
+export function keepLocks(items: Item[], old: Item[]) {
+  const locks = old.filter((p) => p.lock);
+  return items.map((p) =>
+    locks.some(
+      (q) =>
+        q.set_id === p.set_id &&
+        q.piece_id === p.piece_id &&
+        Math.hypot(
+          q.vertices[0][0] - p.vertices[0][0],
+          q.vertices[0][1] - p.vertices[0][1],
+        ) < 0.05,
+    )
+      ? { ...p, lock: true }
+      : p,
   );
 }
+export const split = (layers: number, most: number) => {
+  const full = Array<number>(Math.floor(layers / most)).fill(most);
+  return layers % most ? [...full, layers % most] : full;
+};
