@@ -5,9 +5,11 @@ sent as its own type, already turned, so the 0-degree solver covers all three mo
 
 import contextlib
 import math
+import os
 import subprocess
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import shapely as sh
@@ -19,6 +21,13 @@ ROOT = Path(__file__).resolve().parents[1] / "baseline"
 FIRST = (14, 16, 17, 18, 11)  # quick constructions, any length
 
 
+# g++ on Windows writes nest.exe for "-o nest"; Windows still runs it as "nest".
+EXE = ".exe" if os.name == "nt" else ""
+
+def made(path):
+    """The file the compiler writes for the program `path`."""
+    return path.with_name(path.name + EXE)
+
 def build(force=False):
     """Compile the four C++ programs that are missing or older than their source."""
     jobs = []
@@ -26,19 +35,25 @@ def build(force=False):
         for source, out in (("nest.cpp", "nest"), ("lane/nest.cpp", "nest-lane")):
             src, exe = ROOT / name / "engine" / source, ROOT / name / ".cache" / out
             newest = max(f.stat().st_mtime for f in src.parent.glob("*.[hc]pp"))
-            if not force and exe.exists() and exe.stat().st_mtime >= newest:
+            if not force and made(exe).exists() and made(exe).stat().st_mtime >= newest:
                 continue
             exe.parent.mkdir(exist_ok=True)
-            flags = ["-std=c++17", "-O3", "-ffast-math", str(src), "-o", str(exe)]
-            line = " ".join(["c++ -march=native", *map(repr, flags)])
-            jobs.append(
-                subprocess.Popen(
-                    f"{line} || c++ {' '.join(map(repr, flags))}", shell=True
-                )
-            )
-    if any([j.wait() for j in jobs]):
-        raise RuntimeError("Biên dịch C++ thất bại. Cần trình biên dịch C++17.")
+            jobs.append((src, exe))
 
+    def compile_one(job):
+        src, exe = job
+        flags = ["-std=c++17", "-O3", "-ffast-math", str(src), "-o", str(exe)]
+        for extra in (["-march=native"], []):
+            try:
+                if subprocess.run(["c++", *extra, *flags], capture_output=True).returncode == 0:
+                    return True
+            except OSError:
+                return False
+        return False
+
+    with ThreadPoolExecutor(max(1, len(jobs))) as pool:
+        if not all(pool.map(compile_one, jobs)):
+            raise RuntimeError("Biên dịch C++ thất bại. Cần trình biên dịch C++17.")
 
 def solver(name):
     if name == "one_way":

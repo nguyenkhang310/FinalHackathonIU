@@ -53,6 +53,12 @@ modal run tools/modal/do_modal.py --who "web:8;B=main,web:8;B=thu@../thu" --seco
 
 `B=...` chỉ là nhãn, giúp phân biệt hai dòng trong CSV. Thêm biến môi trường thì dùng cùng cách, ví dụ `;TV3_FIRST=0.6`. Còn `@đường-dẫn` lấy `core/`, `algorithms/` và `baseline/` từ một cây mã khác.
 
+## Chạy trên Windows
+
+Lệnh `modal run` chạy được ngay từ PowerShell trên Windows, không cần WSL. Bước đo thật diễn ra trên máy Linux của Modal.
+
+Muốn chạy bộ giải ngay trên máy Windows thì cần g++ của MSYS2 (gói `mingw-w64-ucrt-x86_64-gcc`) và thư mục `C:\msys64\ucrt64\bin` trong PATH. Lần chạy đầu tiên tự biên dịch 4 chương trình C++, tệp ra có đuôi `.exe`. Nếu bản `nest` của TV3 đã từng biên dịch hỏng, xóa `.cache/tv3/nest.log` rồi chạy lại.
+
 ## Lưu ý
 
 - **Số máy:** `web:8` xin 8 nhân cho mỗi máy, một lượt 33 ô mở 33 máy. Lệnh 1 tốn khoảng 33 × 2 × 190 giây × 8 nhân, hãy xem hạn mức tài khoản Modal trước.
