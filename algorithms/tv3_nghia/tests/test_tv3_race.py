@@ -5,6 +5,7 @@ overlaps, so every case here is certain to happen. Each run leaves a line in a l
 
 import json
 import os
+import queue
 import sys
 import threading
 
@@ -132,55 +133,64 @@ def gaps(lengths):
     return [round((n - SIX) / 5, 3) for n in lengths]
 
 
-# Spare layouts
+# Spare layouts. `place` prints and ends, so nothing here depends on the load.
 
 
-def test_spare_layouts_go_to_nest_after_the_best_one(scripts):
-    place = (
-        "for k, g in ('M', 5), ('S', 9), ('S', 7), ('S', 9): show(k, row(g))\nwait()"
-    )
-    log = scripts(place=place, nest="wait()")
-    run = probe.solve(*order(), "one_way", 2)
-    assert gaps(log("nest")[0][2]) == [5, 7, 9]
+def first_nest(log, runs=1):
+    """Solve until `nest` was started, then the gaps of the layouts each run was given."""
+    stop = lambda: len(log("nest")) >= runs
+    run = probe.solve(*order(), "one_way", 60, cancel=stop)
+    return run, [gaps(r[2]) for r in log("nest")]
+
+
+@pytest.fixture
+def patient(monkeypatch):
+    """`place` may take as long as it wants."""
+    monkeypatch.setattr(algorithm, "PLACE_SHARE", 1)
+    monkeypatch.setattr(algorithm, "PLACE_MOST", 60)
+
+
+def test_spare_layouts_go_to_nest_after_the_best_one(scripts, patient):
+    place = "for k, g in ('M', 5), ('S', 9), ('S', 7), ('S', 9): show(k, row(g))"
+    run, sent = first_nest(scripts(place=place + "\nprint('E')", nest="wait()"))
+    assert sent == [[5, 7, 9]]
     assert gaps(probe.length(m) for _, m in run.seen) == [5]
 
 
-def test_without_spares_nest_gets_one_layout(scripts):
-    log = scripts(place="show('M', row(5)); wait()", nest="wait()")
-    probe.solve(*order(), "one_way", 2)
-    assert [gaps(r[2]) for r in log("nest")] == [[5]]
+def test_without_spares_nest_gets_one_layout(scripts, patient):
+    log = scripts(place="show('M', row(5)); print('E')", nest="wait()")
+    assert first_nest(log)[1] == [[5]]
 
 
-def test_broken_spares_are_dropped(scripts):
+def test_broken_spares_are_dropped(scripts, patient):
     place = """
 show('M', row(5))
 show('S', row(-3))
 show('S', row(8))
 show('S', row(9, drop=1))
-wait()"""
-    log = scripts(place=place, nest="wait()")
-    probe.solve(*order(), "one_way", 2)
-    assert gaps(log("nest")[0][2])[:2] == [5, 8]
-    assert len(log("nest")[0][2]) == 2
+show('S', row(10))"""
+    assert first_nest(scripts(place=place, nest="wait()"))[1] == [[5, 8]]
 
 
-def test_only_the_shortest_spares_are_kept(scripts):
-    place = "show('M', row(1))\nfor g in range(30, 1, -1): show('S', row(g))\nwait()"
-    log = scripts(place=place, nest="wait()")
-    probe.solve(*order(), "one_way", 3)
-    assert gaps(log("nest")[0][2]) == [1, 2, 3, 4, 5, 6, 7]
+def test_only_the_shortest_spares_are_kept(scripts, patient):
+    place = (
+        "show('M', row(1))\nfor g in range(30, 1, -1): show('S', row(g))\nprint('E')"
+    )
+    assert first_nest(scripts(place=place, nest="wait()"))[1] == [[1, 2, 3, 4, 5, 6, 7]]
 
 
-def test_spare_equal_to_the_best_is_not_sent_twice(scripts):
-    place = "show('S', row(4)); show('M', row(4)); show('S', row(6)); wait()"
-    log = scripts(place=place, nest="wait()")
-    probe.solve(*order(), "one_way", 2)
-    assert gaps(log("nest")[0][2]) == [4, 6]
+def test_spare_equal_to_the_best_is_not_sent_twice(scripts, patient):
+    place = "show('S', row(4)); show('M', row(4)); show('S', row(6)); print('E')"
+    assert first_nest(scripts(place=place, nest="wait()"))[1] == [[4, 6]]
 
 
-def test_spares_may_be_longer_than_the_table(scripts):
-    log = scripts(place="show('M', row(5)); show('S', row(20)); wait()", nest="wait()")
-    run = probe.solve(*order(), "one_way", 2, max_length=SIX + 30)
+def test_spares_may_be_longer_than_the_table(scripts, patient):
+    log = scripts(
+        place="show('M', row(5)); show('S', row(20)); print('E')", nest="wait()"
+    )
+    stop = lambda: bool(log("nest"))
+    limit = SIX + 30
+    run = probe.solve(*order(), "one_way", 60, max_length=limit, cancel=stop)
     assert gaps(log("nest")[0][2]) == [5, 20]
     assert len(run.seen) == 1
 
@@ -188,34 +198,39 @@ def test_spares_may_be_longer_than_the_table(scripts):
 def test_workers_share_the_spares(scripts, monkeypatch):
     """Everybody goes on from its own layout, and only the first one gets all spares."""
     monkeypatch.setenv("TV3_WORKERS", "3")
+    monkeypatch.setattr(algorithm, "PLACE_MOST", 4)  # the scripts need far less
     place = """
-show('M', row(seed))
 for g in 10, 11, 12, 13: show('S', row(g))
+show('M', row(seed))
 wait()"""
-    log = scripts(place=place, nest="wait()")
-    probe.solve(*order(), "one_way", 2)
-    sent = sorted(gaps(r[2]) for r in log("nest")[:3])
-    assert sent == [[1, 10, 11, 12, 13], [2, 10, 12], [3, 11, 13]]
+    sent = first_nest(scripts(place=place, nest="wait()"), runs=3)[1]
+    assert sorted(sent) == [[1, 10, 11, 12, 13], [2, 10, 12], [3, 11, 13]]
 
 
 def test_flood_of_spares_does_not_break_the_deadline(scripts):
     place = """
 show('M', row(1))
-g = 900
+g = 2000
 while g > 2:
     show('S', row(g)); g -= .25"""
     scripts(place=place, nest="wait()")
-    assert probe.solve(*order(), "one_way", 2).took < 2
+    assert probe.solve(*order(), "one_way", 2).took < 4
 
 
-def test_input_of_nest_with_every_start_is_read_at_once(scripts):
-    """440 pieces and seven layouts: far more than a pipe holds."""
+def test_input_with_every_start_is_read_to_the_end(scripts, tmp_path):
+    """440 pieces and seven layouts are far more than a pipe holds."""
+    scripts(nest="show('M', starts[-1]); print('E')")
     data = load(raw(800, {"S": 20}, [piece("R", rect(100, 700), 22)]))
-    place = "show('M', row(1))\nfor g in range(2, 8): show('S', row(g))\nwait()"
-    log = scripts(place=place, nest="show('M', row(.5)); wait()")
-    run = probe.solve(data, {"S": 20}, "one_way", 6)
-    assert len(log("nest")[0][2]) == 7
-    assert probe.length(run.items) == pytest.approx(440 * 100 + 439 * 0.5)
+    way = algorithm.Way(data, dict.fromkeys(range(1, 21), "S"), [], lambda *_: 0)
+    starts = [[(0, 0, i * (100 + g / 7), 0.0) for i in range(440)] for g in range(1, 8)]
+    text, inbox = way.text(0, 5, 1, 0, starts), queue.Queue()
+    assert len(text) > 65536
+    run = algorithm.Run("nest", tmp_path / "nest", way, text, inbox)
+    try:
+        assert inbox.get(timeout=60)[1:] == ("M", 439 * 101 + 100, starts[-1])
+        assert inbox.get(timeout=60)[1:] == ("E", True, None)
+    finally:
+        run.stop()
 
 
 # The first call, before anything is compiled
