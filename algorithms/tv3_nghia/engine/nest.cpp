@@ -1,15 +1,15 @@
-// SeamNest. Internal coordinates include a half-gap border around the fabric.
-// A strip stores outer bounds, never samples at its centre. This makes all
-// accepted contacts conservative even on narrow tips and concave edges.
+// Markers on cloth of a fixed width, as short as possible. Every piece stands at 0 or 180 degrees
+// and may touch its neighbours. The program reads one problem, prints every shorter layout it finds
+// and goes on from there until its time is over. The format is in main().
 #include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -19,285 +19,176 @@
 using namespace std;
 using Clock = chrono::steady_clock;
 constexpr double pi = 3.14159265358979323846, inf = 1.e25;
-double L, W, R, dy;
+// The cloth of the present search. L is the length to reach, it shrinks with every layout found.
+// The width is cut into H strips of dy mm.
+double L, W, dy;
 int H;
 Clock::time_point deadline;
+#ifdef TV3_TRACE
+const auto born = Clock::now();
+#define TRACE(x) x
+#else
+#define TRACE(x)
+#endif
 bool expired() { return Clock::now() >= deadline; }
+double since(Clock::time_point t) { return chrono::duration<double>(Clock::now() - t).count(); }
 struct Point {
   double x, y;
 };
 struct Shape {
   int count;
-  double area, angle, radius;
-  vector<Point> v;
+  bool turn; // may also stand at 180 degrees
+  double area, w, h;
+  Point mid;       // of the box, in the coordinates of the input
+  vector<Point> v; // around that middle
 };
+// Where the middle of a piece lies. a is 1 when the piece is turned by 180 degrees.
 struct Pose {
-  int id;
-  double a, x, y;
+  int id, a;
+  double x, y;
 };
+// Outer bounds of a piece in every strip it touches. x, y is the middle inside the profile.
 struct Profile {
-  int id;
-  double a, x, y, w, h;
+  int id, a;
+  double x, y, w, h;
   vector<double> l, r;
   double sum = 0;
-  int size() const { return (int)l.size(); }
-  // A pinned piece can begin anywhere inside a strip.
-  Profile(int i, const Shape &s, double angle, bool box, double sub = 0,
-          bool edgeBoxes = false, bool euclidean = false)
-      : id(i), a(angle) {
-    vector<Point> v;
-    double x0 = inf, y0 = inf, x1 = -inf, y1 = -inf;
-    if (s.radius > 0) {
-      x0 = y0 = -s.radius;
-      x1 = y1 = s.radius;
-    }
-    for (auto p : s.v) {
-      Point q{p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)};
-      v.push_back(q);
-      x0 = min(x0, q.x);
-      x1 = max(x1, q.x);
-      y0 = min(y0, q.y);
-      y1 = max(y1, q.y);
-    }
-    x = R - x0;
-    y = R - y0 + sub;
-    w = x1 - x0 + 2 * R;
-    h = y1 - y0 + 2 * R + sub;
-    if (w > L + 1e-7 || h > W + dy + 1e-7)
-      return;
-    for (auto &p : v) {
-      p.x += x;
-      p.y += y;
-    }
-    int rows = max(1, (int)ceil(h / dy - 1e-10));
-    for (int j = 0; j < rows; ++j) {
-      double low = j * dy - R, high = (j + 1) * dy + R;
-      double lo = inf, hi = -inf;
-      auto take = [&](double t) {
-        lo = min(lo, t - R);
-        hi = max(hi, t + R);
-      };
-      if (euclidean) {
-        const double bottom = j * dy, top = (j + 1) * dy;
-        auto roundEnd = [&](Point q, double radius) {
-          double d = max({0., bottom - q.y, q.y - top});
-          if (d > radius)
-            return;
-          double dx = sqrt(max(0., radius * radius - d * d));
-          lo = min(lo, q.x - dx);
-          hi = max(hi, q.x + dx);
-        };
-        if (s.radius > 0)
-          roundEnd({x, y}, s.radius + R);
-        else {
-          // The boundary of a segment swept by a disk consists of two
-          // parallel lines and two semicircles. Clip each to the strip.
-          auto prev = v.back();
-          for (auto q : v) {
-            roundEnd(q, R);
-            if (min(prev.y, q.y) <= high && max(prev.y, q.y) >= low &&
-                prev.y != q.y) {
-              double dx = q.x - prev.x, sy = q.y - prev.y,
-                     t = R / hypot(dx, sy);
-              for (double sign : {t, -t}) {
-                double px = prev.x - sign * sy, py = prev.y + sign * dx;
-                for (double cut : {bottom, top}) {
-                  double alpha = (cut - py) / sy;
-                  if (alpha >= 0 && alpha <= 1) {
-                    lo = min(lo, px + alpha * dx);
-                    hi = max(hi, px + alpha * dx);
-                  }
-                }
-              }
-            }
-            prev = q;
-          }
+  int size() const { return int(l.size()); }
+  // A piece can begin anywhere inside its first strip, sub mm above the lower edge.
+  Profile(int i, const Shape &s, int half, double sub = 0)
+      : id(i), a(half), x(s.w / 2), y(s.h / 2 + sub), w(s.w), h(s.h + sub) {
+    const int rows = max(1, int(ceil(h / dy - 1e-10)));
+    l.assign(rows, inf), r.assign(rows, -inf);
+    const double t = a ? -1 : 1;
+    Point p{x + t * s.v.back().x, y + t * s.v.back().y};
+    for (auto v : s.v) {
+      const Point q{x + t * v.x, y + t * v.y};
+      const double lo = min(p.y, q.y), hi = max(p.y, q.y);
+      const int j0 = clamp(int(floor(lo / dy)), 0, rows - 1), j1 = clamp(int(floor(hi / dy)), 0, rows - 1);
+      for (int j = j0; j <= j1; ++j) {
+        double from = p.x, to = q.x;
+        if (hi > lo) {
+          const double slope = (q.x - p.x) / (q.y - p.y);
+          from = p.x + slope * (clamp(j * dy, lo, hi) - p.y), to = p.x + slope * (clamp((j + 1) * dy, lo, hi) - p.y);
         }
-      } else if (s.radius > 0) {
-        double dist = max({0., low - y, y - high});
-        double b = sqrt(max(0., s.radius * s.radius - dist * dist));
-        take(x - b);
-        take(x + b);
-      } else if (!box) {
-        Point prev = v.back();
-        for (auto q : v) {
-          // In the orthogonal preview, reserve each entire edge's box
-          // in every strip it touches. This also separates the projections
-          // of long parallel edges for conservative CAD viewers.
-          if (edgeBoxes) {
-            if (min(q.y, prev.y) <= high && max(q.y, prev.y) >= low) {
-              take(q.x);
-              take(prev.x);
-            }
-            prev = q;
-            continue;
-          }
-          if (q.y >= low && q.y <= high)
-            take(q.x);
-          for (double cut : {low, high})
-            if ((q.y > cut) != (prev.y > cut))
-              take(prev.x + (q.x - prev.x) * (cut - prev.y) / (q.y - prev.y));
-          prev = q;
-        }
+        l[j] = min({l[j], from, to}), r[j] = max({r[j], from, to});
       }
-      if (lo > hi) {
-        lo = 0;
-        hi = w;
-      }
-      l.push_back(lo);
-      r.push_back(hi);
-      sum += lo;
+      p = q;
     }
+    sum = accumulate(l.begin(), l.end(), 0.);
   }
 };
-struct Item {
-  Profile p;
-  vector<Pose> parts;
-  // If a hole search fails, new empty space can only appear at or beyond
-  // a former row end. Keep a conservative lower bound for the next search.
-  vector<double> floor{};
-  int anchor = 0;
-  void reset() {
-    floor.assign(H - p.size() + 1, 0.);
-    for (int t = 1; t < p.size(); t++)
-      if (p.r[t] - p.l[t] > p.r[anchor] - p.l[anchor])
-        anchor = t;
-  }
-};
-struct Layout {
-  vector<Pose> poses;
-  double used = 0;
-  int n = 0, pairs = 0, filled = 0, repairs = 0, mixed = 0;
-};
-struct Row {
-  double end = 0, widest = 0;
-  vector<pair<double, double>> holes;
-  // Subtract one occupied interval. Handles arbitrary fixed pieces too.
-  void mark(double a, double b) {
-    if (a >= end - 1e-8) {
-      if (a > end + .05) {
-        holes.push_back({end, a});
-        widest = max(widest, a - end);
+// The chords of a piece at the middle of n strips, wider by some mm on both sides or smaller when
+// that is negative. x, y is the middle of the piece in the frame of the first strip.
+void chords(const Shape &s, int a, double x, double y, int n, double wider, vector<double> &l, vector<double> &r) {
+  l.assign(n, inf), r.assign(n, -inf);
+  const double t = a ? -1 : 1;
+  Point p{x + t * s.v.back().x, y + t * s.v.back().y};
+  for (auto v : s.v) {
+    const Point q{x + t * v.x, y + t * v.y};
+    if (q.y != p.y) {
+      const int j0 = max(0, int(ceil(min(q.y, p.y) / dy - .5))), j1 = min(n - 1, int(floor(max(q.y, p.y) / dy - .5)));
+      const double slope = (q.x - p.x) / (q.y - p.y), more = wider * min(2., sqrt(1 + slope * slope));
+      for (int j = j0; j <= j1; ++j) {
+        const double at = q.x + slope * ((j + .5) * dy - q.y);
+        l[j] = min(l[j], at - more), r[j] = max(r[j], at + more);
       }
-    } else {
-      for (int i = (int)holes.size() - 1; i >= 0; --i) {
-        auto [left, right] = holes[i];
-        if (right <= a)
-          break;
-        if (left >= b)
-          continue;
-        holes.erase(holes.begin() + i);
-        if (right > b + .05)
-          holes.insert(holes.begin() + i, {b, right});
-        if (left < a - .05)
-          holes.insert(holes.begin() + i, {left, a});
-      }
-      widest = 0;
-      for (auto [u, v] : holes)
-        widest = max(widest, v - u);
     }
-    end = max(end, b);
+    p = q;
   }
+  // A tip can vanish between its sides. A strip just outside the outline gets the width of the next one.
+  int good = -1;
+  for (int j = 0; j < n; ++j)
+    if (l[j] < inf) {
+      if (l[j] >= r[j])
+        l[j] = (l[j] + r[j]) / 2 - .005, r[j] = l[j] + .01;
+      if (good < 0)
+        good = j;
+    }
+  for (int j = 0; j < n; ++j)
+    if (l[j] < inf)
+      good = j;
+    else if (good >= 0)
+      l[j] = l[good], r[j] = r[good];
+    else
+      l[j] = x - s.w / 2, r[j] = x + s.w / 2;
+}
+// The strips of the search, replaced for a while.
+struct Strips {
+  const double width = W, old = dy;
+  const int count = H;
+  Strips(double height, double strip) { W = height, H = max(1, int(ceil(height / strip - 1e-9))), dy = W / H; }
+  ~Strips() { W = width, dy = old, H = count; }
+  Strips(const Strips &) = delete;
 };
 #include "compact.hpp"
-
-// A policy is small enough to mutate many times inside a single deadline.
-// Keep feasibility independent of the weights used to rank valid contacts.
-struct Policy {
-  vector<int> ids;
-  double cavity = 135., width = .66, join = .25;
-  int bias = 0;
-};
 struct Solver {
   vector<Shape> shapes;
-  vector<vector<Item>> singles;
-  vector<int> order;
-  vector<Pose> locked, warm;
-  int mode;
-  bool targetOnly = false;
-  void prepare() {
-    singles.resize(shapes.size());
-    for (int i = 0; i < int(shapes.size()); i++) {
-      order.push_back(i);
-      for (int j = 0; j < 4; j++) {
-        Profile f(i, shapes[i], shapes[i].angle + j % 2 * pi + j / 2 * pi / 2, false, 0, false, true);
-        if (f.size() && f.size() <= H && f.w <= L + 1e-8)
-          singles[i].push_back({f, {{i, f.a, f.x, f.y}}});
-      }
-    }
-    stable_sort(order.begin(), order.end(), [&](int a, int b) { return shapes[a].area > shapes[b].area; });
-  }
-  struct Branch {
-    Layout plan;
-    vector<Row> rows;
-    vector<int> starts, ends;
-    double rank = 0;
-    size_t laid = 0; // the first pieces came as lanes
-  };
-  // Mean front of a branch. Voids that the smallest type still fits into count less.
-  double skyline(const Branch &b, double smallest) const {
-    double sum = 0, rough = 0;
-    for (int t = 0; t < H; ++t) {
-      auto &row = b.rows[t];
-      sum += row.end;
-      if (row.widest > smallest)
-        for (auto [l, r] : row.holes)
-          sum -= .55 * max(0., r - l - .6 * smallest);
-      if (t)
-        rough += abs(row.end - b.rows[t - 1].end);
-    }
-    return sum / H + b.plan.used * .08 + .004 * rough;
-  }
+  vector<int> order;    // types, the largest first
+  vector<Pose> locked;  // stand still, first in every layout
+  vector<Pose> pins;    // the same as they came
+  double reach = 0;     // no layout is shorter than its locked pieces
 #include "relocate.hpp"
-#include "place.hpp"
-#include "laneplan.hpp"
-#include "bands.hpp"
-#include "ties.hpp"
-#include "lanes.hpp"
+#include "patch.hpp"
+#include "polish.hpp"
+#include "race.hpp"
 };
+// Input, mm: W limit seconds seed style | K, then count turn m x1 y1 .. xm ym per type | P locked
+// pieces "type half x y" | B layouts to start from, each N and N lines like that, locked ones first.
+// A vertex v of a piece lies at (half ? -v : v) + (x, y). Every better layout leaves as "M length N"
+// and its pieces, "E" closes the output.
 int main() {
   ios::sync_with_stdio(false);
   cin.tie(nullptr);
-  int k, upper, lower, rounds, ms;
-  double step, gap;
+  double limit, seconds;
+  unsigned seed;
+  int style, n;
   Solver s;
-  if (!(cin >> L >> W >> gap >> step >> k >> s.mode >> upper >> lower >>
-        rounds >> ms))
+  if (!(cin >> W >> limit >> seconds >> seed >> style >> n) || n < 1)
     return 1;
-  deadline = Clock::now() + chrono::milliseconds(ms);
-  R = gap / 2.;
-  L += gap;
-  W += gap;
-  H = max(1, int(ceil(W / step)));
-  dy = W / H;
-  s.shapes.resize(k);
+  deadline = Clock::now() + chrono::microseconds(int64_t(1e6 * seconds));
+  s.shapes.resize(n);
   for (auto &p : s.shapes) {
-    int m;
-    cin >> p.count >> p.area >> p.angle >> p.radius >> m;
+    int m = 0;
+    cin >> p.count >> p.turn >> m;
+    if (!cin || m < 3)
+      return 1;
     p.v.resize(m);
+    double x0 = inf, y0 = inf, x1 = -inf, y1 = -inf, twice = 0;
     for (auto &q : p.v)
-      cin >> q.x >> q.y;
+      cin >> q.x >> q.y, x0 = min(x0, q.x), x1 = max(x1, q.x), y0 = min(y0, q.y), y1 = max(y1, q.y);
+    p.mid = {(x0 + x1) / 2, (y0 + y1) / 2}, p.w = x1 - x0, p.h = y1 - y0;
+    for (auto &q : p.v)
+      q.x -= p.mid.x, q.y -= p.mid.y;
+    Point a = p.v.back();
+    for (auto b : p.v)
+      twice += a.x * b.y - a.y * b.x, a = b;
+    p.area = abs(twice) / 2;
   }
-  int pins;
-  cin >> pins;
-  s.locked.resize(pins);
-  for (auto &b : s.locked)
-    cin >> b.id >> b.a >> b.x >> b.y;
-  int size = 0;
-  if (cin >> size) {
-    s.warm.resize(size);
-    for (auto &b : s.warm)
-      cin >> b.id >> b.a >> b.x >> b.y;
-    if (!cin)
-      return 2;
-  }
-  cin >> s.targetOnly;
-  if (!cin || s.mode != 40)
-    return 3;
-  auto res = lower <= upper ? s.laneDrafts(lower, rounds) : Layout{};
-  cout << setprecision(17) << res.n << " " << res.used << " " << res.pairs
-       << " " << res.filled << " " << res.repairs << " " << expired();
-  cout << "\n";
-  for (auto &p : res.poses)
-    cout << p.id << " " << p.a << " " << p.x << " " << p.y << "\n";
+  auto pieces = [&](vector<Pose> &to, vector<Pose> *raw = nullptr) {
+    int many = 0;
+    cin >> many;
+    if (!cin || many < 0)
+      return false;
+    to.resize(many);
+    for (auto &p : to) {
+      cin >> p.id >> p.a >> p.x >> p.y;
+      if (!cin || p.id < 0 || p.id >= n)
+        return false;
+      if (raw)
+        raw->push_back(p);
+      const Point &m = s.shapes[p.id].mid;
+      p.x += p.a ? -m.x : m.x, p.y += p.a ? -m.y : m.y;
+    }
+    return true;
+  };
+  int many = 0;
+  if (!pieces(s.locked, &s.pins) || !(cin >> many))
+    return 1;
+  vector<vector<Pose>> starts(many);
+  for (auto &v : starts)
+    if (!pieces(v))
+      return 1;
+  s.solve(starts, limit, seed, style);
+  cout << "E" << endl;
 }

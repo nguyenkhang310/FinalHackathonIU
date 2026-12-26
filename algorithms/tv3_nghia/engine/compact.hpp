@@ -1,63 +1,12 @@
-// Continuous compaction of complete trial layouts from the strip search.
-// Pose, Shape, Layout and the search deadline are shared with nest.cpp.
-#pragma once
-
-namespace compaction {
-struct Vector2 {
+// The true outlines: contacts between them, and Newton steps that push overlapping pieces apart.
+// Pieces only move, they never turn.
+struct V {
   double x, y;
-  Vector2 operator+(Vector2 a) const { return {x + a.x, y + a.y}; }
-  Vector2 operator-(Vector2 a) const { return {x - a.x, y - a.y}; }
-  Vector2 operator*(double t) const { return {x * t, y * t}; }
+  V operator+(V a) const { return {x + a.x, y + a.y}; }
+  V operator-(V a) const { return {x - a.x, y - a.y}; }
+  V operator*(double t) const { return {x * t, y * t}; }
 };
-inline double dot(Vector2 a, Vector2 b) { return a.x * b.x + a.y * b.y; }
-inline double turn(Vector2 a, Vector2 b) { return a.x * b.y - a.y * b.x; }
-inline double norm2(Vector2 a) { return dot(a, a); }
-// Rotate about the mean vertex. Scale the angular coordinate so one
-// unit of the optimizer corresponds to at most 1 mm at the outermost point.
-struct Body {
-  vector<Vector2> local, pts;
-  Vector2 c, off, low, high;
-  double scale, a, rad;
-  int id;
-  Vector2 rotate(Vector2 p) const {
-    return {p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)};
-  }
-  Body(const Shape &s, Pose pose) : a(pose.a), rad(s.radius), id(pose.id) {
-    off = {0, 0};
-    if (rad)
-      local = {{0, 0}};
-    else {
-      for (auto v : s.v)
-        off = off + Vector2{v.x, v.y};
-      off = off * (1. / s.v.size());
-      for (auto v : s.v)
-        local.push_back(Vector2{v.x, v.y} - off);
-    }
-    c = Vector2{pose.x, pose.y} + rotate(off);
-    scale = 1;
-    for (auto q : local)
-      scale = max(scale, sqrt(norm2(q)));
-    pts.resize(local.size());
-  }
-  void position() {
-    low = {inf, inf};
-    high = {-inf, -inf};
-    for (int i = 0; i < int(local.size()); ++i) {
-      Vector2 q = pts[i] = c + rotate(local[i]);
-      low.x = min(low.x, q.x - rad);
-      low.y = min(low.y, q.y - rad);
-      high.x = max(high.x, q.x + rad);
-      high.y = max(high.y, q.y + rad);
-    }
-  }
-};
-// Signed distance constraint between a vertex and its closest feature.
-// A negative second index identifies a wall. The two rotation coefficients
-// are the moment arms of the normal, divided by the respective body scales.
-struct Contact {
-  int i, j;
-  double x, y, ra, rb, depth;
-};
+inline double norm2(V a) { return a.x * a.x + a.y * a.y; }
 using Vec = vector<double>;
 double dp(const Vec &v, const Vec &w) {
   double sum = 0;
@@ -65,248 +14,405 @@ double dp(const Vec &v, const Vec &w) {
     sum += v[i] * w[i];
   return sum;
 }
-struct Squeeze {
+// One type in one direction, around the middle of its box. One array per number, so that the
+// compiler can test several edges at once.
+struct Outline {
+  double w = 0, h = 0; // half the box
+  double round = 1;    // -1 when the vertices run clockwise
+  vector<V> pts;       // where overlap is measured: vertices, points on long edges, points inside
+  Vec x, y, dx, dy, ey, r2, slope, lowX, highX, lowY, highY;
+  // A long thin strip can lie across another piece with all of its corners outside, and two equal
+  // pieces can lie on each other with every vertex on an edge. Vertices alone would read no overlap.
+  Outline(const Shape &s, int a, double step) : w(s.w / 2), h(s.h / 2) {
+    const double t = a ? -1 : 1;
+    V p{t * s.v.back().x, t * s.v.back().y};
+    double twice = 0;
+    for (auto v : s.v) {
+      const V q{t * v.x, t * v.y}, d = q - p;
+      twice += p.x * q.y - p.y * q.x;
+      const int parts = step > 0 ? max(1, int(ceil(sqrt(norm2(d)) / step))) : 1;
+      for (int k = 1; k < parts; ++k)
+        pts.push_back(p + d * (double(k) / parts));
+      pts.push_back(q);
+      if (norm2(d) > 0) {
+        x.push_back(p.x), y.push_back(p.y), dx.push_back(d.x), dy.push_back(d.y), ey.push_back(q.y);
+        r2.push_back(1 / norm2(d)), slope.push_back(d.y == 0 ? 0. : d.x / d.y);
+        lowX.push_back(min(p.x, q.x)), highX.push_back(max(p.x, q.x));
+        lowY.push_back(min(p.y, q.y)), highY.push_back(max(p.y, q.y));
+      }
+      p = q;
+    }
+    round = twice > 0 ? 1 : -1;
+    inside();
+  }
+  // Middles of some large discs that fit into the outline.
+  void inside() {
+    struct Disc {
+      V p;
+      double r;
+    };
+    vector<Disc> all, use;
+    constexpr int grid = 24;
+    for (int i = 0; i < grid; ++i)
+      for (int j = 0; j < grid; ++j) {
+        const V p{(2 * i + 1. - grid) / grid * w, (2 * j + 1. - grid) / grid * h};
+        bool in = false;
+        double least = inf;
+        for (size_t k = 0; k < x.size(); ++k) {
+          in ^= (y[k] > p.y) != (ey[k] > p.y) && p.x - x[k] < (p.y - y[k]) * slope[k];
+          const double t = clamp(((p.x - x[k]) * dx[k] + (p.y - y[k]) * dy[k]) * r2[k], 0., 1.);
+          least = min(least, norm2(p - V{x[k] + t * dx[k], y[k] + t * dy[k]}));
+        }
+        if (in)
+          all.push_back({p, sqrt(least)});
+      }
+    while (use.size() < 6 && !all.empty()) {
+      Disc best{{0, 0}, 0};
+      double score = 0;
+      for (auto &d : all) {
+        double v = d.r;
+        for (auto &u : use)
+          v = min(v, sqrt(norm2(d.p - u.p)) + .35 * d.r - u.r);
+        if (v > score)
+          score = v, best = d;
+      }
+      if (score <= 0 || (!use.empty() && score < .35 * use[0].r))
+        break;
+      use.push_back(best), pts.push_back(best.p);
+    }
+  }
+};
+struct Body {
+  int id, a;
+  V c;
+};
+// Signed distance between a point of i and its closest edge of j, or a wall when j is negative.
+struct Contact {
+  int i, j;
+  double x, y, depth;
+};
+struct Fit {
+  const vector<Outline> *outlines = nullptr; // two directions of every type
   vector<Body> v;
-  vector<Contact> constraints;
-  int locked;
-  bool spin = true;
-  double width, len, clearance, margin;
-  double violation = 0, total = 0;
-  double weight = 0;
+  vector<Contact> contacts;
+  vector<pair<int, int>> knots; // two corners passed each other, no point of one is inside the other
+  int locked = 0; // the first pieces stand still
+  double width = 0, len = 0;
+  double violation = 0, total = 0; // deepest overlap, and the sum of the squares
+  double weight = 0;               // price of moving far
   Vec ref;
-  void add(int i, int j, Vector2 p, Vector2 q, Vector2 normal, double depth) {
-    if (i < locked && j < locked)
-      return;
-    constraints.push_back({3 * i, 3 * j, normal.x, normal.y,
-                           turn(p - v[i].c, normal) / v[i].scale,
-                           j < 0 ? 0 : -turn(q - v[j].c, normal) / v[j].scale,
-                           depth});
+  // Aim at a hair of free space, then a layout that is almost solved has no overlap at all.
+  static constexpr double aim = .002, miss = .0015;
+
+  const Outline &shape(int i) const { return (*outlines)[2 * v[i].id + v[i].a]; }
+  double right() const {
+    double x = 0;
+    for (int i = 0; i < int(v.size()); ++i)
+      x = max(x, v[i].c.x + shape(i).w);
+    return x;
+  }
+  void add(int i, int j, V normal, double depth) {
+    contacts.push_back({i, j, normal.x, normal.y, depth});
     violation = max(violation, depth);
     total += max(0., depth) * max(0., depth);
   }
-  void contact(int i, int j, double pad) {
-    const Body &a = v[i], &b = v[j];
-    double range = pad + a.rad;
-    for (Vector2 p : a.pts) {
-      if (p.x < b.low.x - range || p.x > b.high.x + range ||
-          p.y < b.low.y - range || p.y > b.high.y + range)
+  // Squared distance from p to the closest of n edges, and the way out from there.
+  static double closest(const double *x, const double *y, const double *dx, const double *dy, const double *r2, int n, V p, V &out, double round) {
+    static thread_local Vec gap, cut;
+    if (int(gap.size()) < n)
+      gap.resize(n), cut.resize(n);
+    double *g = gap.data(), *c = cut.data(), best = 1e18;
+#pragma GCC ivdep
+    for (int k = 0; k < n; k++) {
+      const double u = p.x - x[k], w = p.y - y[k];
+      const double t = min(1., max(0., (u * dx[k] + w * dy[k]) * r2[k]));
+      const double a = u - t * dx[k], b = w - t * dy[k];
+      c[k] = t;
+      g[k] = a * a + b * b;
+    }
+    for (int k = 0; k < n; k++)
+      best = min(best, g[k]);
+    for (int k = 0; k < n; k++)
+      if (g[k] <= best) {
+        // Pieces that touch have no direction between them, the edge has one.
+        out = best > 1e-12 ? p - V{x[k] + c[k] * dx[k], y[k] + c[k] * dy[k]} : V{dy[k], -dx[k]} * (round * sqrt(r2[k]));
+        break;
+      }
+    return best;
+  }
+  // The points of i near or inside of j, in the frame of j.
+  void nearest(int i, int j, double pad) {
+    const Outline &a = shape(i), &b = shape(j);
+    const V d = v[i].c - v[j].c;
+    const int n = b.x.size();
+    const double x0 = max(d.x - a.w, -b.w - pad), x1 = min(d.x + a.w, b.w + pad);
+    const double y0 = max(d.y - a.h, -b.h - pad), y1 = min(d.y + a.h, b.h + pad);
+    // The parity test needs the edges to the right of the common region, the distance
+    // test the edges within the pad.
+    static thread_local Vec nx, ny, ndx, ndy, nr, sx, sy, se, ss;
+    if (int(nx.size()) < n)
+      for (auto *q : {&nx, &ny, &ndx, &ndy, &nr, &sx, &sy, &se, &ss})
+        q->resize(n);
+    int nears = -1, sides = 0;
+    for (auto q : a.pts) {
+      const V p = q + d;
+      if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1)
         continue;
-      double dist = inf;
-      Vector2 hit = {0, 0};
-      bool inside = false;
-      if (b.rad) {
-        dist = norm2(p - b.c);
-        hit = b.c;
-      } else {
-        Vector2 prev = b.pts.back();
-        for (Vector2 q : b.pts) {
-          Vector2 edge = q - prev;
-          if ((prev.y > p.y) != (q.y > p.y) &&
-              p.x < prev.x + (p.y - prev.y) * edge.x / edge.y)
-            inside = !inside;
-          const double length2 = norm2(edge);
-          if (length2 == 0) {
-            prev = q;
+      if (nears < 0) {
+        nears = 0;
+        for (int k = 0; k < n; k++) {
+          if (b.highY[k] < y0 - pad || b.lowY[k] > y1 + pad || b.highX[k] < x0 - pad)
             continue;
-          }
-          double t = clamp(dot(p - prev, edge) / length2, 0., 1.);
-          Vector2 r = prev + edge * t;
-          double d = norm2(p - r);
-          if (d < dist) {
-            dist = d;
-            hit = r;
-          }
-          prev = q;
+          if (b.highY[k] >= y0 && b.lowY[k] <= y1)
+            sx[sides] = b.x[k], sy[sides] = b.y[k], se[sides] = b.ey[k], ss[sides++] = b.slope[k];
+          if (b.lowX[k] <= x1 + pad)
+            nx[nears] = b.x[k], ny[nears] = b.y[k], ndx[nears] = b.dx[k], ndy[nears] = b.dy[k], nr[nears++] = b.r2[k];
         }
       }
-      double d = sqrt(dist);
-      if (d > range + b.rad && !inside)
-        continue;
-      if (inside)
-        d = -d;
-      if (abs(d) < 1e-10)
-        d = 1e-10;
-      add(i, j, p, hit, (p - hit) * (1. / d), clearance + a.rad + b.rad - d);
+      int crossings = 0;
+      for (int k = 0; k < sides; k++)
+        crossings += int(((sy[k] > p.y) != (se[k] > p.y)) & (p.x - sx[k] < (p.y - sy[k]) * ss[k]));
+      const bool inside = crossings & 1;
+      V out{0, 0};
+      double dist = closest(nx.data(), ny.data(), ndx.data(), ndy.data(), nr.data(), nears, p, out, b.round);
+      if (dist > pad * pad) {
+        if (!inside)
+          continue;
+        // Deep inside, the nearest edge may be anywhere.
+        dist = closest(b.x.data(), b.y.data(), b.dx.data(), b.dy.data(), b.r2.data(), n, p, out, b.round);
+      }
+      const double far = sqrt(dist) * (inside ? -1. : 1.);
+      add(i, j, dist > 1e-12 ? out * (1 / far) : out, aim - far);
     }
   }
-  // Two thin polygons may cross even if no vertex is inside the other.
-  // Only run this additional check once the distance test has passed.
-  bool crosses() const {
-    for (size_t i = locked; i < v.size(); i++) {
-      if (expired())
-        return true;
-      const auto &a = v[i];
-      if (a.rad)
+  // List the contacts of the present places. False when the time is over.
+  bool linearize(double pad) {
+    contacts.clear();
+    violation = total = 0;
+    static thread_local vector<pair<double, int>> turns;
+    turns.clear();
+    for (int i = 0; i < int(v.size()); i++) {
+      const Outline &s = shape(i);
+      const V c = v[i].c;
+      turns.push_back({c.x - s.w, i});
+      if (i < locked)
         continue;
-      for (size_t j = 0; j < i; j++) {
-        const auto &b = v[j];
-        if (b.rad || a.low.x > b.high.x || b.low.x > a.high.x ||
-            a.low.y > b.high.y || b.low.y > a.high.y)
+      if (c.x - s.w < pad)
+        add(i, -1, {1, 0}, s.w - c.x);
+      if (c.y - s.h < pad)
+        add(i, -1, {0, 1}, s.h - c.y);
+      if (len - c.x - s.w < pad)
+        add(i, -1, {-1, 0}, c.x + s.w - len);
+      if (width - c.y - s.h < pad)
+        add(i, -1, {0, -1}, c.y + s.h - width);
+    }
+    sort(turns.begin(), turns.end());
+    for (size_t l = 0; l < turns.size(); l++) {
+      if (expired())
+        return false;
+      const int i = turns[l].second;
+      const Outline &s = shape(i);
+      for (size_t r = l + 1; r < turns.size(); r++) {
+        const int j = turns[r].second;
+        if (turns[r].first > v[i].c.x + s.w + pad)
+          break;
+        if (abs(v[i].c.y - v[j].c.y) > s.h + shape(j).h + pad || (i < locked && j < locked))
           continue;
-        auto p = a.pts.back();
-        for (auto q : a.pts) {
-          auto u = b.pts.back();
-          for (auto t : b.pts) {
-            if (turn(q - p, u - p) * turn(q - p, t - p) < 0 &&
-                turn(t - u, p - u) * turn(t - u, q - u) < 0)
-              return true;
-            u = t;
-          }
-          p = q;
-        }
+        nearest(i, j, pad), nearest(j, i, pad);
       }
+    }
+    for (auto [i, j] : knots)
+      part(i, j);
+    return true;
+  }
+  // Every pair of edges that cross, for two pieces in the frame of j.
+  template <class Do> void crossings(int i, int j, Do act) const {
+    const Outline &a = shape(i), &b = shape(j);
+    const V d = v[i].c - v[j].c;
+    const double x0 = max(d.x - a.w, -b.w), x1 = min(d.x + a.w, b.w), y0 = max(d.y - a.h, -b.h), y1 = min(d.y + a.h, b.h);
+    if (x0 > x1 || y0 > y1)
+      return;
+    auto turn = [](V p, V q) { return p.x * q.y - p.y * q.x; };
+    static thread_local vector<int> near;
+    near.clear();
+    for (int t = 0; t < int(b.x.size()); ++t)
+      if (b.highY[t] >= y0 && b.lowY[t] <= y1 && b.highX[t] >= x0 && b.lowX[t] <= x1)
+        near.push_back(t);
+    for (size_t s = 0; s < a.x.size(); ++s) {
+      if (a.highY[s] + d.y < y0 || a.lowY[s] + d.y > y1 || a.highX[s] + d.x < x0 || a.lowX[s] + d.x > x1)
+        continue;
+      const V p = V{a.x[s], a.y[s]} + d, e{a.dx[s], a.dy[s]};
+      for (int t : near) {
+        const V u{b.x[t], b.y[t]}, f{b.dx[t], b.dy[t]};
+        const double from = turn(e, u - p), to = turn(e, u + f - p);
+        if (from * to < 0 && turn(f, p - u) * turn(f, p + e - u) < 0)
+          act(u + f * (from / (from - to)), t);
+      }
+    }
+  }
+  // The common part of such a pair is a sliver. Its long way is where the pieces slide, across it
+  // they go apart.
+  void part(int i, int j) {
+    static thread_local vector<pair<V, int>> hits;
+    hits.clear();
+    crossings(i, j, [&](V p, int t) { hits.push_back({p, t}); });
+    if (hits.size() < 2)
+      return;
+    V along{0, 0};
+    for (auto &p : hits)
+      for (auto &q : hits)
+        if (norm2(q.first - p.first) > norm2(along))
+          along = q.first - p.first;
+    const double far = sqrt(norm2(along));
+    if (far < 1e-9)
+      return;
+    V out{along.y / far, -along.x / far};
+    double low = inf, high = -inf, side = 0;
+    const Outline &b = shape(j);
+    for (auto &[p, t] : hits) {
+      const double at = p.x * out.x + p.y * out.y;
+      low = min(low, at), high = max(high, at);
+      side += (b.dy[t] * out.x - b.dx[t] * out.y) * b.round * sqrt(b.r2[t]);
+    }
+    if (side < 0)
+      out = out * -1;
+    add(i, j, out, high - low + aim);
+  }
+  // Exact test of the places, not only at some points. Without a crossing of two edges the pieces have
+  // the same order between two heights where a vertex lies, so one line in between decides.
+  bool overlaps(int i, int j) const {
+    const Outline &a = shape(i), &b = shape(j);
+    const V d = v[i].c - v[j].c;
+    if (abs(d.x) > a.w + b.w || abs(d.y) > a.h + b.h)
+      return false;
+    bool cross = false;
+    crossings(i, j, [&](V, int) { cross = true; });
+    if (cross)
+      return true;
+    const double y0 = max(d.y - a.h, -b.h), y1 = min(d.y + a.h, b.h);
+    static thread_local Vec cuts, one, two;
+    cuts.assign({y0, y1});
+    for (double y : b.y)
+      cuts.push_back(clamp(y, y0, y1));
+    for (double y : a.y)
+      cuts.push_back(clamp(y + d.y, y0, y1));
+    sort(cuts.begin(), cuts.end());
+    auto line = [](const Outline &s, V d, double y, Vec &out) {
+      out.clear();
+      for (size_t k = 0; k < s.x.size(); ++k)
+        if ((s.y[k] + d.y > y) != (s.ey[k] + d.y > y))
+          out.push_back(s.x[k] + d.x + (y - s.y[k] - d.y) * s.slope[k]);
+      sort(out.begin(), out.end());
+    };
+    for (size_t k = 1; k < cuts.size(); ++k) {
+      if (cuts[k] - cuts[k - 1] < miss)
+        continue;
+      const double y = (cuts[k] + cuts[k - 1]) / 2;
+      line(a, d, y, one), line(b, {0, 0}, y, two);
+      for (size_t p = 1; p < one.size(); p += 2)
+        for (size_t q = 1; q < two.size(); q += 2)
+          if (min(one[p], two[q]) - max(one[p - 1], two[q - 1]) > miss)
+            return true;
     }
     return false;
   }
-  // Recompute the contacts at the actual rotated poses. A sweep over the
-  // x intervals avoids generating a dense all-pairs constraint matrix.
-  template<class ContactFn>
-  bool sweep(double pad, ContactFn contactFn) {
-    constraints.clear();
-    violation = total = 0;
-    vector<int> indices;
-    for (int i = 0; i < int(v.size()); i++) {
-      auto &b = v[i];
-      b.position();
-      indices.push_back(i);
-      for (auto p : b.pts) {
-        if (p.x - b.rad < pad)
-          add(i, -1, p, {}, Vector2{1, 0}, margin + b.rad - p.x);
-        if (p.y - b.rad < pad)
-          add(i, -1, p, {}, Vector2{0, 1}, margin + b.rad - p.y);
-        if (len - p.x - b.rad < pad)
-          add(i, -1, p, {}, Vector2{-1, 0}, margin + b.rad + p.x - len);
-        if (width - p.y - b.rad < pad)
-          add(i, -1, p, {}, Vector2{0, -1}, margin + b.rad + p.y - width);
-      }
-    }
-    sort(indices.begin(), indices.end(),
-         [&](int a, int b) { return v[a].low.x < v[b].low.x; });
-    for (size_t l = 0; l < v.size(); l++) {
-      if (expired() || constraints.size() > 500000)
-        return false;
-      int i = indices[l];
-      for (size_t r = l + 1; r < v.size(); r++) {
-        int j = indices[r];
-        if (v[j].low.x > v[i].high.x + pad)
-          break;
-        if (v[j].low.y > v[i].high.y + pad || v[i].low.y > v[j].high.y + pad || (i < locked && j < locked))
-          continue;
-        contactFn(i, j, pad);
-        contactFn(j, i, pad);
-        if (constraints.size() > 500000)
-          return false;
-      }
-    }
-    return true;
+  // No overlap at all. What only this test finds becomes a contact of the next steps.
+  bool solved() {
+    if (violation >= miss || !linearize(1) || violation >= miss)
+      return false;
+    const size_t before = knots.size();
+    for (int i = locked; i < int(v.size()); i++)
+      for (int j = 0; j < i; j++)
+        if (overlaps(i, j))
+          knots.push_back({i, j});
+    return knots.size() == before;
   }
-  bool linearize(double pad) {
-    return sweep(pad, [this](int i, int j, double range) {
-      contact(i, j, range);
-    });
-  }
-  // Squared positive parts of the linearized penetration depths. The gradient
-  // is for half this sum. A soft penalty on large motions fades at full size.
-  double energy(const Vec &u, Vec &g) {
-    fill(g.begin(), g.end(), 0.);
+  // Squared positive parts of the linearized overlap. The gradient is for half this sum. A soft
+  // penalty on large motions fades at the final size.
+  double energy(const Vec &u, Vec &g) const {
+    std::fill(g.begin(), g.end(), 0.);
     double val = 0;
-    for (auto &e : constraints) {
-      int i = e.i, j = e.j;
-      double d = e.depth - e.x * u[i] - e.y * u[i + 1] - e.ra * u[i + 2];
-      if (j >= 0)
-        d += e.x * u[j] + e.y * u[j + 1] - e.rb * u[j + 2];
+    for (auto &e : contacts) {
+      double d = e.depth - e.x * u[2 * e.i] - e.y * u[2 * e.i + 1];
+      if (e.j >= 0)
+        d += e.x * u[2 * e.j] + e.y * u[2 * e.j + 1];
       if (d <= 0)
         continue;
       val += d * d;
-      g[i] -= d * e.x;
-      g[i + 1] -= d * e.y;
-      g[i + 2] -= d * e.ra;
-      if (j >= 0) {
-        g[j] += d * e.x;
-        g[j + 1] += d * e.y;
-        g[j + 2] -= d * e.rb;
-      }
+      g[2 * e.i] -= d * e.x, g[2 * e.i + 1] -= d * e.y;
+      if (e.j >= 0)
+        g[2 * e.j] += d * e.x, g[2 * e.j + 1] += d * e.y;
     }
     if (weight > 0)
-      for (size_t j = 3 * locked; j < u.size(); j++) {
+      for (size_t j = 2 * locked; j < u.size(); j++) {
         const double t = u[j] - ref[j];
         g[j] += weight * t;
         val += weight * t * t;
       }
-    // A translation-only pass keeps the sampled orientation of every piece.
-    if (!spin)
-      for (size_t i = locked; i < v.size(); i++)
-        g[3 * i + 2] = 0;
-    fill(g.begin(), g.begin() + 3 * locked, 0.);
+    std::fill(g.begin(), g.begin() + 2 * locked, 0.);
     return val;
   }
-  // Newton steps on the same contact model. Only the contacts that overlap right now
-  // carry curvature, so conjugate gradients on them cost a fraction of a full sweep.
+  // Newton steps on the contact model. Only the contacts that overlap right now carry curvature, so
+  // conjugate gradients on them cost a fraction of a full sweep. The strains pull every piece
+  // towards the origin first, that shortens the layout evenly.
   void newton(int outer, int inner, double strain, double strainY, double damp) {
-    const int size = 3 * v.size();
-    Vec u(size), g(size), trial(size), gt(size), dir(size), r(size), z(size), q(size), diag(size);
-    for (int i = locked; i < (int)v.size(); i++) {
-      u[3 * i] = -strain * v[i].c.x;
-      u[3 * i + 1] = -strainY * v[i].c.y;
-    }
+    const int size = 2 * v.size(), still = 2 * locked;
+    Vec u(size), g(size), trial(size), gt(size), dir(size), r(size), z(size), q(size), diag(size), Aq(size);
+    for (int i = locked; i < int(v.size()); i++)
+      u[2 * i] = -strain * v[i].c.x, u[2 * i + 1] = -strainY * v[i].c.y;
     ref = u;
     double val = energy(u, g);
-    vector<Contact> act;
+    static thread_local vector<Contact> act;
     int slow = 0;
-    for (int it = 0; it < outer && val > 1e-7 && !expired(); ++it) {
+    for (int it = 0; it < outer && val > 1e-9 && !expired(); ++it) {
       act.clear();
       std::fill(diag.begin(), diag.end(), weight + damp);
-      for (auto &e : constraints) {
-        int i = e.i, j = e.j;
-        double d = e.depth - e.x * u[i] - e.y * u[i + 1] - e.ra * u[i + 2];
-        if (j >= 0)
-          d += e.x * u[j] + e.y * u[j + 1] - e.rb * u[j + 2];
+      for (auto &e : contacts) {
+        double d = e.depth - e.x * u[2 * e.i] - e.y * u[2 * e.i + 1];
+        if (e.j >= 0)
+          d += e.x * u[2 * e.j] + e.y * u[2 * e.j + 1];
         if (d <= 0)
           continue;
         act.push_back(e);
-        diag[i] += e.x * e.x, diag[i + 1] += e.y * e.y, diag[i + 2] += e.ra * e.ra;
-        if (j >= 0)
-          diag[j] += e.x * e.x, diag[j + 1] += e.y * e.y, diag[j + 2] += e.rb * e.rb;
+        diag[2 * e.i] += e.x * e.x, diag[2 * e.i + 1] += e.y * e.y;
+        if (e.j >= 0)
+          diag[2 * e.j] += e.x * e.x, diag[2 * e.j + 1] += e.y * e.y;
       }
-      for (int k = 0; k < 3 * locked; ++k)
-        diag[k] = 1e30;
       std::fill(dir.begin(), dir.end(), 0.);
       double rz = 0;
-      for (int k = 0; k < size; ++k)
+      for (int k = still; k < size; ++k)
         r[k] = -g[k], z[k] = r[k] / diag[k], q[k] = z[k], rz += r[k] * z[k];
       const double stop = rz * 1e-4;
-      Vec Aq(size);
       for (int c = 0; c < inner && rz > stop && rz > 0; ++c) {
         for (int k = 0; k < size; ++k)
           Aq[k] = (weight + damp) * q[k];
         for (auto &e : act) {
-          int i = e.i, j = e.j;
-          double t = e.x * q[i] + e.y * q[i + 1] + e.ra * q[i + 2];
-          if (j >= 0)
-            t -= e.x * q[j] + e.y * q[j + 1] - e.rb * q[j + 2];
-          Aq[i] += t * e.x, Aq[i + 1] += t * e.y, Aq[i + 2] += t * e.ra;
-          if (j >= 0)
-            Aq[j] -= t * e.x, Aq[j + 1] -= t * e.y, Aq[j + 2] += t * e.rb;
+          double t = e.x * q[2 * e.i] + e.y * q[2 * e.i + 1];
+          if (e.j >= 0)
+            t -= e.x * q[2 * e.j] + e.y * q[2 * e.j + 1];
+          Aq[2 * e.i] += t * e.x, Aq[2 * e.i + 1] += t * e.y;
+          if (e.j >= 0)
+            Aq[2 * e.j] -= t * e.x, Aq[2 * e.j + 1] -= t * e.y;
         }
-        for (int k = 0; k < 3 * locked; ++k)
-          Aq[k] = 0;
-        double qAq = dp(q, Aq);
+        std::fill(Aq.begin(), Aq.begin() + still, 0.);
+        const double qAq = dp(q, Aq);
         if (qAq <= 0)
           break;
-        double alpha = rz / qAq, next = 0;
-        for (int k = 0; k < size; ++k) {
+        const double alpha = rz / qAq;
+        double next = 0;
+        for (int k = still; k < size; ++k) {
           dir[k] += alpha * q[k];
           r[k] -= alpha * Aq[k];
           z[k] = r[k] / diag[k];
           next += r[k] * z[k];
         }
-        double beta = next / rz;
+        const double beta = next / rz;
         rz = next;
-        for (int k = 0; k < size; ++k)
+        for (int k = still; k < size; ++k)
           q[k] = z[k] + beta * q[k];
       }
       double rate = 1, next = val;
-      for (int ls = 0; ls < 12 && !expired(); ++ls) {
+      for (int ls = 0; ls < 12; ++ls) {
         for (int k = 0; k < size; ++k)
           trial[k] = u[k] + rate * dir[k];
         next = energy(trial, gt);
@@ -323,11 +429,7 @@ struct Squeeze {
       if (slow >= 3)
         break;
     }
-    for (int i = locked; i < int(v.size()); i++) {
-      v[i].c = v[i].c + Vector2{u[3 * i], u[3 * i + 1]};
-      if (spin)
-        v[i].a += u[3 * i + 2] / v[i].scale;
-    }
+    for (int i = locked; i < int(v.size()); i++)
+      v[i].c = v[i].c + V{u[2 * i], u[2 * i + 1]};
   }
 };
-} // namespace compaction
