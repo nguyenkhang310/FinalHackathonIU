@@ -67,10 +67,31 @@ def newest(source):
     return max(f.stat().st_mtime for f in files)
 
 
+def dated(path):
+    """Time of the last change, 0 for a file that is not there."""
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError:
+        return 0
+
+
 def settled(name):
     """The program, or the log of its failed compilation, is as new as the source."""
-    made = (CACHE / name, CACHE / f"{name}.log")
-    return any(f.exists() and f.stat().st_mtime >= newest(SOURCES[name]) for f in made)
+    made = max(dated(CACHE / name), dated(CACHE / f"{name}.log"))
+    return made >= newest(SOURCES[name])
+
+
+def sources():
+    return [name for name, source in SOURCES.items() if source.exists()]
+
+
+def programs():
+    """{name: program} that can run now. Compiles nothing."""
+    return {
+        name: CACHE / name
+        for name in sources()
+        if dated(CACHE / name) >= newest(SOURCES[name])
+    }
 
 
 def compile_one(name):
@@ -99,18 +120,40 @@ def compile_one(name):
 
 
 def build(force=False):
-    """Compile what is missing or out of date. Returns {name: program} that can run."""
-    have = [name for name, source in SOURCES.items() if source.exists()]
-    if force or not all(map(settled, have)):
+    """Compile what is missing or out of date, and wait for it. Returns programs().
+    Call it when a server starts, or before a benchmark, like core.start.build."""
+    if force or not all(map(settled, sources())):
         CACHE.mkdir(parents=True, exist_ok=True)
         with (CACHE / "lock").open("w") as lock:
             if fcntl:
                 fcntl.flock(lock, fcntl.LOCK_EX)
             # Another process may have done the work while this one waited.
-            todo = [name for name in have if force or not settled(name)]
+            todo = [name for name in sources() if force or not settled(name)]
             with ThreadPoolExecutor(len(SOURCES)) as pool:
                 list(pool.map(compile_one, todo))
-    return {name: CACHE / name for name in have if (CACHE / name).exists()}
+    return programs()
+
+
+def build_behind():
+    """A thread that compiles what is missing, None when nothing is. A marker does not
+    wait for it. It goes on after the marker is returned, because the next one needs
+    the programs as well."""
+    if all(map(settled, sources())):
+        return None
+    thread = threading.Thread(target=build, name="tv3-build")
+    thread.start()
+    return thread
+
+
+def start_is_built():
+    """core.start compiles its own programs first, which can take minutes."""
+    for name in ("one_way", "two_way"):
+        for source, out in (("nest.cpp", "nest"), ("lane/nest.cpp", "nest-lane")):
+            folder = (start.ROOT / name / "engine" / source).parent
+            last = max(map(dated, folder.glob("*.[hc]pp")))
+            if dated(start.ROOT / name / ".cache" / out) < last:
+                return False
+    return True
 
 
 # The problem
@@ -333,13 +376,13 @@ class Run:
 class Race:
     """At most `workers` processes at any moment, all on the same marker."""
 
-    def __init__(self, tools, ways, workers, limit, begin, seconds, judge):
-        self.tools, self.ways, self.workers, self.limit = tools, ways, workers, limit
+    def __init__(self, compiler, ways, workers, limit, begin, seconds, judge):
+        self.compiler, self.tools = compiler, programs()
+        self.ways, self.workers, self.limit = ways, workers, limit
         self.judge, self.inbox, self.runs = judge, queue.Queue(), {}
         self.strikes, self.opened, self.seed = Counter(), set(), 0
         self.end = begin + seconds - MARGIN
         self.opening = min(PLACE_MOST, PLACE_SHARE * seconds)
-        self.place_end = begin + self.opening
         self.restarts = [begin + share * seconds for share in RESTARTS]
 
     def leader(self):
@@ -374,6 +417,14 @@ class Race:
         if self.strikes[name] >= STRIKES:
             self.tools.pop(name, None)
 
+    def arrive(self):
+        """Take in the programs that the compiler has finished."""
+        if self.compiler:
+            if not self.compiler.is_alive():  # asked first, or the last one is missed
+                self.compiler = None
+            fit = lambda name: self.strikes[name] < STRIKES
+            self.tools = {n: p for n, p in programs().items() if fit(n)}
+
     def refill(self):
         """Give every idle worker something to do: `place` once, then `nest`."""
         for worker in range(self.workers):
@@ -393,11 +444,12 @@ class Race:
     def close_openings(self, now):
         """`nest` takes over once `place` had its time and there is a layout. Every
         worker goes on from its own one, so that they do not all search in one place."""
-        if "nest" not in self.tools or now < self.place_end:
+        if "nest" not in self.tools:
             return
-        late = now > self.place_end + self.opening
         for worker, run in list(self.runs.items()):
-            if run.name == "place" and (late or run.way.best):
+            had = now - run.began
+            late = had > 2 * self.opening
+            if run.name == "place" and had > self.opening and (late or run.way.best):
                 self.close(worker)
                 way = self.choose_way(worker)
                 own = way is run.way and run.poses and self.judge(way, run.poses)
@@ -478,10 +530,11 @@ class Race:
                 left = self.end - 2 * spent() - now
                 if left <= 0 or (now > give_up and not self.leader()):
                     break
+                self.arrive()
                 self.close_openings(now)
                 self.restart_worst(now)
                 self.refill()
-                if not self.runs and not self.tools:
+                if not self.runs and not self.tools and not self.compiler:
                     break
                 self.read(min(TICK, left), cancel)
         finally:
@@ -507,8 +560,8 @@ def nest_marker(
     report=None,
     cancel=None,
 ):
-    tools = build()
     begin = time.monotonic()
+    compiler = build_behind()
     cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)
     sets = sets_of(ratio)
     kits = Counter(sets.values())
@@ -556,15 +609,24 @@ def nest_marker(
     if not any(ways[0].free):
         judge(ways[0], ways[0].pins)
         return best and best[1]
-    race = Race(tools, ways, worker_count(), max_length, begin, seconds, judge)
+
+    def fall_back(stop):
+        """Let core.start use the time that is left, unless it has to compile first."""
+        left = race.end - time.monotonic()
+        if left > 0 and not cancel() and start_is_built():
+            # start returns the locks first, in the order given, but rounded.
+            whole = lambda items: keep([*locks, *items[len(locks) :]])
+            start.nest_marker(
+                data, ratio, mode, angles, max_length, locks, left, whole, stop
+            )
+
+    race = Race(compiler, ways, worker_count(), max_length, begin, seconds, judge)
+    hopeless = not race.tools and not compiler
+    if not race.tools:  # start helps out until there is something to run
+        fall_back(lambda: cancel() or bool(programs()))
     race.go(cancel, lambda: slowest, begin + GIVE_UP * seconds)
-    left = race.end - time.monotonic()
-    if left > 0 and not cancel() and (best is None or not race.tools):
-        # start returns the locks first, in the order given, but rounded.
-        whole = lambda items: keep([*locks, *items[len(locks) :]])
-        start.nest_marker(
-            data, ratio, mode, angles, max_length, locks, left, whole, cancel
-        )
+    if not hopeless and (best is None or not race.tools):
+        fall_back(cancel)
     if best is None:  # start may give up early, and the programs may just be slow
         race.go(cancel, lambda: slowest, race.end)
     return best and best[1]

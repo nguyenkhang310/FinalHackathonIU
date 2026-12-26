@@ -6,10 +6,12 @@ overlaps, so every case here is certain to happen. Each run leaves a line in a l
 import json
 import os
 import sys
+import threading
 
 import pytest
 
 from algorithms.tv3_nghia import algorithm
+from core import start
 from core.data import load
 
 from . import probe
@@ -72,13 +74,57 @@ def scripts(tmp_path, monkeypatch):
         monkeypatch.setattr(algorithm, "SOURCES", sources)
 
         def log(name):
-            lines = (tmp_path / "log").read_text().splitlines()
+            file = tmp_path / "log"
+            lines = file.read_text().splitlines() if file.exists() else []
             return [r[1:] for r in map(json.loads, lines) if r[0] == name]
 
         return log
 
     monkeypatch.setenv("TV3_WORKERS", "1")
+    yield put
+    settle()
+
+
+def settle():
+    """Wait for compilers in the background, so that none outlives the paths of a test."""
+    for t in threading.enumerate():
+        if t.name == "tv3-build":
+            t.join()
+
+
+@pytest.fixture
+def compiler(scripts, tmp_path, monkeypatch):
+    """The same scripts, but not compiled yet, and a `c++` that takes some seconds."""
+
+    def put(seconds, **bodies):
+        log = scripts(**bodies)
+        for name in bodies:
+            source = algorithm.SOURCES[name]
+            source.write_bytes((tmp_path / name).read_bytes())
+            (tmp_path / name).unlink()
+        folder = tmp_path / "bin"
+        folder.mkdir()
+        fake = "for last; do before=$source source=$flag flag=$out out=$last; done"
+        (folder / "c++").write_text(
+            f'#!/bin/sh\n{fake}\nsleep {seconds}\ncp "$source" "$out"\nchmod +x "$out"\n'
+        )
+        (folder / "c++").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
+        return log
+
     return put
+
+
+@pytest.fixture
+def no_start(tmp_path, monkeypatch):
+    """The programs of core.start are not compiled, and nobody may compile them now."""
+    root = tmp_path / "baseline"
+    for name in ("one_way", "two_way"):
+        (root / name / "engine/lane").mkdir(parents=True)
+        for source in ("nest.cpp", "lane/nest.cpp"):
+            (root / name / "engine" / source).write_text("")
+    monkeypatch.setattr(start, "ROOT", root)
+    monkeypatch.setattr(start, "build", lambda: pytest.fail("start.build() giữa cuộc"))
 
 
 def gaps(lengths):
@@ -90,7 +136,9 @@ def gaps(lengths):
 
 
 def test_spare_layouts_go_to_nest_after_the_best_one(scripts):
-    place = "for k, g in ('M', 5), ('S', 9), ('S', 7), ('S', 9): show(k, row(g))\nwait()"
+    place = (
+        "for k, g in ('M', 5), ('S', 9), ('S', 7), ('S', 9): show(k, row(g))\nwait()"
+    )
     log = scripts(place=place, nest="wait()")
     run = probe.solve(*order(), "one_way", 2)
     assert gaps(log("nest")[0][2]) == [5, 7, 9]
@@ -168,6 +216,53 @@ def test_input_of_nest_with_every_start_is_read_at_once(scripts):
     run = probe.solve(data, {"S": 20}, "one_way", 6)
     assert len(log("nest")[0][2]) == 7
     assert probe.length(run.items) == pytest.approx(440 * 100 + 439 * 0.5)
+
+
+# The first call, before anything is compiled
+
+GOOD = "show('M', row(5)); wait()"
+
+
+def test_stop_button_works_while_compiling(compiler, no_start):
+    compiler(4, place=GOOD, nest="wait()")
+    run = probe.nest(*order(), "one_way", 2, cancel=lambda: True)
+    assert run.items is None and run.took < 2
+    settle()
+    assert set(algorithm.programs()) == {"place", "nest"}, "lần sau phải có sẵn"
+
+
+def test_compiling_counts_as_time(compiler, no_start):
+    compiler(6, place=GOOD, nest="wait()")
+    run = probe.nest(*order(), "one_way", 2)
+    assert run.items is None and run.took < 4
+
+
+def test_programs_are_used_as_soon_as_they_are_compiled(compiler, no_start):
+    log = compiler(1, place=GOOD, nest="show('M', row(2)); wait()")
+    probe.solve(*order(), "one_way", 30, cancel=lambda: bool(log("nest")))
+
+
+def test_start_helps_out_while_compiling(compiler):
+    start.build()
+    compiler(8, place=GOOD)
+    assert probe.solve(*order(), "one_way", 4).took < 6
+
+
+def test_start_makes_way_for_the_compiled_programs(compiler):
+    start.build()
+    log = compiler(1.5, place=GOOD, nest="wait()")
+    probe.solve(*order(), "one_way", 60, cancel=lambda: bool(log("nest")))
+
+
+def test_no_fall_back_on_programs_that_are_not_compiled(scripts, no_start):
+    scripts(place="sys.exit(1)", nest="sys.exit(1)")
+    assert probe.nest(*order(), "one_way", 3).items is None
+
+
+def test_fall_back_on_start_when_both_programs_fail(scripts):
+    start.build()
+    scripts(place="sys.exit(1)", nest="print('xin chao')")
+    probe.solve(*order(), "one_way", 5)
 
 
 if os.name != "posix":
