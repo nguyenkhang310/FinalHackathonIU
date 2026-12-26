@@ -210,8 +210,19 @@ def single(browser, url):
         page.get_by_role("button", name="Một sơ đồ").click()
         page.get_by_role("button", name="Gợi ý số bộ").click()
         expect(page.locator(".kits").get_by_text("Phần mềm đề xuất")).to_be_visible()
+        # A suggestion that arrives late must not replace what the user typed.
+        page.evaluate(
+            """() => { const f = window.fetch; window.fetch = async (...a) => {
+            const r = await f(...a);
+            if (String(a[0]).includes("suggest")) await new Promise((k) => setTimeout(k, 900));
+            return r; }; }"""
+        )
+        page.get_by_role("button", name="Gợi ý số bộ").click()
         page.get_by_label("Số bộ cỡ S").fill("2")
         page.get_by_label("Số bộ cỡ M").fill("1")
+        page.wait_for_timeout(1500)
+        expect(page.get_by_label("Số bộ cỡ S")).to_have_value("2")
+        expect(page.get_by_label("Số bộ cỡ M")).to_have_value("1")
         expect(page.get_by_label("Số bộ cỡ XL")).to_be_disabled()
         page.get_by_label("Thời gian tính").select_option("60")
         page.get_by_role("button", name="Giác sơ đồ").click()

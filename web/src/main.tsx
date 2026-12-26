@@ -95,16 +95,21 @@ function App() {
       }),
     [],
   );
+  // A late suggestion must not replace kits typed or opened in the meantime.
+  const asked = useRef(0);
   const suggest = useCallback(
     async (data: Input, now: Settings) => {
+      const mine = ++asked.current;
       try {
         const out = await api<{ ratio: Ratio }>("suggest", {
           data,
           settings: effective(now, "marker"),
         });
+        if (mine !== asked.current) return;
         setRatio(out.ratio);
         setProposed(true);
       } catch (e) {
+        if (mine !== asked.current) return;
         setRatio(data.order.S ? { S: 1 } : {});
         setProposed(false);
         notify(errorText(e));
@@ -168,6 +173,7 @@ function App() {
       setSource({ name: job.name, data: job.data!, note: "" });
       setSettings(saved);
       setProposed(false);
+      asked.current++;
       if (job.ratio) setRatio(job.ratio);
       else void suggest(job.data!, saved);
       go(job.kind === "plan" ? 0 : 1);
@@ -440,6 +446,7 @@ function App() {
             }}
             kind={desk.kind}
             setRatio={(r) => {
+              asked.current++;
               setRatio(r);
               setProposed(false);
             }}
