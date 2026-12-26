@@ -1,5 +1,7 @@
 # Thuật toán giác sơ đồ
 
+> **Điểm hiện tại của `master` là 89,50%**, xem [docs/DIEM.md](../docs/DIEM.md). Các số dưới đây là những lần đo lúc chọn thuật toán, trên máy ít nhân hơn.
+
 Bốn người viết bốn thuật toán cho **cùng một hàm**, đo bằng cùng một lệnh, rồi chọn một. Bản chính thức là [TV3](tv3_nghia/README.md). Ba bản kia giữ nguyên trên nhánh riêng:
 
 | Nhánh | Người | Hướng |

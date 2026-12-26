@@ -1,5 +1,7 @@
 # Đo trên Modal để ra cùng số với TV3
 
+> **Điểm hiện tại là 89,50%**, xem [docs/DIEM.md](../../docs/DIEM.md). Trang này ghi cách đo và các lần đo trước.
+
 Thư mục này giúp cả nhóm đo lại các con số trong báo cáo của TV3. Mỗi lượt chạy đúng đường của web (`core/jobs.solve_plan`, thuật toán `tv3_nghia`) cho **cả đơn hàng**. Ban giám khảo chấm đúng theo cách này.
 
 | Tệp | Việc |
