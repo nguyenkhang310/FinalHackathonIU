@@ -195,9 +195,10 @@ struct Search {
       pieces += t.wanted;
       for (int half = 0; half <= int(t.turn); ++half) {
         const Outline &o = t.way[half];
-        if (t.h > p.W + 1e-6)
+        if (t.h > p.W + .002)
           return false;
-        t.plain[half].emplace_back(o, dy, 0);
+        // A piece higher than the fabric within the tolerance sticks out half on each side.
+        t.plain[half].emplace_back(o, dy, min(0., (p.W - t.h) / 2), rows);
         const double up = t.plain[half][0].rows * dy - t.h;
         if (up > 1e-6)
           t.upper[half].emplace_back(o, dy, up);

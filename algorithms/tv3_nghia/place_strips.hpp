@@ -20,9 +20,9 @@ struct Chords {
 
   // `up` lifts the piece inside its strips. An up that uses the whole rest puts its top edge on
   // a strip border, which is what a piece at the upper edge of the fabric needs.
-  Chords(const Outline &o, double dy, double up) : x(-o.x0), y(up - o.y0) {
+  Chords(const Outline &o, double dy, double up, int most = INT_MAX) : x(-o.x0), y(up - o.y0) {
     const double h = o.y1 - o.y0 + up;
-    rows = std::max(1, int(std::ceil(h / dy - 1e-9)));
+    rows = std::clamp(int(std::ceil(h / dy - 1e-9)), 1, most);
     width = int(std::ceil((o.x1 - o.x0) * unit - 1e-6));
     for (int j = 0; j < rows; ++j) {
       const double low = j * dy - 1e-7, high = (j + 1) * dy + 1e-7;
