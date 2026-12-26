@@ -12,7 +12,7 @@ using namespace std;
 
 struct Type {
   int count = 0, wanted = 0; // copies in all, copies still to place around the locks
-  bool turn = false, big = false;
+  bool turn = false, big = false; // big: goes into the columns
   double area = 0, w = 0, h = 0;
   Outline way[2];
   // By half turn. One entry each, or none: on the grid, and against the upper edge of the fabric
@@ -207,11 +207,15 @@ struct Search {
     for (const Placed &q : p.locks)
       hold(empty, q);
     every = max(4, pieces / 20);
-    double most = 0;
+    double most = 0, longest = 0;
     for (const Type &t : p.types)
       most = max(most, t.area);
+    for (const Type &t : p.types)
+      if (t.area > .3 * most)
+        longest = max(longest, t.w);
+    // A piece much shorter than the others would leave most of its column empty.
     for (Type &t : p.types)
-      t.big = t.area > .3 * most;
+      t.big = t.area > .3 * most && t.w >= .25 * longest;
     return true;
   }
 
