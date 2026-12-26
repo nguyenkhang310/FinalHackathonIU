@@ -7,6 +7,7 @@ Thư mục này giúp cả nhóm đo lại các con số trong báo cáo của T
 | `do_modal.py` | Gửi các lượt đo lên Modal, mỗi máy một (tệp, chế độ, lượt). Ghi CSV vào `.cache/modal/` |
 | `web.py` | Đưa web, app và bộ giải lên Modal. Mỗi lượt tính có một máy 32 nhân, ảnh máy và cờ biên dịch lấy từ `do_modal.py` |
 | `do_web.py` | Đo 33 ô qua chính trang web đang chạy, tải bản xuất về và kiểm tra lại bằng `core/check.py` |
+| `muc.py` | Xem hoặc đổi số nhân phụ của web đang chạy |
 | `tb.py` | Tính điểm như Ban giám khảo: lấy trung bình cộng 33 ô (11 tệp × 3 chế độ). Ô hỏng tính 0 |
 | `tao_nhieu_size.py` | Sinh 33 tệp thử có 6, 10 và 20 size vào `.cache/nhieu-size/`, nội suy từ rập của đề |
 
@@ -105,7 +106,9 @@ Cả 30 ô đều cao hơn bản trước, trung bình thêm 1,09 điểm. Mẫu
 
 \* lấy từ bảng 32 nhân ở trên, vì chế độ này không có máy phụ. \*\* lấy từ bản 8 nhân, chưa đo lại.
 
-So với 32 nhân, hai chế độ có máy phụ thêm trung bình 0,30 điểm: 14 ô tăng, 6 ô giảm, vì mỗi lượt có may rủi riêng. Cả 11 mẫu lên từ 89,32 thành 89,50. Chi phí khoảng 2,5 USD cho một mẫu với cả 3 chế độ. Chưa đo với giới hạn 80 lớp và bàn 8.000 mm.
+So với 32 nhân, hai chế độ có máy phụ thêm trung bình 0,30 điểm: 14 ô tăng, 6 ô giảm, vì mỗi lượt có may rủi riêng. Cả 11 mẫu lên từ 89,32 thành 89,50. Chi phí khoảng 2 USD cho một mẫu với cả 3 chế độ. Chưa đo với giới hạn 80 lớp và bàn 8.000 mm.
+
+**Hạ mức giữa buổi để tiết kiệm tiền:** `modal run tools/modal/muc.py --nhan 0` cho mọi lượt sau chỉ dùng 32 nhân, `--nhan 64` để về mức cao. Không phải đưa web lên lại, lượt đang tính không bị đứt.
 - **Đừng đưa bản mới lên khi có người đang tính:** lượt đang chạy sẽ hỏng.
 
 ## So hai bản mã

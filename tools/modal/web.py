@@ -34,6 +34,7 @@ app = modal.App("seamnest")
 store = modal.Volume.from_name("seamnest-store", create_if_missing=True)
 line = modal.Queue.from_name("seamnest-line", create_if_missing=True)
 kept = modal.Dict.from_name("seamnest-kept", create_if_missing=True)
+dial = modal.Dict.from_name("seamnest-dial", create_if_missing=True)  # xem muc.py
 solver = site = None
 
 if modal.is_local():
@@ -165,9 +166,14 @@ def calculate(key, kind, args):
     from core.data import DataError
     from core.solve import solve
 
+    more = MORE
+    with contextlib.suppress(Exception):  # muc.py đổi được lúc web đang chạy
+        more = int(dial.get("more", MORE))
     # Tất cả 1 chiều đã chạm trần với 32 nhân: gấp ba nhân chỉ thêm 0,02 điểm.
-    if MORE and kind == "plan" and args[1].mode != "one_way":
-        algorithm.ELSEWHERE, algorithm.MORE_CORES = elsewhere, MORE
+    if kind != "plan" or args[1].mode == "one_way":
+        more = 0
+    # Máy này có thể vừa tính một chế độ khác, nên lần nào cũng đặt lại.
+    algorithm.ELSEWHERE, algorithm.MORE_CORES = (elsewhere, more) if more else (None, 0)
     news, lock, stop, over = {}, threading.Lock(), threading.Event(), threading.Event()
     # Có gì trong `kept` tức là máy trước bị thu hồi: lấy lại sơ đồ và chỉ dùng thời gian còn lại.
     before = dict(began=now, known={})
@@ -224,7 +230,8 @@ def calculate(key, kind, args):
         kept.pop(key, None)
     print(
         kind,
-        f"{time.monotonic() - begin:.1f} giây, có sẵn {len(before['known'])} sơ đồ",
+        f"{time.monotonic() - begin:.1f} giây, {CORES}+{more} nhân,",
+        f"có sẵn {len(before['known'])} sơ đồ",
     )
     return out
 
