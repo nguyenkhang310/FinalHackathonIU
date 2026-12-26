@@ -41,6 +41,8 @@ type Look = {
   shift: XY;
   blur: number;
   out: boolean;
+  /** The SAM model has looked at this picture too. */
+  ai: boolean;
 };
 type Shot = { src: string; w: number; h: number };
 const MOST = 1280;
@@ -105,7 +107,7 @@ export function Cloth({
     async (
       picture: Shot,
       from: typeof base,
-      more: { corners?: XY[]; length?: number } = {},
+      more: { corners?: XY[]; length?: number; quick?: boolean } = {},
     ) => {
       const mine = ++turn.current;
       setBusy(true);
@@ -115,7 +117,7 @@ export function Cloth({
           span,
           size: [picture.w, picture.h],
           base: from,
-          ...(more.corners ? more : { image: picture.src }),
+          ...(more.corners ? more : { image: picture.src, quick: more.quick }),
         });
         if (mine !== turn.current) return false;
         setSeen((old) =>
@@ -218,7 +220,8 @@ export function Cloth({
       if (video.current?.videoWidth && !document.hidden) {
         const next = shoot(video.current);
         setShot(next);
-        await measure(next, base);
+        // The camera must not wait for the AI model on every picture.
+        await measure(next, base, { quick: true });
       }
       if (!gone) timer = window.setTimeout(loop, 700);
     };
@@ -574,6 +577,12 @@ export function Cloth({
               <p className="hint success" role="status">
                 <Check />
                 Sơ đồ nằm trọn trên vải.
+              </p>
+            )}
+            {seen.ai && (
+              <p className="note">
+                AI (SAM 2.1) đã giúp tìm góc vải. Hãy nhìn lại bốn chấm trước khi
+                cắt.
               </p>
             )}
             <dl className="cloth-facts">

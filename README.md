@@ -65,7 +65,7 @@ Tab Sơ đồ có nút Căn lên vải: chụp bàn cắt, xem sơ đồ nằm t
 
 Nút 3D trên sơ đồ mở cảnh cắt của đúng bàn trải đó.
 
-**Độ chính xác:** đo trên ảnh dựng sẵn có góc biết trước, vải khác màu bàn lệch dưới 3 điểm ảnh. Vải gần trùng màu bàn hoặc có sọc sát mép cần kéo lại góc bằng tay. Chưa đo trên vải thật.
+**Độ chính xác:** đo trên ảnh dựng sẵn có góc biết trước, vải khác màu bàn lệch dưới 3 điểm ảnh. Vải gần trùng màu bàn hoặc có sọc khó hơn: trên 120 ảnh dựng phần lớn khó, có mô hình SAM 2.1 giúp thì 94% số ảnh lệch dưới 10 điểm ảnh, không có thì 55%. Chưa đo trên vải thật, nên hãy nhìn lại bốn góc và kéo tay khi cần.
 
 Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile start`. Bản cài riêng cần đặt `EXPO_PUBLIC_API_URL` là địa chỉ máy chủ khi đóng gói.
 
@@ -83,6 +83,8 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `core/recut.py` | Sơ đồ cắt bù cho các mảnh bị lỗi vải |
 | `core/cutting_path.py` | Thứ tự cắt và quãng đường dao chạy không cắt |
 | `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |
+| `core/sam.py`, `core/ratio_model.py` | Gọi hai mô hình AI trong [models/](models/README.md): SAM 2.1 tìm vải trong ảnh, LightGBM đoán tỷ lệ cỡ nào giác kín |
+| `models/` | Trọng số, giấy phép, cách huấn luyện và số đo của hai mô hình |
 | `web/` | Giao diện web (React) |
 | `web/blender/` | Mã Blender dựng xưởng và máy cho cảnh 3D, xuất ra `web/src/show/hall/`. Tự dựng toàn bộ, không dùng mô hình của người khác. Cách chạy ghi ở đầu `hall.py`, `paint.py`, `machines.py` |
 | `web/src/show/` | Cảnh 3D (three.js), dùng chung cho web và app. Hình quần áo dựng từ đường bao chi tiết trong tệp, không theo tên tệp. Tệp không nhận ra dáng thì ghép thành bảng rập phẳng |

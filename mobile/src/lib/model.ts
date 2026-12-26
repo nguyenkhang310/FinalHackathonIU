@@ -145,6 +145,8 @@ export type Look = {
   shift: XY;
   blur: number;
   out: boolean;
+  /** The SAM model has looked at this picture too. */
+  ai?: boolean;
 };
 export type Sheet = Progress & {
   name: string;

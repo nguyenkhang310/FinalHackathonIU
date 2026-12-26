@@ -361,6 +361,12 @@ export default function Fit() {
               {state || "Sơ đồ nằm trọn trên vải."}
             </Txt>
           </View>
+          {seen.ai && (
+            <Txt tone={c.muted} size={14}>
+              AI (SAM 2.1) đã giúp tìm góc vải. Hãy nhìn lại bốn chấm trước khi
+              cắt.
+            </Txt>
+          )}
           <View style={{ gap: 9 }}>
             {facts.map(([name, value]) => (
               <View key={name} style={apart}>

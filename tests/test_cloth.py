@@ -9,6 +9,7 @@ from cloth_scene import H, W, camera, cloth, picture, pixels
 from test_api import web  # noqa: F401
 
 from core import cloth as eye
+from core import sam
 from core.data import DataError
 
 WIDE, LONG = 1500, 4000
@@ -107,6 +108,40 @@ def test_request(web):  # noqa: F811
     ]
     assert a.post("/api/cloth", json=body).status_code == 422
     assert a.post("/api/cloth", json={**body, "image": "x"}).status_code == 422
+
+
+def far(q, true):
+    """Pixels from the worst corner to where it is, whatever corner comes first."""
+    ways = [np.roll(q, k, 0) for k in range(4)]
+    return min(np.hypot(*(w - true).T).max() for w in ways)
+
+
+def test_ai_finds_a_cloth_in_the_colour_of_the_table():
+    pytest.importorskip("onnxruntime")
+    m = CAMERAS["side"]
+    flat = cloth(LONG, WIDE, (20, -30), 2)
+    look = dict(colour=(150, 160, 183), table=(150, 165, 175), stripes=True, seed=3)
+    img = picture(m, flat, **look)
+    guesses = sam.masks(img)
+    assert guesses and all(g.shape == (sam.MASK, sam.MASK) for g in guesses)
+    q, sure = eye.find(img, guesses)
+    assert sure > 0.6 and far(q, pixels(m, flat)) < 10
+
+
+def test_picture_is_read_without_the_model(web, monkeypatch, tmp_path):  # noqa: F811
+    m, flat = CAMERAS["above"], cloth(LONG, WIDE)
+    body = dict(W=WIDE, span=3800, image=send(picture(m, flat)))
+    fast = web[0].post("/api/cloth", json={**body, "quick": True}).json()
+    monkeypatch.setattr(sam, "HOME", tmp_path)
+    sam.load.cache_clear()
+    try:
+        out = web[0].post("/api/cloth", json=body).json()
+    finally:
+        sam.load.cache_clear()
+    assert out == fast and not out["ai"] and out["sure"] > 0.8
+    # Nothing in the picture stays unsure, with the model too.
+    blank = np.full((480, 640, 3), 128, np.uint8)
+    assert eye.find(blank, sam.masks(blank))[1] < 0.6
 
 
 def test_ticket_carries_the_width(web, tmp_path):  # noqa: F811

@@ -346,6 +346,7 @@ class Look(Strict):
     length: FiniteFloat | None = Field(None, ge=100, le=1e6)
     span: FiniteFloat | None = Field(None, gt=0, le=1e6)
     base: Base | None = None
+    quick: bool = False
 
 
 @app.post("/api/cloth")
