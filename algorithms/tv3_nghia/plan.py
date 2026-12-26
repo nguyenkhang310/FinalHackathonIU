@@ -26,9 +26,10 @@ from core.check import TOL, marker_length, validate
 from core.data import kit_areas, sets_of
 from core.metrics import metrics
 from core.nest import run
-from core.plan import MAX_LAYERS, candidates, split
+from core.plan import candidates, level, split
 
-from .algorithm import worker_count
+from . import algorithm
+from .algorithm import Lost, worker_count
 
 CROWD = 24  # with this many processes, small markers side by side beat a few large ones ...
 SIZES = 4  # with more, all ratios of a few kits are too many: core.plan lists some plans
@@ -362,6 +363,14 @@ def takes(data, limits, margin=None):
     fit = (limits.get("max_length") or math.inf) / kit
     return len(data["order"]) == 1 or min(limits.get("max_sets") or fit, fit) < ROOM
 
+def reach(data):
+    """The most kits that a marker of this order gets when the user gives no limit."""
+    count = {s: 0 for s in data["order"]}
+    for p in data["pieces"]:
+        if p["size"] in count:
+            count[p["size"]] += p["quantity"]
+    return min(MOST, max(FEW, BOTH // max(count.values())))
+
 def make_plans(
     data,
     nest_marker,
@@ -381,7 +390,9 @@ def make_plans(
     cancel = cancel or (lambda: False)
     limits = {k: v for k, v in (limits or {}).items() if v}
     margin = {"bottom": 0, "top": 0, **(margin or {})}
-    pool, lanes = Pool(data, limits, margin), worker_count()
+    pool, here = Pool(data, limits, margin), worker_count()
+    lanes = here + algorithm.MORE_CORES  # the other machines take whole teams
+    away = [(TEAM, True)] * (algorithm.MORE_CORES // TEAM)
     last = min(LAST, LATE * seconds)
     end = begin + seconds - last
     work, close = (1 - GO_ON) * (seconds - last) * lanes, end - GO_ON * seconds
@@ -393,24 +404,31 @@ def make_plans(
         if points is not None:
             pool.hint(points)
 
-    def nest(i, budget, workers=1, start=None, ready=None):
+    def nest(i, budget, workers=1, start=None, ready=None, elsewhere=False):
         with lock:
             seed = int(pool.tries[i])
             pool.tries[i] += 1
             pool.busy.append(i)
         way = functools.partial(nest_marker, workers=workers, seed=seed)
-        out = run(
-            (lambda *a, **k: ready) if ready else way,
-            data,
-            pool.named(i),
-            mode,
-            angles,
-            margin,
-            limits.get("max_length"),
-            seconds=max(0.5, budget),
-            cancel=cancel,
-            start=start,
-        )
+        if elsewhere:
+            way = functools.partial(way, elsewhere=True)
+        try:
+            out = run(
+                (lambda *a, **k: ready) if ready else way,
+                data,
+                pool.named(i),
+                mode,
+                angles,
+                margin,
+                limits.get("max_length"),
+                seconds=max(0.5, budget),
+                cancel=cancel,
+                start=start,
+            )
+        except Lost:  # that says nothing about the marker
+            with lock:
+                pool.busy.remove(i)
+            return
         with lock:
             pool.learn(i, out)
 
@@ -422,15 +440,16 @@ def make_plans(
     queue = [i for i in first if i not in pool.done]
     each = min(each, work / TRIES / (pool.pieces[first].mean() / 100))
     size = each * pool.pieces / 100  # core seconds for one try
-    team = max(1, min(TEAM, lanes, int(size[first].mean() / WAIT)))
-    teams = [team + (k < lanes % team) for k in range(lanes // team)]
+    team = max(1, min(TEAM, here, int(size[first].mean() / WAIT)))
+    teams = [(team + (k < here % team), False) for k in range(here // team)] + away
 
     def left():
         """Until the markers of the best plan are pressed. While there are too few plans,
         nothing else is worth the time."""
         return (close if pool.enough() else end) - time.monotonic()
 
-    def lane(workers):
+    def lane(squad):
+        workers, elsewhere = squad
         while not cancel():
             with lock:
                 if (rest := left()) <= 0.5:
@@ -444,7 +463,8 @@ def make_plans(
                 # A marker that did not get short enough for the table needs longer.
                 worth = size[i] * 2 ** (0 if i in pool.done else min(4, pool.tries[i]))
             # The last try of a lane gets all the time that is left.
-            nest(i, rest / max(1, round(rest * workers / worth)), workers)
+            budget = rest / max(1, round(rest * workers / worth))
+            nest(i, budget, workers, elsewhere=elsewhere)
 
     with ThreadPoolExecutor(len(teams)) as threads:
         list(threads.map(lane, teams))
@@ -456,23 +476,28 @@ def make_plans(
             return
         plan = best[0][1]
         cloth = {i: math.sqrt(n * pool.ideal[i] * pool.pieces[i]) for i, n in plan.items()}
-        rows = [[] for _ in range(min(lanes, len(cloth)))]
+        rows = [[] for _ in range(min(here, len(cloth)))]
         for i in sorted(cloth, key=cloth.get, reverse=True):
             min(rows, key=lambda r: sum(cloth[k] for k in r)).append(i)
 
-        def press(k):
+        def press(squad):
+            k, workers, elsewhere = squad
             for at, i in enumerate(rows[k]):
                 share = cloth[i] / sum(cloth[j] for j in rows[k][at:])
-                workers = lanes // len(rows) + (k < lanes % len(rows))
                 budget = (until - time.monotonic()) * share
                 if budget > 0.5 and not cancel():
-                    nest(i, budget, workers, pool.done[i][0]["placements"])
+                    start = pool.done[i][0]["placements"]
+                    nest(i, budget, workers, start, elsewhere=elsewhere)
 
-        with ThreadPoolExecutor(len(rows)) as threads:
-            list(threads.map(press, range(len(rows))))
+        n = len(rows)
+        squads = [(k, here // n + (k < here % n), False) for k in range(n)]
+        squads += [(k % n, *squad) for k, squad in enumerate(away)]
+        with ThreadPoolExecutor(len(squads)) as threads:
+            list(threads.map(press, squads))
 
-    def press_seams(workers):
+    def press_seams(squad):
         """Two markers of the plan as one, until the time is up or none is left."""
+        workers, elsewhere = squad
         while not cancel() and (rest := end - time.monotonic()) > SEAM / 2:
             with lock:
                 pair = pool.join(turns=mode != "one_way" and not angles)
@@ -480,16 +505,18 @@ def make_plans(
                 return
             row, start = pair
             budget = max(SEAM, seams / 2)
-            nest(row, rest if rest < 1.5 * budget else budget, workers, start)
+            budget = rest if rest < 1.5 * budget else budget
+            nest(row, budget, workers, start, elsewhere=elsewhere)
 
     seams = JOIN * GO_ON * seconds
     if seams < 0.6 * SEAM:
         seams = 0
     press_plan(end - seams)
     if seams:
-        team = max(1, min(TEAM, lanes))
-        with ThreadPoolExecutor(lanes // team) as threads:
-            list(threads.map(press_seams, [team] * (lanes // team)))
+        team = max(1, min(TEAM, here))
+        squads = [(team, False)] * (here // team) + away
+        with ThreadPoolExecutor(len(squads)) as threads:
+            list(threads.map(press_seams, squads))
         if end - time.monotonic() > SEAM / 2:  # nothing more to join
             press_plan(end)
     out = [
@@ -519,7 +546,7 @@ def choose(pool, count):
 
 def finish(data, pool, plan, which, mode, angles, limits, margin, begin):
     """One plan in the form of core.plan, checked. `which` marker of every ratio."""
-    layers = limits.get("max_layers") or MAX_LAYERS
+    layers = limits.get("max_layers") or level(list(plan.values()))
     order = sorted(plan.items(), key=lambda p: -p[1])
     parts = [(pool.done[i][which.get(i, 0)], n) for i, n in order]
     result = dict(

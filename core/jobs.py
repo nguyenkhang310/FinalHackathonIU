@@ -15,8 +15,8 @@ from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
 from .data import MODES, DataError, in_order, key_of, kit_areas, load, need
 from .metrics import metrics
-from .nest import algorithm, build, goes_on, planner, run
-from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
+from .nest import algorithm, build, goes_on, planner, reach, run
+from .plan import MAX_LAYERS, MAX_SETS, ROUND, advise, candidates, make_plans, reckon
 
 # The one place that names the solver behind the web. Set ALGORITHM to a folder of
 # algorithms/ to put another one in.
@@ -107,12 +107,27 @@ def propose(data, settings):
     kits = min(limits.get("max_sets", KITS), sum(order.values()))
     if limits.get("max_length"):
         # The same cautious efficiency as core.plan for a marker that must fit.
-        room = 0.75 * limits["max_length"] * data["W"]
+        margin = settings.margin
+        room = 0.75 * limits["max_length"] * (data["W"] - margin.bottom - margin.top)
         kits = max(1, min(kits, int(room / max(kit_areas(data).values()))))
     if kits < len(order):
         first = sorted(order, key=order.get, reverse=True)[:kits]
         return {s: int(s in first) for s in order}
     return ratio_for(order, kits)
+
+
+def suggest(data, settings, ratio=None, rate=None):
+    """What to propose for everything the user left empty, worked out anew from what was
+    typed: the limits of a plan, or the kits and the length of a single marker."""
+    mode, margin = settings.mode, settings.margin.model_dump()
+    limits = settings.given()
+    most = reach(ALGORITHM, data, limits, margin) or MAX_SETS
+    ratio = ratio or propose(data, settings)
+    return dict(
+        ratio=ratio,
+        length=math.ceil(reckon(data, ratio, mode, margin, rate) / ROUND) * ROUND,
+        limits=advise(data, limits, mode, margin, rate, most),
+    )
 
 
 # --- Checking ---------------------------------------------------------------
@@ -518,4 +533,11 @@ def shortage(data, plans, limits, steps, stopped):
     return f"{text} vì đơn hàng chỉ có {vn(total)} sản phẩm."
 
 
-__all__ = ["ALGORITHM", "MAX_LAYERS", "Settings", "solve_marker", "solve_plan"]
+__all__ = [
+    "ALGORITHM",
+    "MAX_LAYERS",
+    "Settings",
+    "solve_marker",
+    "solve_plan",
+    "suggest",
+]

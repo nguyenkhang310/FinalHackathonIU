@@ -61,7 +61,16 @@ export function Verdict({ desk }: { desk: Desk }) {
 }
 
 /** Which plan every page shows. */
-export function PlanSelect({ desk, busy }: { desk: Desk; busy?: boolean }) {
+export function PlanSelect({
+  desk,
+  busy,
+  short,
+}: {
+  desk: Desk;
+  busy?: boolean;
+  /** The word Phương án stands above the field already. */
+  short?: boolean;
+}) {
   if (!desk.docs.length) return null;
   return (
     <select
@@ -75,8 +84,9 @@ export function PlanSelect({ desk, busy }: { desk: Desk; busy?: boolean }) {
         const m = d.report?.metrics;
         return (
           <option key={d.id} value={i}>
-            Phương án {i + 1} · {m ? fmt(m.efficiency, 2) + "%" : "có lỗi"}
-            {i === desk.best ? " (đề xuất)" : ""}
+            {short ? "" : "Phương án "}
+            {i + 1} · {m ? fmt(m.efficiency, 2) + "%" : "có lỗi"}
+            {i === desk.best ? (short ? " đề xuất" : " (đề xuất)") : ""}
           </option>
         );
       })}
@@ -267,6 +277,7 @@ export function AllModes({
   busy,
   stop,
   price,
+  part,
 }: {
   desk: Desk;
   current: Mode;
@@ -278,6 +289,8 @@ export function AllModes({
   stop?: () => void;
   /** Đồng for a metre of cloth, null when it is not known. */
   price: number | null;
+  /** The overview has the cards on top and the table at the end. */
+  part?: "cards" | "table";
 }) {
   const { reached, jobs, faults, working } = desk;
   const got = MODES.flatMap((m) => reached[m] ?? []);
@@ -332,12 +345,9 @@ export function AllModes({
   ];
   const cost: typeof rows = [
     ["Tốn thêm so với chế độ ít vải nhất", "m", (m) => fmt(more(m), 2)],
-    [
-      "Thành tiền theo giá vải",
-      "đ",
-      (m) => (price === null ? "Chưa nhập giá vải" : fmt(more(m) * price)),
-    ],
   ];
+  if (price !== null)
+    cost.push(["Thành tiền theo giá vải", "đ", (m) => fmt(more(m) * price)]);
   const line = ([name, unit, value]: (typeof rows)[number], i?: number) => (
     <tr key={name}>
       <td>{i === undefined ? "" : i + 1}</td>
@@ -350,6 +360,35 @@ export function AllModes({
       <td>{unit}</td>
     </tr>
   );
+  const table = got.length > 0 && (
+    <div className="tablebox">
+      <table>
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Chỉ tiêu</th>
+            {MODES.map((m) => (
+              <th key={m} aria-current={m === current || undefined}>
+                {modes[m][0]}
+              </th>
+            ))}
+            <th>Đơn vị</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(line)}
+          {got.length > 1 && cost.map((row) => line(row))}
+        </tbody>
+      </table>
+    </div>
+  );
+  if (part === "table")
+    return (
+      <section className="glass panel trio" aria-label="Bảng chỉ tiêu">
+        <h2>Bảng chỉ tiêu</h2>
+        {table}
+      </section>
+    );
   return (
     <section className="glass panel trio" aria-label="So sánh chế độ quay">
       <div className="title">
@@ -366,7 +405,7 @@ export function AllModes({
             </span>
           )}
         </div>
-        {stop ? (
+        {part ? null : stop ? (
           <button className="btn" disabled={desk.stopping} onClick={stop}>
             <Square />
             Dừng xếp
@@ -432,28 +471,7 @@ export function AllModes({
           );
         })}
       </div>
-      {got.length > 0 && (
-        <div className="tablebox">
-          <table>
-            <thead>
-              <tr>
-                <th>STT</th>
-                <th>Chỉ tiêu</th>
-                {MODES.map((m) => (
-                  <th key={m} aria-current={m === current || undefined}>
-                    {modes[m][0]}
-                  </th>
-                ))}
-                <th>Đơn vị</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(line)}
-              {got.length > 1 && cost.map((row) => line(row))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {!part && table}
     </section>
   );
 }

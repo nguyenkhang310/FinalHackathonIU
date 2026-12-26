@@ -41,8 +41,9 @@ export function NumberField({
   whole,
   empty,
   chosen,
+  beat = 0,
   placeholder = "Tự đề xuất",
-  title,
+  title = "",
 }: {
   label: ReactNode;
   name: string;
@@ -52,8 +53,9 @@ export function NumberField({
   whole?: boolean;
   /** Value of an empty field. Without it an empty field means "propose". */
   empty?: number;
-  /** What the software picked for an empty field. */
+  /** What the software picked for an empty field, and how often it has done so. */
   chosen?: number;
+  beat?: number;
   placeholder?: string;
   title?: string;
 }) {
@@ -73,14 +75,20 @@ export function NumberField({
   };
   const wrong = check(text);
   return (
-    <label title={title}>
+    <label
+      title={
+        value === null && chosen
+          ? title + ". Để trống thì phần mềm đề xuất, đổi ô khác là tính lại."
+          : title || undefined
+      }
+    >
       <span>{label}</span>
       <input
         aria-label={name}
         inputMode={whole ? "numeric" : "decimal"}
         autoComplete="off"
         value={text}
-        className={value === null && chosen ? "chosen" : ""}
+        className={value === null && chosen ? "chosen beat" + (beat % 2) : ""}
         placeholder={chosen ? "Đề xuất " + fmt(chosen) : placeholder}
         aria-invalid={!!wrong}
         onChange={(e) => {
@@ -207,6 +215,7 @@ type Props = {
   proposed: boolean;
   suggest: () => void;
   suggested: Suggested | null;
+  beat: number;
   seconds: number;
   setSeconds: (n: number) => void;
   auto: boolean;
@@ -382,6 +391,7 @@ export function Config(p: Props) {
               onChange={(n) => limit({ max_layers: n })}
               onBad={p.onBad}
               chosen={p.suggested?.max_layers}
+              beat={p.beat}
               title="Số lớp vải nhiều nhất trên một bàn trải"
             />
             <NumberField
@@ -392,6 +402,7 @@ export function Config(p: Props) {
               onChange={(n) => limit({ max_sets: n })}
               onBad={p.onBad}
               chosen={p.suggested?.max_sets}
+              beat={p.beat}
               title="Tổng số bộ của mọi cỡ trên một sơ đồ"
             />
           </>
@@ -446,8 +457,8 @@ export function Config(p: Props) {
           value={limits.max_length}
           onChange={(n) => limit({ max_length: n })}
           onBad={p.onBad}
-          chosen={plan ? p.suggested?.max_length : undefined}
-          placeholder={plan ? undefined : "Tùy ý"}
+          chosen={p.suggested?.max_length}
+          beat={p.beat}
           title="Chiều dài bàn cắt, cũng là chiều dài lớn nhất của một sơ đồ"
         />
         <NumberField

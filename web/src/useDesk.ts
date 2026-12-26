@@ -4,6 +4,7 @@ import {
   ApiError,
   errorText,
   keepLocks,
+  level,
   MODES,
   renumber,
   sizesOf,
@@ -34,6 +35,7 @@ export type Doc = {
   minutes: number;
   /** The settings that produced it, to tell when they have changed since. */
   made: string;
+  rules: Settings;
   /** What the solver said, until the layout is checked here. */
   told: Metrics | null;
   checked: { markers: Marker[]; settings: string } | null;
@@ -75,12 +77,21 @@ const signature = (s: Settings, kind: "plan" | "marker", ratio: Ratio) =>
     kind === "marker" && sizesOf(ratio).map((k) => [k, ratio[k]]),
   ]);
 
-/** The layer limit only splits spreads. It needs no new nesting. */
-const resplit = (list: Doc[], most: number) =>
+type From = { made: string; rules: Settings };
+const origin = (
+  rules: Settings,
+  kind: "plan" | "marker",
+  ratio: Ratio,
+): From => ({ rules, made: signature(rules, kind, ratio) });
+
+/** The layer limit only splits spreads. It needs no new nesting. Without a limit it is
+ * the lowest one that needs no more spreads than `usual`. */
+const resplit = (list: Doc[], typed: number | null, usual: number) =>
   list.map((d) => {
-    const next = d.markers.map((m) => {
-      const sum = m.spreads.reduce((a, b) => a + b, 0),
-        spreads = split(sum, most);
+    const sums = d.markers.map((m) => m.spreads.reduce((a, b) => a + b, 0)),
+      most = typed ?? level(sums, usual);
+    const next = d.markers.map((m, i) => {
+      const spreads = split(sums[i], most);
       return spreads.join() === m.spreads.join() ? m : { ...m, spreads };
     });
     return next.every((m, i) => m === d.markers[i])
@@ -91,6 +102,13 @@ const resplit = (list: Doc[], most: number) =>
           suggested: d.suggested && { ...d.suggested, max_layers: most },
         };
   });
+const covered = (d: Doc | undefined, source: Source | undefined) => {
+  if (!d?.told || !source) return null;
+  const { W } = source.data,
+    { top, bottom } = d.rules.margin;
+  const share = ((d.told.efficiency / 100) * W) / (W - top - bottom);
+  return share >= 0.2 && share <= 1 ? share : null;
+};
 const metricsOf = (d: Doc | undefined) =>
   d ? (d.checked ? (d.report?.metrics ?? null) : d.told) : null;
 const bestOf = (docs: Doc[]) =>
@@ -102,6 +120,34 @@ const bestOf = (docs: Doc[]) =>
         : at,
     0,
   );
+/** A plan that keeps a strict rotation rule keeps every freer one too. So when a freer
+ * mode came out with more cloth on the same settings, it takes the better plan over. */
+function shared(all: Record<Mode, Shelf>) {
+  let out = all;
+  const plain = (r: Settings) => JSON.stringify({ ...r, mode: "" });
+  MODES.slice(1).forEach((m, i) => {
+    const { docs } = out[m],
+      from = out[MODES[i]].docs;
+    const mine = docs[bestOf(docs)] as Doc | undefined,
+      other = from[bestOf(from)] as Doc | undefined;
+    if (!mine?.suggested || !other?.suggested || other.past.length) return;
+    if (docs.some((d) => d.past.length)) return;
+    if (Object.keys(mine.rules.angles).length) return;
+    if (plain(mine.rules) !== plain(other.rules)) return;
+    const [a, b] = [metricsOf(mine), metricsOf(other)];
+    if (!a || !b || b.efficiency <= a.efficiency + 1e-6) return;
+    const copy: Doc = {
+      ...other,
+      ...origin(mine.rules, "plan", {}),
+      id: ++ids,
+    };
+    copy.minutes = mine.minutes;
+    copy.checked = copy.report = null;
+    const list = [copy, ...docs].slice(0, Math.max(3, docs.length));
+    out = { ...out, [m]: { ...out[m], docs: list, index: 0, at: 0 } };
+  });
+  return out;
+}
 /** What one rotation mode reached with its best plan, for the comparison. */
 export type Reached = {
   metrics: Metrics;
@@ -156,15 +202,15 @@ export function useDesk(
   const turn = useRef(each(() => 0));
   const rules = useMemo(() => effective(settings, kind), [settings, kind]);
   const key = JSON.stringify(rules),
-    made = signature(rules, kind, ratio);
+    { made } = origin(rules, kind, ratio);
   // The layer limit only splits spreads, in all modes at once.
-  const most = rules.limits.max_layers ?? layers;
+  const most = rules.limits.max_layers;
   useEffect(() => {
     if (kind === "plan")
       setShelves((all) =>
-        each((m) => ({ ...all[m], docs: resplit(all[m].docs, most) })),
+        each((m) => ({ ...all[m], docs: resplit(all[m].docs, most, layers) })),
       );
-  }, [most, kind]);
+  }, [most, layers, kind]);
   const doc = docs[index] as Doc | undefined,
     busy = active(job),
     working = MODES.filter((m) => active(shelves[m].job));
@@ -256,7 +302,7 @@ export function useDesk(
   };
 
   const finish = useCallback(
-    (done: Job, input: Source, wish: Target | null, from: string, to: Mode) => {
+    (done: Job, input: Source, wish: Target | null, from: From, to: Mode) => {
       const out = done.result;
       if (!out) return;
       if (out.plans) {
@@ -267,12 +313,23 @@ export function useDesk(
           future: [],
           suggested: p.suggested,
           minutes: p.metrics.minutes,
-          made: from,
+          ...from,
           told: p.metrics,
           checked: null,
           report: null,
         }));
-        put({ docs: list, index: 0, at: 0, note: out.note ?? "" }, to);
+        const best = (docs: Doc[]) =>
+          Math.max(0, ...docs.map((d) => metricsOf(d)?.efficiency ?? 0));
+        put(
+          ({ docs }) =>
+            // A run that was stopped early does not take a better plan away.
+            done.status === "stopped" &&
+            docs.some((d) => d.made === from.made) &&
+            best(docs) >= best(list)
+              ? {}
+              : { docs: list, index: 0, at: 0, note: out.note ?? "" },
+          to,
+        );
         return;
       }
       const [fresh] = toMarkers(input.data, out.result!),
@@ -295,11 +352,11 @@ export function useDesk(
               : m,
           ),
         );
-        change(wish.doc, { minutes, made: from });
+        change(wish.doc, { minutes, ...from });
       } else {
         const only: Doc = {
           ...{ id: ++ids, markers: [fresh], past: [], future: [] },
-          ...{ suggested: null, minutes, made: from },
+          ...{ suggested: null, minutes, ...from },
           ...{ told: out.report!.metrics, checked: null, report: null },
         };
         put({ docs: [only], index: 0, at: 0 }, to);
@@ -314,7 +371,7 @@ export function useDesk(
       id: string,
       input: Source,
       wish: Target | null,
-      from: string,
+      from: From,
       to: Mode,
     ) => {
       const mine = turn.current[to];
@@ -363,6 +420,10 @@ export function useDesk(
     },
     [finish, put],
   );
+  // Once all modes are through, a freer one is never worse than a stricter one.
+  useEffect(() => {
+    if (kind === "plan" && !working.length) setShelves(shared);
+  }, [kind, working.length, shelves]);
   // Nobody waits for a job to stop once none is left.
   useEffect(() => {
     if (!working.length) setStopping(false);
@@ -402,7 +463,7 @@ export function useDesk(
         });
         if (mine !== turn.current[mode]) return;
         put(({ job }) => ({ job: job && { ...job, id } }));
-        const last = await follow(id, source, wish, made, mode);
+        const last = await follow(id, source, wish, { made, rules }, mode);
         // Several markers wait for their turn when the cloth has changed.
         if (last?.status === "done" && wish && wish.markers.length > 1)
           setQueue({
@@ -424,7 +485,7 @@ export function useDesk(
     [source, docs, kind, ratio, rules, made, mode, follow, notify, put],
   );
   /** The whole order in all three rotation modes. They run next to each other when the
-   * server has machines for that, otherwise one after another. */
+   * server has machines for that, otherwise one after another, the shown one first. */
   const launchAll = useCallback(
     async (seconds: number) => {
       if (!source) return false;
@@ -432,6 +493,8 @@ export function useDesk(
         .getRandomValues(new Uint8Array(16))
         .reduce((s, n) => s + n.toString(16).padStart(2, "0"), "");
       setStopping(false);
+      let ahead = () => {};
+      const first = new Promise<void>((go) => (ahead = go));
       const done = await Promise.all(
         MODES.map(async (m) => {
           const mine = ++turn.current[m],
@@ -439,14 +502,16 @@ export function useDesk(
           const waits = asked("plan", source.name, seconds);
           put({ job: { ...waits, group }, error: "" }, m);
           try {
+            if (m !== settings.mode) await first;
+            if (mine !== turn.current[m]) return null;
             const { id } = await api<{ id: string }>("jobs", {
               ...{ kind: "plan", name: source.name, data: source.data },
               ...{ settings: wish, seconds, group },
-            });
+            }).finally(() => m === settings.mode && ahead());
             if (mine !== turn.current[m]) return null;
             put(({ job }) => ({ job: job && { ...job, id } }), m);
             return await follow(
-              ...([id, source, null, signature(wish, "plan", {}), m] as const),
+              ...([id, source, null, origin(wish, "plan", {}), m] as const),
             );
           } catch (e) {
             if (mine === turn.current[m])
@@ -501,7 +566,7 @@ export function useDesk(
       const to = saved.settings!.mode;
       turn.current[to]++;
       put({ ...bare, job: { ...saved, live: saved.live ?? null } }, to);
-      const from = signature(
+      const from = origin(
         effective(saved.settings!, saved.kind),
         saved.kind,
         saved.ratio ?? {},
@@ -562,6 +627,13 @@ export function useDesk(
     /** Changes when a setting that needs a new nesting changes. */
     made,
     stale: !!doc && doc.made !== made,
+    /** The limits of this plan, while it answers to all that is typed. */
+    suggested:
+      doc?.made === made && doc.rules.limits.max_layers === most
+        ? doc.suggested
+        : null,
+    /** The share of the cloth inside the margins that this order has reached. */
+    rate: covered(doc, source),
     kits: marker ? total(marker.ratio) : 0,
     edit: (next: (m: Marker[]) => Marker[]) => doc && edit(doc.id, next),
     undo: () => step("past"),

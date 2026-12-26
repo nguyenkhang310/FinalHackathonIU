@@ -4,7 +4,7 @@ Chạy từ gốc repo, sau `npm ci`, `npm run data`, `npm run app` và `modal t
 
   npm run build && modal deploy tools/modal/web.py
 
-Trang web nằm trên một máy nhỏ. Mỗi lượt tính chạy trên một máy riêng có đúng 32 nhân, cùng ảnh
+Trang web nằm trên một máy nhỏ. Mỗi lượt tính chạy trên một máy riêng, sẵn 32 nhân, cùng ảnh
 máy, cùng cờ biên dịch và cùng hàm `core/jobs.solve_plan` như do_modal.py, nên điểm trên web và
 điểm đo là một. Ba chế độ quay chạy cùng lúc trên ba máy, nên mỗi chế độ được trọn 10 phút.
 Đo thẳng qua web: python tools/modal/do_web.py <địa chỉ>."""
@@ -24,7 +24,11 @@ from pathlib import Path
 import modal
 
 HERE = Path(__file__).resolve().parent
-CORES = 32  # như --who "web:32" của do_modal.py
+CORES = int(os.environ.get("CORES", 32))  # như --who "web:32" của do_modal.py
+# Nhân thêm cho mỗi lượt tính cả đơn, trên các máy phụ 8 nhân. Máy nhỏ thì có ngay, còn một
+# máy 64 nhân phải chờ. Đổi lúc đưa lên: MORE=64 modal deploy tools/modal/web.py
+MORE = int(os.environ.get("MORE", 0))
+SMALL = 8
 MACHINES = 12  # lượt tính cùng lúc, cũng là mức chi cao nhất; lượt sau chờ
 app = modal.App("seamnest")
 store = modal.Volume.from_name("seamnest-store", create_if_missing=True)
@@ -52,7 +56,10 @@ if modal.is_local():
     skip = ["**/.cache/**", "**/__pycache__/**", "**/tests/**", "**/.DS_Store"]
     made = {out: src for out, src in BUILDS.items() if (ROOT / src).exists()}
     solver = image.env(
-        {"PYTHONPATH": "/app", "ALGORITHM": "tv3_nghia", "TV3_WORKERS": str(CORES)}
+        {
+            **{"PYTHONPATH": "/app", "ALGORITHM": "tv3_nghia"},
+            **{"TV3_WORKERS": str(CORES), "CORES": str(CORES), "MORE": str(MORE)},
+        }
     ).workdir("/app")
     for top in ("algorithms", "baseline", "core"):
         solver = solver.add_local_dir(ROOT / top, f"/app/{top}", copy=True, ignore=skip)
@@ -84,6 +91,67 @@ def packed(news):
     return gzip.compress(json.dumps(news).encode(), 1)
 
 
+def fresh_programs():
+    """Chương trình không cũ hơn mã, nếu không bộ giải sẽ biên dịch lại."""
+    now = time.time()
+    for name in ("algorithms", "baseline", ".cache"):
+        for f in Path("/app", name).rglob("*"):
+            if f.is_file() and ".cache" in f.parts:
+                os.utime(f, (now, now))
+
+
+once, ready = threading.Lock(), threading.Event()
+
+
+@app.function(
+    image=solver,
+    cpu=(SMALL, SMALL),
+    memory=2048,
+    timeout=900,
+    scaledown_window=20,
+    max_containers=80,
+)
+@modal.concurrent(max_inputs=SMALL // 4)
+def assist(end, marker, start, workers, seed):
+    """Một sơ đồ trên máy phụ, xong trước giờ `end`."""
+    data, ratio, mode, angles, max_length = marker
+    with once:
+        if not ready.is_set():
+            fresh_programs()
+            ready.set()
+    from algorithms.tv3_nghia.algorithm import nest_marker
+
+    left = end - time.time() - 1  # để kịp gửi về
+    if left < 1:
+        return None
+    more = dict(start=start, workers=workers, seed=seed)
+    rules = dict(angles=angles, max_length=max_length, seconds=left)
+    return nest_marker(data, ratio, mode, **rules, **more)
+
+
+def elsewhere(data, ratio, mode, angles, max_length, seconds, cancel, **more):
+    """nest_marker trên máy phụ. Mất máy thì báo Lost, sơ đồ đó để lần sau tính."""
+    from algorithms.tv3_nghia.algorithm import Lost
+
+    end = time.time() + seconds
+    call = assist.spawn(end, (data, ratio, mode, angles, max_length), **more)
+    while True:
+        try:
+            return call.get(timeout=1.5)
+        except (TimeoutError, modal.exception.TimeoutError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            print("máy phụ:", repr(e)[:200], file=sys.stderr)
+            raise Lost from e
+        stopped = bool(cancel and cancel())
+        if stopped or time.time() > end + 1:
+            with contextlib.suppress(Exception):
+                call.cancel()
+            if stopped:
+                return None
+            raise Lost
+
+
 @app.function(
     image=solver,
     cpu=(CORES, CORES),
@@ -98,13 +166,14 @@ def packed(news):
 def calculate(key, kind, args):
     """Một lượt tính, trọn một máy. Tiến độ đi qua hàng đợi, kết quả là giá trị trả về."""
     now = time.time()
-    for name in ("algorithms", "baseline", ".cache"):  # chương trình không cũ hơn mã
-        for f in Path("/app", name).rglob("*"):
-            if f.is_file() and ".cache" in f.parts:
-                os.utime(f, (now, now))
+    fresh_programs()
+    from algorithms.tv3_nghia import algorithm
     from core.data import DataError
     from core.solve import solve
 
+    # Tất cả 1 chiều đã chạm trần với 32 nhân: gấp ba nhân chỉ thêm 0,02 điểm.
+    if MORE and kind == "plan" and args[1].mode != "one_way":
+        algorithm.ELSEWHERE, algorithm.MORE_CORES = elsewhere, MORE
     news, lock, stop, over = {}, threading.Lock(), threading.Event(), threading.Event()
     # Có gì trong `kept` tức là máy trước bị thu hồi: lấy lại sơ đồ và chỉ dùng thời gian còn lại.
     before = dict(began=now, known={})
@@ -159,7 +228,10 @@ def calculate(key, kind, args):
             t.join()
     with contextlib.suppress(Exception):
         kept.pop(key, None)
-    print(kind, f"{time.monotonic() - begin:.1f} giây, có sẵn {len(before['known'])} sơ đồ")
+    print(
+        kind,
+        f"{time.monotonic() - begin:.1f} giây, có sẵn {len(before['known'])} sơ đồ",
+    )
     return out
 
 

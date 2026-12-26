@@ -11,7 +11,7 @@ from core.check import check_marker, validate
 from core.data import FINAL, DataError, in_order, load
 from core.metrics import metrics
 from core.nest import MEMBERS, algorithm, run
-from core.plan import SMALL, candidates, make_plans, split
+from core.plan import SMALL, advise, candidates, level, make_plans, split
 
 
 def rect(size, w, h, name="R1", quantity=1):
@@ -240,6 +240,44 @@ def test_split_and_ratio():
     assert split(100, 80) == [80, 20] and split(80, 80) == [80]
     assert sum(ratio_for(ORDERS[0], 8).values()) == 8
     assert ratio_for({"M": 105}, 8) == {"M": 8}
+
+
+def test_layers_are_level_and_need_no_more_spreads():
+    assert level([100]) == 50 and level([80]) == 80 and level([3]) == 3
+    assert level([145, 40]) == 73 and level([530]) == 76
+    for some in ([87, 22, 3], [241], [81, 1]):
+        low = level(some)
+        assert sum(len(split(n, low)) for n in some) == sum(
+            len(split(n, 80)) for n in some
+        )
+
+
+def test_proposed_limits_follow_every_one_that_is_typed():
+    data = {**garment(), "order": {"S": 600, "M": 400}}
+
+    def ask(mode="free", margin=None, most=24, **limits):
+        return advise(data, limits, mode, margin, None, most)
+
+    free = ask()
+    # A short table takes fewer kits, which leaves more layers for each marker.
+    short = ask(max_length=free["max_length"] / 3)
+    assert short["max_sets"] < free["max_sets"] and short["max_length"] < 1100
+    assert ask(max_length=1e6)["max_sets"] == free["max_sets"]
+    # Few kits need a short table only.
+    few = ask(max_sets=3)
+    assert few["max_sets"] == 3 and few["max_length"] < free["max_length"]
+    # Low stacks: a longer marker saves whole spreads.
+    low = ask(max_layers=20)
+    assert low["max_layers"] == 20 and low["max_sets"] > free["max_sets"]
+    assert low["max_length"] > free["max_length"]
+    # The mode and the margins change the length of the same kits.
+    assert ask("one_way")["max_length"] > free["max_length"]
+    assert ask(margin=dict(bottom=60, top=60))["max_length"] > free["max_length"]
+    typed = dict(max_layers=9, max_sets=2, max_length=5000)
+    assert ask(**typed) == typed
+    # Small orders are not asked for more kits than they have.
+    data["order"] = {"S": 2, "M": 1}
+    assert ask()["max_sets"] <= 3 and ask()["max_layers"] >= 1
 
 
 SHAPES = [
