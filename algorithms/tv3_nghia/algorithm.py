@@ -1,7 +1,9 @@
 """TV3: race two C++ programs on one marker and keep the shortest valid result.
 
-`place` puts pieces down one by one and answers in under a second. `nest` improves a
-layout with lanes, local repair and squeezing. Both read the whole problem from stdin:
+`place` puts pieces down one by one and answers in under a second. `nest` makes a layout
+shorter step by step: it presses all pieces into a cloth that is a little too short, then
+takes some of them out where they still overlap and puts them back in another way. Both
+read the whole problem from stdin:
 
     W limit seconds seed style
     K, then K times:  count turn m x1 y1 ... xm ym
