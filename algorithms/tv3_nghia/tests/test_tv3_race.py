@@ -321,5 +321,65 @@ def test_size_that_is_not_on_the_marker_may_be_too_high(scripts, patient):
     probe.solve({**data, "W": 800}, {"S": 2}, "free", 60, cancel=stop)
 
 
+# Nothing left to gain
+
+
+def full():
+    """Six pieces as high as the cloth. Without a gap no layout is shorter."""
+    return load(raw(700, {"S": 9}, [piece("R", rect(100, 700), 3)])), {"S": 2}
+
+
+@pytest.fixture
+def never_start(monkeypatch):
+    refuse = lambda *a: pytest.fail("không được gọi core.start")
+    monkeypatch.setattr(start, "nest_marker", refuse)
+
+
+def test_search_ends_when_place_fills_the_cloth(scripts, never_start):
+    scripts(place="show('M', row(5)); show('M', row(0)); wait()", nest="wait()")
+    run = probe.solve(*full(), "free", 60)
+    assert probe.length(run.items) == SIX and run.took < 30
+
+
+def test_search_ends_when_nest_fills_the_cloth(scripts, never_start):
+    place = "show('M', row(5)); print('E')"
+    scripts(place=place, nest="show('M', row(0)); print('E')")
+    run = probe.solve(*full(), "free", 60)
+    assert probe.length(run.items) == SIX and run.took < 30
+
+
+def test_search_ends_when_the_marker_is_as_long_as_its_longest_piece(scripts):
+    pieces = [piece("R", rect(300, 10)), piece("Q", rect(100, 10))]
+    data = load(raw(800, {"S": 9}, pieces))
+    body = "show('M', [(0, 0, 0, 0), (1, 0, 50, 100)]); wait()"
+    scripts(place=body, nest="wait()")
+    assert probe.solve(data, {"S": 1}, "free", 60).took < 30
+
+
+def test_search_ends_when_no_piece_lies_beyond_the_locked_one(scripts):
+    data, lock = small_lock()
+    scripts(place="show('M', [*pins, (0, 0, 0, 0)]); wait()", nest="wait()")
+    run = probe.solve(data, {"S": 1}, "free", 60, locks=[lock])
+    assert probe.length(run.items) == 900 and run.took < 30
+
+
+def small_lock():
+    data = load(raw(800, {"S": 9}, [piece("R", rect(100, 700), 2)]))
+    return data, probe.put(data, 1, "S", "R", 0, 800, 0)
+
+
+@pytest.mark.parametrize("limit", [250, 899])
+def test_table_shorter_than_a_piece_or_a_lock_is_refused_at_once(scripts, limit):
+    log = scripts(place=GOOD, nest="wait()")
+    if limit == 899:
+        data, lock = small_lock()
+        locks = [lock]
+    else:
+        data, locks = load(raw(800, {"S": 9}, [piece("R", rect(300, 10))])), []
+    ask = dict(max_length=limit, locks=locks)
+    run = probe.nest(data, {"S": 1}, "free", 30, **ask)
+    assert run.items is None and run.took < 15 and not log("place")
+
+
 if os.name != "posix":
     pytest.skip("các chương trình giả cần #!", allow_module_level=True)

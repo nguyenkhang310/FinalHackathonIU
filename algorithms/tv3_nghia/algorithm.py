@@ -194,11 +194,15 @@ class Way:
             self.pins.append((index[key], int(turned == 180), float(x), float(y)))
             self.free[index[key]].remove(p["set_id"])
 
-    def area(self):
-        return sum(
+    def bound(self):
+        """No layout is shorter than this: the area, the longest piece, the locks."""
+        area = sum(
             sh.Polygon(v).area * self.count[t]
             for t, (_, _, v, _) in enumerate(self.types)
         )
+        longest = max(np.ptp(v[:, 0]) for _, _, v, _ in self.types)
+        reach = marker_length(self.locks) if self.locks else 0
+        return max(area / self.width, float(longest), reach)
 
     def text(self, limit, seconds, seed, style, layouts=()):
         """What a program reads on stdin."""
@@ -384,6 +388,7 @@ class Race:
 
     def __init__(self, compiler, ways, workers, limit, begin, seconds, judge):
         self.compiler, self.tools = compiler, programs()
+        self.goal = ways[0].bound() + 2 * TOL  # `nest` stops within TOL of the bound
         self.ways, self.workers, self.limit = ways, workers, limit
         self.judge, self.inbox, self.runs = judge, queue.Queue(), {}
         self.strikes, self.opened, self.seed = Counter(), set(), 0
@@ -425,6 +430,11 @@ class Race:
         self.strikes[name] += 1
         if self.strikes[name] >= STRIKES:
             self.tools.pop(name, None)
+
+    def done(self):
+        """The shortest layout can not get any shorter."""
+        best = self.leader()
+        return bool(best) and best.best[0] <= self.goal
 
     def arrive(self):
         """Take in the programs that the compiler has finished."""
@@ -534,7 +544,7 @@ class Race:
         `give_up` passes without a layout. `spent()` is how long one check takes. No
         process survives this call."""
         try:
-            while not cancel():
+            while not cancel() and not self.done():
                 now = time.monotonic()
                 left = self.end - 2 * spent() - now
                 if left <= 0 or (now > give_up and not self.leader()):
@@ -616,7 +626,8 @@ def nest_marker(
         ways = make_ways(data, sets, mode, angles, locks)
     except (KeyError, ValueError):
         return None
-    if max_length and ways[0].area() > (max_length + TOL) * data["W"]:
+    bound = ways[0].bound()
+    if max_length and bound > max_length + TOL:
         return None
     if not any(ways[0].free):
         judge(ways[0], ways[0].pins)
@@ -625,7 +636,7 @@ def nest_marker(
     def fall_back(stop):
         """Let core.start use the time that is left, unless it has to compile first."""
         left = race.end - time.monotonic()
-        if left > 0 and not cancel() and start_is_built():
+        if left > 0 and not cancel() and not race.done() and start_is_built():
             # start returns the locks first, in the order given, but rounded.
             whole = lambda items: keep([*locks, *items[len(locks) :]])
             start.nest_marker(
