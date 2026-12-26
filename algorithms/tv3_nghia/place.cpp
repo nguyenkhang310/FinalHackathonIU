@@ -1,0 +1,387 @@
+// Part A of the TV3 solver: put the pieces down one by one, as far left as they go, then search
+// for a better order. Reads one problem from stdin and prints every shorter layout at once.
+#include "place_strips.hpp"
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <numeric>
+#include <random>
+using namespace std;
+
+struct Type {
+  int count = 0, wanted = 0; // copies in all, copies still to place around the locks
+  bool turn = false;
+  double area = 0, w = 0, h = 0;
+  Outline way[2];
+  vector<Chords> plain[2], upper[2]; // 0 or 1 entry: on the grid, against the upper edge
+};
+
+struct Problem {
+  double W = 0, limit = 0, seconds = 0, bound = 1e18; // bound: length a new layout has to beat
+  long long seed = 0, style = 0;
+  vector<Type> types;
+  vector<Placed> locks;
+  vector<vector<Placed>> starts;
+
+  bool read(istream &in) {
+    int k, p, b;
+    if (!(in >> W >> limit >> seconds >> seed >> style >> k))
+      return false;
+    types.resize(k);
+    for (Type &t : types) {
+      int m;
+      in >> t.count >> t.turn >> m;
+      vector<Point> v(m);
+      for (Point &q : v)
+        in >> q.x >> q.y;
+      t.area = abs(signedArea(v));
+      t.way[0] = makeOutline(v);
+      for (Point &q : v)
+        q = {-q.x, -q.y};
+      t.way[1] = makeOutline(v);
+      t.w = t.way[0].x1 - t.way[0].x0, t.h = t.way[0].y1 - t.way[0].y0;
+      t.wanted = t.count;
+    }
+    in >> p;
+    locks.resize(p);
+    for (Placed &q : locks) {
+      in >> q.type >> q.half >> q.x >> q.y;
+      --types[q.type].wanted;
+    }
+    in >> b;
+    starts.resize(b);
+    for (auto &s : starts) {
+      int n;
+      in >> n;
+      s.resize(n);
+      for (Placed &q : s)
+        in >> q.type >> q.half >> q.x >> q.y;
+      bound = min(bound, length(s));
+    }
+    return bool(in);
+  }
+
+  const Outline &shape(const Placed &p) const { return types[p.type].way[p.half]; }
+
+  double length(const vector<Placed> &s) const {
+    double x = 0;
+    for (const Placed &p : s)
+      x = max(x, p.x + shape(p).x1);
+    return x;
+  }
+
+  bool valid(const vector<Placed> &s) const {
+    constexpr double tol = .0015;
+    for (size_t i = 0; i < s.size(); ++i) {
+      const Outline &a = shape(s[i]);
+      if (i >= locks.size() && (s[i].x + a.x0 < -tol || s[i].y + a.y0 < -tol || s[i].y + a.y1 > W + tol))
+        return false;
+      for (size_t j = max(i + 1, locks.size()); j < s.size(); ++j)
+        if (!apart(a, s[i], shape(s[j]), s[j], tol))
+          return false;
+    }
+    return true;
+  }
+};
+
+// All pieces slide along one axis as far to the low side as they can, passing nobody. Which piece
+// is on which side of which stays as it is, so the best positions are a longest path. The locks
+// stand first in the list and never move.
+struct Slider {
+  struct Rule {
+    int from, to;
+    double gap; // position[to] >= position[from] + gap
+    double key;
+  };
+  vector<Rule> rules;
+  vector<double> now, next;
+
+  void slideAll(const Problem &p, vector<Placed> &s, int axis) {
+    const int n = int(s.size()), fixed = int(p.locks.size());
+    constexpr double near = 250, none = 1e9;
+    rules.clear(), now.resize(n), next.resize(n);
+    auto low = [&](const Outline &o, int a) { return a ? o.y0 : o.x0; };
+    auto high = [&](const Outline &o, int a) { return a ? o.y1 : o.x1; };
+    for (int i = 0; i < n; ++i) {
+      now[i] = axis ? s[i].y : s[i].x;
+      next[i] = i < fixed ? now[i] : min(now[i], -low(p.shape(s[i]), axis));
+    }
+    for (int i = 0; i < n; ++i)
+      for (int j = max(i + 1, fixed); j < n; ++j) {
+        const Outline &a = p.shape(s[i]), &b = p.shape(s[j]);
+        const double du = now[j] - now[i], dv = axis ? s[j].x - s[i].x : s[j].y - s[i].y;
+        if (high(a, !axis) <= low(b, !axis) + dv || high(b, !axis) + dv <= low(a, !axis))
+          continue;
+        const double after = low(b, axis) + du - high(a, axis),
+                     before = low(a, axis) - high(b, axis) - du;
+        if (after < near && before < 0) {
+          const double g = slide(a.along[axis], b.along[axis], du, dv, none);
+          if (g < none)
+            rules.push_back({i, j, du - g, now[i]});
+        } else if (after >= near)
+          rules.push_back({i, j, high(a, axis) - low(b, axis), now[i]});
+        if (before < near && after < 0) {
+          const double g = slide(b.along[axis], a.along[axis], -du, -dv, none);
+          if (g < none)
+            rules.push_back({j, i, -du - g, now[j]});
+        } else if (before >= near)
+          rules.push_back({j, i, high(b, axis) - low(a, axis), now[j]});
+      }
+    sort(rules.begin(), rules.end(), [](const Rule &a, const Rule &b) { return a.key < b.key; });
+    for (int pass = 0;; ++pass) {
+      if (pass == 60)
+        return; // contacts in a ring that rounding keeps pushing, leave the layout alone
+      bool moved = false;
+      for (const Rule &r : rules)
+        if (r.to >= fixed && next[r.from] + r.gap > next[r.to] + 1e-7)
+          next[r.to] = next[r.from] + r.gap, moved = true;
+      if (!moved)
+        break;
+    }
+    for (int i = fixed; i < n; ++i)
+      (axis ? s[i].y : s[i].x) = min(now[i], next[i]);
+  }
+};
+
+struct Search {
+  using Clock = chrono::steady_clock;
+  const Clock::time_point begin = Clock::now();
+  Problem p;
+  mt19937_64 rng;
+  int rows = 0, pieces = 0;
+  double dy = 0, best = 1e18;
+
+  struct Plan {
+    vector<int> order;
+    double dead = 0; // weight of the cloth shut in behind a piece
+  };
+  // A finished or running layout. saves[i] is the fabric before piece i * every.
+  struct Draft {
+    Plan plan;
+    vector<Fabric> saves;
+    vector<Placed> poses;
+    double cost = 1e18, length = 1e18;
+  };
+  Fabric empty, fabric;
+  int every = 8;
+  vector<int> floors[2], cost;
+  vector<char> exact;
+  Slider slider;
+
+  bool expired() const { return chrono::duration<double>(Clock::now() - begin).count() >= p.seconds; }
+  double uniform() { return double(rng() >> 11) * 0x1p-53; }
+  int pick(int n) { return int(uniform() * n); }
+
+  void prepare() {
+    rng.seed(uint64_t(p.seed) * 1000003 + 17);
+    rows = max(1, int(ceil(p.W / 3)));
+    dy = p.W / rows;
+    empty.assign(rows, Strip());
+    for (Type &t : p.types) {
+      pieces += t.wanted;
+      for (int half = 0; half <= int(t.turn); ++half) {
+        const Outline &o = t.way[half];
+        t.plain[half].emplace_back(o, dy, 0);
+        const double up = t.plain[half][0].rows * dy - t.h;
+        if (up > 1e-6)
+          t.upper[half].emplace_back(o, dy, up);
+      }
+    }
+    for (const Placed &q : p.locks) {
+      const Outline &o = p.shape(q);
+      const int row = clamp(int(floor((q.y + o.y0) / dy)), 0, rows - 1);
+      const Chords c(o, dy, max(0., q.y + o.y0 - row * dy));
+      const int x = int(floor((q.x + o.x0) * unit));
+      for (int j = 0; j < c.rows && row + j < rows; ++j)
+        empty[row + j].occupy(x + c.l[j], x + c.r[j] + 1);
+    }
+    every = max(4, pieces / 20);
+  }
+
+  // Best place for one more piece of a type: smallest x plus the weighted dead cloth behind it.
+  // cost[] holds a lower bound per position until it is known exactly, so most stay unopened.
+  Placed put(int id, double dead) {
+    Type &t = p.types[id];
+    const Chords *item[4];
+    int first[4], from[5] = {0}, n = 0;
+    for (int half = 0; half <= int(t.turn); ++half) {
+      const Chords &c = t.plain[half][0];
+      item[n] = &c, first[n] = 0, from[n + 1] = from[n] + rows - c.rows + 1, ++n;
+      if (!t.upper[half].empty())
+        item[n] = &t.upper[half][0], first[n] = rows - c.rows, from[n + 1] = from[n] + 1, ++n;
+    }
+    const int m = from[n];
+    cost.assign(m, 0), exact.assign(m, 0);
+    int bound = far, x = 0, at = 0, kind = 0;
+    for (;;) {
+      const int low = *min_element(cost.begin(), cost.end());
+      at = int(find(cost.begin(), cost.end(), low) - cost.begin());
+      kind = 0;
+      while (at >= from[kind + 1])
+        ++kind;
+      const Chords &c = *item[kind];
+      const int row = first[kind] + at - from[kind];
+      if (exact[at]) {
+        x = positions[at];
+        occupy(fabric, c, row, x);
+        const int half = kind >= 1 + int(!t.upper[0].empty());
+        return {id, half, x / unit + c.x, row * dy + c.y};
+      }
+      x = firstFit(fabric, c, row, bound);
+      exact[at] = 1;
+      cost[at] = x;
+      if (x < far && dead > 0) {
+        double lost = 0;
+        for (int j = 0; j < c.rows; ++j) {
+          const Strip &s = fabric[row + j];
+          int g = 0;
+          while (s.b[g] < x + c.r[j])
+            ++g;
+          lost += min(x + c.l[j] - s.a[g], 20000);
+        }
+        cost[at] += int(dead * lost / c.rows);
+      }
+      if (int(positions.size()) < m)
+        positions.resize(m);
+      positions[at] = x;
+      bound = min(bound, cost[at]);
+    }
+  }
+  vector<int> positions;
+
+  // Places d.plan.order from piece `start` on, or gives up once the cost must pass `most`.
+  bool build(Draft &d, const vector<Fabric> &saves, int start, double most) {
+    const int slot = start / every, n = int(d.plan.order.size());
+    fabric = saves.empty() ? empty : saves[slot];
+    d.saves.resize(n / every + 1);
+    d.poses.resize(n);
+    double right = 0;
+    for (int i = 0; i < slot * every; ++i)
+      right = max(right, d.poses[i].x + p.shape(d.poses[i]).x1);
+    for (int i = slot * every; i < n; ++i) {
+      if (i % every == 0)
+        d.saves[i / every] = fabric;
+      const Placed q = d.poses[i] = put(d.plan.order[i], d.plan.dead);
+      right = max(right, q.x + p.shape(q).x1);
+      if (right > most)
+        return false;
+    }
+    d.length = right;
+    // Between layouts of one length, the one with more room at its end is closer to a shorter one.
+    double mean = 0;
+    for (const Strip &s : fabric)
+      mean += s.end() / unit;
+    d.cost = right + .1 * mean / rows;
+    return true;
+  }
+
+  void show(const vector<Placed> &s, double length) {
+    printf("M %.17g %zu\n", length, s.size());
+    for (const Placed &q : s)
+      printf("%d %d %.17g %.17g\n", q.type, q.half, q.x, q.y);
+    fflush(stdout);
+  }
+
+  // Slides a draft together on the real outlines and prints it when it is the shortest so far.
+  double finish(const Draft &d) {
+    vector<Placed> s = p.locks;
+    s.insert(s.end(), d.poses.begin(), d.poses.end());
+    double x = p.length(s);
+    for (int round = 0; round < 6; ++round) {
+      slider.slideAll(p, s, 0);
+      const double now = p.length(s);
+      if (now > x - .01 && round)
+        break;
+      x = now;
+      slider.slideAll(p, s, 1);
+    }
+    slider.slideAll(p, s, 0);
+    x = p.length(s);
+    if (x < min(best, p.bound) - 1e-3 && (p.limit <= 0 || x <= p.limit) && p.valid(s))
+      best = x, show(s, x);
+    return x;
+  }
+
+  vector<int> sorted(int key, double noise) {
+    vector<pair<double, int>> v;
+    for (int i = 0; i < int(p.types.size()); ++i) {
+      const Type &t = p.types[i];
+      const double size[] = {t.area, t.w * t.w, t.h * t.h, t.w * t.w + t.h * t.h, t.w * t.h};
+      for (int c = 0; c < t.wanted; ++c)
+        v.push_back({-size[key] * exp(noise * (uniform() - .5)), i});
+    }
+    stable_sort(v.begin(), v.end());
+    vector<int> out;
+    for (auto &q : v)
+      out.push_back(q.second);
+    return out;
+  }
+
+  void run() {
+    prepare();
+    Draft now, trial;
+    if (!pieces) {
+      if (!p.locks.empty())
+        finish(now);
+      return;
+    }
+    const double weights[] = {0, .3, 1};
+    for (double dead : weights)
+      for (int key = 0; key < 5; ++key) {
+        trial.plan = {sorted(key, 0), dead};
+        build(trial, {}, 0, 1e18);
+        finish(trial);
+        if (trial.cost < now.cost)
+          swap(now, trial);
+        if (expired())
+          return;
+      }
+    const int n = pieces;
+    double heat = .004;
+    for (long step = 0; !expired(); ++step) {
+      heat = .004 * pow(.02, double(step % 3000) / 3000);
+      trial.plan = now.plan;
+      vector<int> &o = trial.plan.order;
+      int i = pick(n), j = i;
+      const double kind = uniform();
+      if (kind < .4) {
+        j = pick(n);
+        swap(o[i], o[j]);
+      } else if (kind < .8) {
+        j = pick(n);
+        const int v = o[i];
+        o.erase(o.begin() + i), o.insert(o.begin() + j, v);
+      } else {
+        j = min(n, i + 3 + pick(8));
+        shuffle(o.begin() + i, o.begin() + j, rng);
+      }
+      int start = 0;
+      while (start < n && o[start] == now.plan.order[start])
+        ++start;
+      if (start == n)
+        continue;
+      trial.poses = now.poses;
+      const double most = now.cost - heat * now.length * log(1 - uniform());
+      if (!build(trial, now.saves, start, most) || trial.cost > most)
+        continue;
+      for (int s = 0; s <= start / every; ++s)
+        trial.saves[s] = now.saves[s];
+      swap(now, trial);
+      if (now.length < best * 1.01)
+        finish(now);
+    }
+  }
+};
+
+int main() {
+  ios::sync_with_stdio(false);
+  Search s;
+  if (!s.p.read(cin)) {
+    fputs("bad input\n", stderr);
+    return 2;
+  }
+  s.run();
+  puts("E");
+  return 0;
+}
