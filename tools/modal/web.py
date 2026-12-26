@@ -165,7 +165,8 @@ def calculate(key, kind, args):
     from core.data import DataError
     from core.solve import solve
 
-    if MORE:
+    # Tất cả 1 chiều đã chạm trần với 32 nhân: gấp ba nhân chỉ thêm 0,02 điểm.
+    if MORE and kind == "plan" and args[1].mode != "one_way":
         algorithm.ELSEWHERE, algorithm.MORE_CORES = elsewhere, MORE
     news, lock, stop, over = {}, threading.Lock(), threading.Event(), threading.Event()
     # Có gì trong `kept` tức là máy trước bị thu hồi: lấy lại sơ đồ và chỉ dùng thời gian còn lại.
