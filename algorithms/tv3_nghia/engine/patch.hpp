@@ -48,14 +48,16 @@ struct Patch {
         f.l[j] += d, f.r[j] -= d;
       }
     }
-    // A piece hides `slack` at the ends of its chords, or it is smaller by `give` on both sides.
+    // A piece hides `slack` at the ends of its chords, or it is smaller by `give` on both sides. With
+    // negative slack the strips are full and nothing on the raster can overlap.
     Stock(const Solver &z, double slack, double give) {
       for (size_t i = 0; i < z.shapes.size(); ++i) {
         const Shape &s = z.shapes[i];
-        plain.emplace_back(), area.push_back(s.area), wider.push_back(-give - hidden(s, slack));
+        plain.emplace_back(), area.push_back(s.area), wider.push_back(slack < 0 ? 1. : -give - hidden(s, slack));
         for (int a = 0; a <= int(s.turn); ++a) {
           Profile f(int(i), s, a);
-          sampleChords(f, s, slack);
+          if (slack >= 0)
+            sampleChords(f, s, slack);
           shrink(f, give);
           if (f.size() <= H)
             plain.back().emplace_back(f);
@@ -105,8 +107,8 @@ struct Patch {
   int age = 0;
 
   // The first pieces of a draft belong to lanes.
-  Patch(const Solver &solver, const Stock &types, const vector<Pose> &poses, size_t laid, unsigned seed)
-      : z(solver), stock(types), locked(z.locked.size()), rng(seed), wall(L), strip(H), room(H), partL(H), partR(H), partP(H) {
+  Patch(const Solver &solver, const Stock &types, const vector<Pose> &poses, size_t laid, unsigned seed, double end = L)
+      : z(solver), stock(types), locked(z.locked.size()), rng(seed), wall(end), strip(H), room(H), partL(H), partR(H), partP(H) {
     for (size_t i = 0; i < poses.size(); ++i) {
       Piece q;
       q.id = poses[i].id, q.lane = i < laid;

@@ -18,22 +18,23 @@ double dp(const Vec &v, const Vec &w) {
 // compiler can test several edges at once.
 struct Outline {
   double w = 0, h = 0; // half the box
-  double round = 1;    // -1 when the vertices run clockwise
+  double round = 0;    // -1 when the vertices run clockwise, otherwise 1
   vector<V> pts;       // where overlap is measured: vertices, points on long edges, points inside
+  vector<V> in;        // from there into the piece, zero for the points inside
   Vec x, y, dx, dy, ey, r2, slope, lowX, highX, lowY, highY;
   // A long thin strip can lie across another piece with all of its corners outside, and two equal
   // pieces can lie on each other with every vertex on an edge. Vertices alone would read no overlap.
   Outline(const Shape &s, int a, double step) : w(s.w / 2), h(s.h / 2) {
     const double t = a ? -1 : 1;
     V p{t * s.v.back().x, t * s.v.back().y};
-    double twice = 0;
+    for (auto v : s.v)
+      round += p.x * t * v.y - p.y * t * v.x, p = {t * v.x, t * v.y};
+    round = round > 0 ? 1 : -1;
     for (auto v : s.v) {
       const V q{t * v.x, t * v.y}, d = q - p;
-      twice += p.x * q.y - p.y * q.x;
       const int parts = step > 0 ? max(1, int(ceil(sqrt(norm2(d)) / step))) : 1;
       for (int k = 1; k < parts; ++k)
-        pts.push_back(p + d * (double(k) / parts));
-      pts.push_back(q);
+        pts.push_back(p + d * (double(k) / parts)), in.push_back(V{-d.y, d.x} * round);
       if (norm2(d) > 0) {
         x.push_back(p.x), y.push_back(p.y), dx.push_back(d.x), dy.push_back(d.y), ey.push_back(q.y);
         r2.push_back(1 / norm2(d)), slope.push_back(d.y == 0 ? 0. : d.x / d.y);
@@ -42,7 +43,12 @@ struct Outline {
       }
       p = q;
     }
-    round = twice > 0 ? 1 : -1;
+    // Between the inward normals of both edges.
+    for (size_t k = 0; k < x.size(); ++k) {
+      const size_t n = (k + 1) % x.size();
+      const V one = V{-dy[k], dx[k]} * sqrt(r2[k]), two = V{-dy[n], dx[n]} * sqrt(r2[n]);
+      pts.push_back({x[n], y[n]}), in.push_back((one + two) * round);
+    }
     inside();
   }
   // Middles of some large discs that fit into the outline.
@@ -78,7 +84,7 @@ struct Outline {
       }
       if (score <= 0 || (!use.empty() && score < .35 * use[0].r))
         break;
-      use.push_back(best), pts.push_back(best.p);
+      use.push_back(best), pts.push_back(best.p), in.push_back({0, 0});
     }
   }
 };
@@ -140,6 +146,28 @@ struct Fit {
       }
     return best;
   }
+  // Contact with the closest edge of b that a corner with its piece in this direction can come through.
+  bool way(const Outline &b, V p, V in, bool inside, int i, int j) {
+    double least = inf;
+    size_t at = 0;
+    V hit{0, 0};
+    for (size_t k = 0; k < b.x.size(); ++k) {
+      if ((in.x * b.dy[k] - in.y * b.dx[k]) * b.round <= 0)
+        continue;
+      const double t = clamp(((p.x - b.x[k]) * b.dx[k] + (p.y - b.y[k]) * b.dy[k]) * b.r2[k], 0., 1.);
+      const V q{b.x[k] + t * b.dx[k], b.y[k] + t * b.dy[k]};
+      if (const double g = norm2(p - q); g < least)
+        least = g, at = k, hit = q;
+    }
+    if (least >= (inside ? inf : 1e-4))
+      return false;
+    const V normal = V{b.dy[at], -b.dx[at]} * (b.round * sqrt(b.r2[at]));
+    if (least < 1e-4)
+      add(i, j, normal, aim - (p - hit).x * normal.x - (p - hit).y * normal.y);
+    else
+      add(i, j, (hit - p) * (1 / sqrt(least)), aim + sqrt(least));
+    return true;
+  }
   // The points of i near or inside of j, in the frame of j.
   void nearest(int i, int j, double pad) {
     const Outline &a = shape(i), &b = shape(j);
@@ -154,8 +182,8 @@ struct Fit {
       for (auto *q : {&nx, &ny, &ndx, &ndy, &nr, &sx, &sy, &se, &ss})
         q->resize(n);
     int nears = -1, sides = 0;
-    for (auto q : a.pts) {
-      const V p = q + d;
+    for (size_t at = 0; at < a.pts.size(); ++at) {
+      const V p = a.pts[at] + d;
       if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1)
         continue;
       if (nears < 0) {
@@ -181,7 +209,11 @@ struct Fit {
         // Deep inside, the nearest edge may be anywhere.
         dist = closest(b.x.data(), b.y.data(), b.dx.data(), b.dy.data(), b.r2.data(), n, p, out, b.round);
       }
-      const double far = sqrt(dist) * (inside ? -1. : 1.);
+      // A corner that went in through an edge has its piece on the outer side of that edge. The closest
+      // edge alone can be the wrong one, the top of two pieces side by side at the end of the cloth.
+      if ((inside || dist < 1e-4) && way(b, p, a.in[at], inside, i, j))
+        continue;
+      const double far = sqrt(max(dist, 1e-18)) * (inside ? -1. : 1.);
       add(i, j, dist > 1e-12 ? out * (1 / far) : out, aim - far);
     }
   }
