@@ -223,31 +223,76 @@ class Way:
         return "\n".join(lines) + "\n"
 
     def read(self, items):
-        """The poses of a finished marker of the same kits, locks first. None when it is
-        not a marker of this way. The kits may have other names here."""
-        held, rest = [], list(items)
-        for pin, lock in zip(self.pins, self.locks, strict=True):
-            same = lambda p: all(p[k] == lock[k] for k in ("set_id", "size", "piece_id"))
-            i = next((i for i, p in enumerate(rest) if same(p)), None)
-            if i is None:
-                return None
-            rest.pop(i)
-            held.append(pin)
+        """The poses of `items`, a marker of the same kits, locks first. Pieces that are
+        missing, turned against the rules or in the way of another one go behind all
+        others, so that a marker changed by hand is a start too. None when most of it is
+        of no use."""
+        rest, left = list(items), self.count - Counter(t for t, *_ in self.pins)
+        name = lambda p: (p["set_id"], p["size"], p["piece_id"])
+        for lock in self.locks:  # a kit may have more copies: the nearest one is meant
+            v = np.array(lock["vertices"], float)
+            far = {
+                i: np.abs(np.array(p["vertices"], float) - v).max()
+                for i, p in enumerate(rest)
+                if name(p) == name(lock)
+            }
+            if far:
+                rest.pop(min(far, key=far.get))
         index = defaultdict(list)
         for t, (name, size, v, turn) in enumerate(self.types):
             index[name, size].append((t, v, turn))
-        poses = []
+        poses = list(self.pins)
         for p in rest:
             for t, v, turn in index[p["piece_id"], p["size"]]:
                 angle = pose(v, p["vertices"])
-                if angle == 0 or (angle == 180 and turn):
+                if left[t] and (angle == 0 or (angle == 180 and turn)):
                     move = np.array(p["vertices"], float) - (-1 if angle else 1) * v
                     x, y = (move.max(0) + move.min(0)) / 2
                     poses.append((t, int(angle == 180), float(x), float(y)))
+                    left[t] -= 1
                     break
-            else:
-                return None
-        return held + poses
+        poses = self.untangle(poses)
+        if 2 * len(poses) < self.count.total():
+            return None
+        return poses + self.behind(poses)
+
+    def outline(self, pose):
+        t, half, x, y = pose
+        return (-1 if half else 1) * self.types[t][2] + (x, y)
+
+    def untangle(self, poses):
+        """`poses` without the free pieces that leave the cloth or lie on another one."""
+        held, placed = len(self.pins), [self.outline(p) for p in poses]
+        out = {
+            i
+            for i, v in enumerate(placed[held:], held)
+            if v[:, 1].min() < -TOL
+            or v[:, 1].max() > self.width + TOL
+            or (held and v[:, 0].min() < -TOL)
+        }
+        shapes = [sh.Polygon(v) for v in placed]
+        pairs = overlaps(shapes)
+        while True:  # the piece with the most trouble first, the smaller one of a pair
+            trouble = Counter(
+                i for p in pairs if not out.intersection(p) for i in p if i >= held
+            )
+            if not trouble:
+                return [p for i, p in enumerate(poses) if i not in out]
+            out.add(max(trouble, key=lambda i: (trouble[i], -shapes[i].area)))
+
+    def behind(self, poses):
+        """The pieces that `poses` lacks, in columns behind it."""
+        lacks = self.count - Counter(t for t, *_ in poses)
+        size = lambda t: np.ptp(self.types[t][2], axis=0)
+        x = max((self.outline(p)[:, 0].max() for p in poses), default=0.0)
+        y, wide, out = np.inf, 0.0, []
+        for t in sorted(lacks.elements(), key=lambda t: -size(t)[0]):
+            low, (w, h) = self.types[t][2].min(0), size(t)
+            if y + h > self.width:
+                x, y, wide = x + wide, 0.0, w + TOL
+            out.append((t, 0, float(x - low[0]), float(y - low[1])))
+            y += h + TOL
+        return out
 
     def layout(self, poses):
         """(placements, poses) moved to x = 0, or None when pieces are missing."""
@@ -324,7 +369,7 @@ def kit_choices(sets, held):
 
 def make_ways(data, sets, mode, angles, locks, start=()):
     """The problems worth trying, the most promising first. ValueError or KeyError when
-    the locked pieces fit none of them. The kits of `start`, a finished marker, keep
+    the locked pieces fit none of them. The kits of `start`, an earlier marker, keep
     their direction."""
     if mode == "one_way":
         return [Way(data, sets, locks, lambda sid, name: 0)]
@@ -338,9 +383,11 @@ def make_ways(data, sets, mode, angles, locks, start=()):
             raise ValueError("Một bộ có mảnh khóa ngược chiều nhau.")
     choices = kit_choices(sets, held)
     if start:
-        angle = {p["set_id"]: p for p in start}
-        angle = {s: pose(shape[p["piece_id"], p["size"]], p["vertices"]) for s, p in angle.items()}
-        choices = [{s for s, a in angle.items() if a == 180}]
+        votes = defaultdict(int)  # a piece turned by hand does not turn its kit
+        for p in start:
+            v = shape.get((p["piece_id"], p["size"]))
+            votes[p["set_id"]] += {0: -1, 180: 1}.get(v and pose(v, p["vertices"]), 0)
+        choices = [{s for s in sets if held.get(s, 180 * (votes[s] > 0)) == 180}]
     return [
         Way(data, sets, locks, lambda sid, name, turned=turned: 180 * (sid in turned))
         for turned in choices
@@ -616,7 +663,8 @@ def nest_marker(
     cancel=None,
     start=None,
 ):
-    """`start`: a valid marker of the same kits to go on from, instead of a new one."""
+    """`start`: a marker of the same kits to go on from, instead of a new one. It may be
+    one that the user has changed by hand."""
     begin = time.monotonic()
     compiler = build_behind()
     cancel, angles, locks = cancel or (lambda: False), angles or {}, list(locks)
