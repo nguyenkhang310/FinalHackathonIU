@@ -173,8 +173,10 @@ struct Fit {
     const Outline &a = shape(i), &b = shape(j);
     const V d = v[i].c - v[j].c;
     const int n = b.x.size();
-    const double x0 = max(d.x - a.w, -b.w - pad), x1 = min(d.x + a.w, b.w + pad);
-    const double y0 = max(d.y - a.h, -b.h - pad), y1 = min(d.y + a.h, b.h + pad);
+    // The outermost corners lie on the box, rounding must not put them outside.
+    const double w = a.w + 1e-6, h = a.h + 1e-6;
+    const double x0 = max(d.x - w, -b.w - pad), x1 = min(d.x + w, b.w + pad);
+    const double y0 = max(d.y - h, -b.h - pad), y1 = min(d.y + h, b.h + pad);
     // The parity test needs the edges to the right of the common region, the distance
     // test the edges within the pad.
     static thread_local Vec nx, ny, ndx, ndy, nr, sx, sy, se, ss;
