@@ -1,9 +1,9 @@
-// Local repair of one draft on the strip raster, inside Solver after LaneSearch. A wall stands
-// 10 mm before the end of the draft and the pieces beyond it wait outside. Each step takes the
-// pieces out of a small window and puts them back together with the waiting ones. Nothing else
-// moves, so a gain of a few mm is not lost in the noise of a complete new fill.
+// Local repair of one layout on the strip raster, inside Solver. A wall stands 10 mm before the end
+// of the layout and the pieces beyond it wait outside. Each step takes the pieces out of a small
+// window and puts them back together with the waiting ones. Nothing else moves, so a gain of a few
+// mm is not lost in the noise of a complete new fill. Locked pieces never leave their place.
 struct Patch {
-  // One rotation of a type with an order of its strips that finds a collision early, and the
+  // One direction of a type with an order of its strips that finds a collision early, and the
   // first and last strip of the piece in some columns.
   struct Turn {
     static constexpr int columns = 8;
@@ -37,38 +37,29 @@ struct Patch {
           add(j);
     }
   };
-  // Shared by all drafts of a search. A strip may hide the corners of a piece between two chords.
-  // How much is right differs from draft to draft, so there are several stocks.
+  // The directions of every type on the raster. A strip may hide the corners of a piece between two
+  // chords. How much is right differs from layout to layout, so there are several stocks.
   struct Stock {
-    vector<vector<Turn>> plain, tilted;
-    vector<double> area;
-    double slack;
+    vector<vector<Turn>> plain;
+    vector<double> area, wider; // a piece that already stands is wider by this much, mostly smaller
     static void shrink(Profile &f, double give) {
       for (int j = 0; j < f.size(); ++j) {
         const double d = min(give, .25 * (f.r[j] - f.l[j]));
         f.l[j] += d, f.r[j] -= d;
       }
     }
-    Stock(const LaneSearch &z, double hide, double give = 0) : slack(hide) {
-      for (size_t i = 0; i < z.s.shapes.size(); ++i) {
-        const Shape &s = z.s.shapes[i];
-        auto copy = [&](const vector<Item> &from) {
-          vector<Turn> to;
-          for (auto &q : from) {
-            Profile f = q.p;
-            if (slack != z.slack && from.size() > 1) {
-              f = Profile(int(i), s, q.p.a, false, 0, false, true);
-              if (!f.size() || f.size() > H)
-                continue;
-              sampleChords(f, s, slack);
-            }
-            shrink(f, give);
-            to.emplace_back(f);
-          }
-          return to;
-        };
-        plain.push_back(copy(z.s.singles[i])), tilted.push_back(copy(z.extra[i]));
-        area.push_back(s.area);
+    // A piece hides `slack` at the ends of its chords, or it is smaller by `give` on both sides.
+    Stock(const Solver &z, double slack, double give) {
+      for (size_t i = 0; i < z.shapes.size(); ++i) {
+        const Shape &s = z.shapes[i];
+        plain.emplace_back(), area.push_back(s.area), wider.push_back(-give - hidden(s, slack));
+        for (int a = 0; a <= int(s.turn); ++a) {
+          Profile f(int(i), s, a);
+          sampleChords(f, s, slack);
+          shrink(f, give);
+          if (f.size() <= H)
+            plain.back().emplace_back(f);
+        }
       }
     }
   };
@@ -93,14 +84,15 @@ struct Patch {
   };
   static constexpr double advance = 10; // mm to win per attempt
   static constexpr int patience = 4000; // steps per attempt
+  const Solver &z;
   const Stock &stock;
+  const int locked;
   mt19937 rng;
   double wall = 0;
   vector<vector<Interval>> strip; // pieces per strip
   vector<vector<Gap>> room;       // free parts of the strips around the window
   vector<Piece> all, last;        // now, and at the last complete state
-  deque<Profile> own;             // lane pieces that start between two strips
-  vector<vector<Turn>> lattice;   // rotations that the lanes of this draft use, with both ends
+  deque<Profile> own;             // pieces that stand anywhere, not on the raster
   // Free cells of the opened part, one column of bits per 4 mm with 64 empty strips at both ends.
   static constexpr double cell = 4;
   const int words = H / 64 + 3;
@@ -112,130 +104,37 @@ struct Patch {
   int blocker = 0;    // strip that stopped the piece last time, it often stops the next row too
   int age = 0;
 
-  Patch(LaneSearch &z, const Stock &types, const Branch &b, unsigned seed)
-      : stock(types), rng(seed), strip(H), room(H), lattice(types.area.size()), partL(H), partR(H), partP(H) {
-    for (size_t i = 0; i < b.laid; ++i)
-      for (double turn : {0., pi}) {
-        const Pose &p = b.plan.poses[i];
-        auto same = [&](const Turn &t) { return abs(remainder(t.f.a - p.a - turn, 2 * pi)) < .004; };
-        auto &set = lattice[p.id];
-        auto &plain = stock.plain[p.id];
-        if (any_of(set.begin(), set.end(), same) || any_of(plain.begin(), plain.end(), same))
-          continue;
-        Profile f(p.id, z.s.shapes[p.id], p.a + turn, false, 0, false, true);
-        if (!f.size() || f.size() > H)
-          continue;
-        sampleChords(f, z.s.shapes[p.id], types.slack);
-        set.emplace_back(f);
-      }
-    for (auto &p : b.plan.poses) {
-      Piece q;
-      q.id = p.id;
-      const Profile base(p.id, z.s.shapes[p.id], p.a, false);
-      const double at = (p.y + R - base.y) / dy;
-      int row = int(floor(at + 1e-4)), sub = int(lround(8 * (at - row)));
-      if (sub == 8)
-        ++row, sub = 0;
-      if (!sub && all.size() >= b.laid)
-        for (auto *set : {&stock.plain[p.id], &stock.tilted[p.id]})
-          for (auto &t : *set)
-            if (abs(t.f.a - p.a) < 1e-9)
-              q.f = &t.f;
-      if (!q.f) {
-        own.push_back(z.marks(p.id, p.a, sub));
-        q.f = &own.back();
-      }
-      q.row = clamp(row, 0, max(0, H - q.f->size())), q.x = p.x + R - q.f->x;
-      q.lane = all.size() < b.laid;
-      all.push_back(q);
-    }
-    for (size_t i = 0; i < all.size(); ++i)
-      put(i);
-    begin();
-  }
-  // A layout with its true positions. Every piece is smaller by half the tolerance on each side.
-  Patch(const LaneSearch &z, const Stock &types, const vector<Pose> &poses, size_t laid, double tol, unsigned seed)
-      : stock(types), rng(seed), wall(L), strip(H), room(H), lattice(types.area.size()), partL(H), partR(H), partP(H) {
-    for (size_t i = 0; i < min(laid, poses.size()); ++i)
-      for (double turn : {0., pi}) {
-        const Pose &p = poses[i];
-        auto same = [&](const Turn &t) { return abs(remainder(t.f.a - p.a - turn, 2 * pi)) < .02; };
-        auto &set = lattice[p.id];
-        auto &plain = stock.plain[p.id];
-        if (set.size() > 7 || any_of(set.begin(), set.end(), same) || any_of(plain.begin(), plain.end(), same))
-          continue;
-        Profile f(p.id, z.s.shapes[p.id], p.a + turn, true);
-        if (!f.size() || f.size() > H)
-          continue;
-        sampleChords(f, z.s.shapes[p.id], 0);
-        Stock::shrink(f, tol / 2);
-        set.emplace_back(f);
-      }
+  // The first pieces of a draft belong to lanes.
+  Patch(const Solver &solver, const Stock &types, const vector<Pose> &poses, size_t laid, unsigned seed)
+      : z(solver), stock(types), locked(z.locked.size()), rng(seed), wall(L), strip(H), room(H), partL(H), partR(H), partP(H) {
     for (size_t i = 0; i < poses.size(); ++i) {
       Piece q;
       q.id = poses[i].id, q.lane = i < laid;
-      all.push_back(q);
-      stand(int(i), z.s.shapes[q.id], poses[i], R - tol / 2);
+      all.push_back(q), own.emplace_back(q.id, z.shapes[q.id], 0);
+      if (poses[i].x > -inf)
+        stand(int(i), poses[i]);
     }
   }
   Patch(const Patch &) = delete; // pieces point into own
-  // Put a piece where it really stands, cut at the middle of the strips and wider by some mm.
-  void stand(int i, const Shape &s, const Pose &p, double wider) {
+  // Put a piece where it really stands, cut at the middle of the strips.
+  void stand(int i, const Pose &p) {
     auto &q = all[i];
     if (q.in)
       take(i);
-    Profile f = slice(q.id, s, p, wider, q.row);
-    if (size_t(i) < own.size())
-      own[i] = std::move(f);
-    else
-      own.push_back(std::move(f));
-    q.f = &own[i], q.x = p.x + R - q.f->x;
+    const Shape &s = z.shapes[q.id];
+    Profile &f = own[i];
+    const double wider = stock.wider[q.id];
+    q.row = clamp(int(ceil((p.y - s.h / 2 - wider) / dy - .5)), 0, H - 1);
+    const int end = clamp(int(floor((p.y + s.h / 2 + wider) / dy - .5)), q.row, H - 1);
+    f.a = p.a, f.x = s.w / 2, f.y = p.y - q.row * dy;
+    chords(s, p.a, f.x, f.y, end - q.row + 1, wider, f.l, f.r);
+    q.f = &f, q.x = p.x - f.x;
     put(i);
-  }
-  static Profile slice(int id, const Shape &s, const Pose &p, double wider, int &row) {
-    Profile f(id, s, p.a, true);
-    const double c = cos(p.a), b = sin(p.a), up = p.y + R;
-    auto rot = [&](Point q) { return Point{c * q.x - b * q.y + f.x, b * q.x + c * q.y + up}; };
-    double y0 = inf, y1 = -inf;
-    for (auto v : s.v) {
-      const double y = rot(v).y;
-      y0 = min(y0, y), y1 = max(y1, y);
-    }
-    row = clamp(int(ceil((y0 - wider) / dy - .5)), 0, H - 1);
-    const int last = clamp(int(floor((y1 + wider) / dy - .5)), row, H - 1), n = last - row + 1;
-    f.l.assign(n, inf), f.r.assign(n, -inf);
-    auto prev = rot(s.v.back());
-    for (auto v : s.v) {
-      auto q = rot(v);
-      if (q.y != prev.y) {
-        const int a1 = max(row, int(ceil(min(q.y, prev.y) / dy - .5))), a2 = min(last, int(floor(max(q.y, prev.y) / dy - .5)));
-        const double slope = (q.x - prev.x) / (q.y - prev.y), t = wider * min(2., sqrt(1 + slope * slope));
-        for (int j = a1; j <= a2; ++j) {
-          const double x = q.x + slope * ((j + .5) * dy - q.y);
-          f.l[j - row] = min(f.l[j - row], x - t), f.r[j - row] = max(f.r[j - row], x + t);
-        }
-      }
-      prev = q;
-    }
-    // Strips just outside the outline get the width of the next one.
-    int good = -1;
-    for (int j = 0; j < n && good < 0; ++j)
-      if (f.l[j] < f.r[j])
-        good = j;
-    for (int j = 0; j < n; ++j)
-      if (f.l[j] < f.r[j])
-        good = j;
-      else if (good >= 0)
-        f.l[j] = f.l[good], f.r[j] = f.r[good];
-      else
-        f.l[j] = 0, f.r[j] = f.w;
-    f.y = up - row * dy;
-    return f;
   }
 
   Pose pose(int i) const {
     const auto &q = all[i];
-    return {q.id, q.f->a, q.x + q.f->x - R, q.row * dy + q.f->y - R};
+    return {q.id, q.f->a, q.x + q.f->x, q.row * dy + q.f->y};
   }
   double far() const {
     double x = 0;
@@ -426,18 +325,6 @@ struct Patch {
     };
     for (auto &q : stock.plain[id])
       look(q);
-    auto some = [&](const vector<Turn> &set, int most) {
-      for (int t = 0; t < most; ++t)
-        look(set[rng() % set.size()]);
-    };
-    if (auto &set = stock.tilted[id]; !set.empty())
-      some(set, 3);
-    // A piece from a lane fits best beside that lane with the same rotation.
-    if (auto &set = lattice[id]; set.size() > 4)
-      some(set, 4);
-    else
-      for (auto &q : set)
-        look(q);
     return best;
   }
   // One joint void is worth more than many slivers. Counts the gaps between lo and hi.
@@ -482,7 +369,7 @@ struct Patch {
     const auto [cx, cy] = gap(6); // more often a large void
     const double wx = 40 + rng() % 220, wy = (40 + rng() % 220) / dy;
     const bool lanes = rng() % 10 < 3; // pieces of a lattice rarely find a better place
-    for (size_t i = 0; i < all.size(); ++i) {
+    for (size_t i = locked; i < all.size(); ++i) {
       auto &q = all[i];
       if (q.in && (lanes || !q.lane) && abs(q.x + q.f->w / 2 - cx) < wx &&
           abs(q.row + q.f->size() / 2 - cy) < wy)
@@ -512,9 +399,8 @@ struct Patch {
     for (int i : todo) {
       const int id = all[i].id;
       turns.push_back({-stock.area[id] * exp(noise * (rng() % 2001) / 1000.), i});
-      for (auto *set : initializer_list<const vector<Turn> *>{&stock.plain[id], &stock.tilted[id], &lattice[id]})
-        for (auto &t : *set)
-          longest = max(longest, t.f.w), tallest = max(tallest, t.f.size());
+      for (auto &t : stock.plain[id])
+        longest = max(longest, t.f.w), tallest = max(tallest, t.f.size());
     }
     sort(turns.begin(), turns.end());
     const double loose0 = voids(y0 - 60, y1 + 60, x0 - 60, x1 + longest);
@@ -555,9 +441,8 @@ struct Patch {
     for (int i : gone) {
       const int id = all[i].id;
       turns.push_back({-stock.area[id] * exp(noise * (rng() % 2001) / 1000.), i});
-      for (auto *set : initializer_list<const vector<Turn> *>{&stock.plain[id], &stock.tilted[id], &lattice[id]})
-        for (auto &t : *set)
-          longest = max(longest, t.f.w), tallest = max(tallest, t.f.size() * dy);
+      for (auto &t : stock.plain[id])
+        longest = max(longest, t.f.w), tallest = max(tallest, t.f.size() * dy);
     }
     sort(turns.begin(), turns.end());
     const bool leftmost = rng() % 3 == 0;
@@ -590,11 +475,11 @@ struct Patch {
     }
     return true;
   }
-  // Move the wall in from a complete state.
+  // Move the wall in from a complete state. It never cuts a locked piece.
   void begin() {
     last = all, age = 0;
-    wall = far() - advance;
-    for (size_t i = 0; i < all.size(); ++i)
+    wall = max(far() - advance, z.reach);
+    for (size_t i = locked; i < all.size(); ++i)
       if (all[i].in && all[i].x + all[i].f->w > wall + 1e-6)
         take(i);
   }
@@ -615,26 +500,26 @@ struct Patch {
     }
     return false;
   }
-  Branch branch(int target) const {
-    Branch b;
-    b.rows.resize(H);
-    b.starts.assign(H + 1, -1), b.ends.assign(H + 1, -1);
-    b.plan.n = target;
-    for (int j = 0; j < H; ++j)
-      for (auto &i : strip[j])
-        b.rows[j].mark(i.l, i.r);
-    for (bool lane : {true, false}) { // what is left of the lanes comes first
-      for (size_t i = 0; i < all.size(); ++i) {
-        const auto &q = all[i];
-        if (!q.in || q.lane != lane)
+  // Place the missing pieces, the largest first, as far left as they fit. True when all are in.
+  bool complete() {
+    open(0, H, 0, wall);
+    for (int id : z.order)
+      for (size_t i = locked; i < all.size(); ++i) {
+        auto &q = all[i];
+        if (q.in || q.id != id)
           continue;
-        b.starts[q.row] = b.ends[q.row + q.f->size()] = q.id;
-        b.plan.poses.push_back(pose(int(i)));
-        b.plan.used = max(b.plan.used, q.x + q.f->w);
+        const Spot p = search(id, 0, wall, 0, H, true);
+        if (!p.f)
+          return false;
+        q.f = p.f, q.row = p.row, q.x = p.x;
+        put(int(i)), close(q);
       }
-      if (lane)
-        b.laid = b.plan.poses.size();
-    }
-    return b;
+    return true;
+  }
+  vector<Pose> poses() const {
+    vector<Pose> v;
+    for (size_t i = 0; i < all.size(); ++i)
+      v.push_back(pose(int(i)));
+    return v;
   }
 };
