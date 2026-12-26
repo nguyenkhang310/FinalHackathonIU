@@ -479,12 +479,13 @@ struct Skeleton {
     for (int i : small)
       search.insert(i);
   }
-  void run() {
+  // Seconds for the large pieces, and as many again for the small ones.
+  void run(double seconds) {
     const auto now = Clock::now();
     const double left = chrono::duration<double>(deadline - now).count();
     if (left < 4 || large.size() < 4 || race.done()) // the tables alone take up to a second
       return;
-    const auto half = chrono::microseconds(int64_t(1e6 * .15 * left));
+    const auto half = chrono::microseconds(int64_t(1e6 * min(seconds, .5 * left)));
     const vector<Try> cores = pack(now + half);
     const auto until = now + 2 * half;
     vector<Pose> v = race.top;

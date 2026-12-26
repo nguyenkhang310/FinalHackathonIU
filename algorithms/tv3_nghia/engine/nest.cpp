@@ -142,7 +142,13 @@ void solve(Solver &s, const vector<vector<Pose>> &starts, double limit, unsigned
     race.begin();
   if (race.top.empty())
     return;
-  Skeleton(race, seed).run();
+  // The large pieces take 15% of the time, and nothing shorter shows up until then. With a lot of time
+  // a quick round goes first.
+  Skeleton skeleton(race, seed);
+  double pack = .15 * chrono::duration<double>(deadline - Clock::now()).count();
+  if (pack > 4)
+    skeleton.run(2), pack -= 2;
+  skeleton.run(pack);
   race.run();
 }
 // Input, mm: W limit seconds seed style | K, then count turn m x1 y1 .. xm ym per type | P locked
