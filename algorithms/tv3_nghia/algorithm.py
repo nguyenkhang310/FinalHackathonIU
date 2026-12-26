@@ -76,22 +76,21 @@ def compile_one(name):
     # source can also come from a machine whose clock is ahead.
     stamp = max(time.time(), newest(SOURCES[name]))
     with tempfile.TemporaryDirectory(dir=CACHE) as box:
-        made, words = Path(box) / name, ""
+        made = Path(box) / name
         for extra in (["-march=native"], []):
             line = ["c++", *FLAGS, *extra, str(SOURCES[name]), "-o", str(made)]
             try:
                 done = subprocess.run(line, capture_output=True, text=True)
-            except OSError as e:
-                words = str(e)
-                break
-            words = done.stderr
+            except OSError as e:  # no compiler: look for one again next time
+                print(f"tv3_nghia: không chạy được c++: {e}", file=sys.stderr)
+                return
             if done.returncode == 0:
                 os.utime(made, (stamp, stamp))
                 made.replace(program)  # other processes see the old file or the new one
                 log.unlink(missing_ok=True)
                 return
     program.unlink(missing_ok=True)
-    log.write_text(words, encoding="utf-8")
+    log.write_text(done.stderr, encoding="utf-8")
     os.utime(log, (stamp, stamp))
     print(f"tv3_nghia: không biên dịch được {name}, xem {log}", file=sys.stderr)
 
@@ -259,7 +258,7 @@ class Run:
     def __init__(self, name, program, way, text, inbox):
         self.name, self.way, self.began = name, way, time.monotonic()
         self.length = way.best[0] if way.best else float("inf")
-        self.invalid, self.useful = 0, False
+        self.invalid, self.useful, self.poses = 0, False, None
         # A file cannot block the way a pipe does when the program is slow to read.
         with tempfile.TemporaryFile("w+") as f:
             f.write(text)
@@ -294,6 +293,7 @@ class Run:
                     )
                     for _ in range(n)
                 ]
+                self.poses = poses
                 inbox.put((self, length, poses))
         except (ValueError, StopIteration, OSError):
             pass  # rubbish, or killed in the middle of a layout
@@ -329,15 +329,19 @@ class Race:
             return best
         return way
 
-    def launch(self, worker, name, way):
+    def launch(self, worker, name, way, poses=None):
+        """Start a program from `poses`, or else from the best layout of its way."""
         left = self.end - time.monotonic()
         if name == "place" and "nest" in self.tools:
             left = min(left, 2 * self.opening)
         self.seed += 1
-        layouts = [way.best[1]] if way.best else []
+        if not poses and way.best:
+            poses = way.best[1]
         # A layout longer than the table is still a good start for `nest`.
         limit = 0 if name == "place" else self.limit
-        text = way.text(limit, round(left, 3), self.seed, worker, layouts)
+        text = way.text(
+            limit, round(left, 3), self.seed, worker, [poses] if poses else []
+        )
         try:
             self.runs[worker] = Run(name, self.tools[name], way, text, self.inbox)
         except OSError:
@@ -363,13 +367,17 @@ class Race:
         self.runs.pop(worker).stop()
 
     def close_openings(self, now):
-        """`nest` takes over once `place` had its time and there is a layout."""
+        """`nest` takes over once `place` had its time and there is a layout. Every
+        worker goes on from its own one, so that they do not all search in one place."""
         if "nest" not in self.tools or now < self.place_end:
             return
         late = now > self.place_end + self.opening
         for worker, run in list(self.runs.items()):
             if run.name == "place" and (late or run.way.best):
                 self.close(worker)
+                way = self.choose_way(worker)
+                own = way is run.way and run.poses and self.judge(way, run.poses)
+                self.launch(worker, "nest", way, run.poses if own else None)
 
     def restart_worst(self, now):
         if not self.restarts or now < self.restarts[0]:
