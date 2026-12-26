@@ -62,7 +62,7 @@ export const Cut = memo(function Cut({
   still,
   text: told = "full",
 }: Props) {
-  const [fill, ink] = tint[item.size],
+  const [fill, ink] = tint(item.size),
     at = spot(item.vertices);
   const text =
     told === "none" ? null : label(item, at, most, least, told === "short");

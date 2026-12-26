@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
-from .data import MODES, SIZES, DataError, kit_areas, load, need
+from .data import MODES, DataError, in_order, kit_areas, load, need
 from .metrics import metrics
 from .nest import algorithm, build, goes_on, planner, run
 from .plan import MAX_LAYERS, MAX_SETS, candidates, make_plans
@@ -296,11 +296,11 @@ def nudge(data, items, index, settings, slide=False):
 
 
 def key_of(ratio):
-    return tuple(ratio.get(s, 0) for s in SIZES)
+    return tuple((s, ratio[s]) for s in in_order(ratio) if ratio[s])
 
 
 def named(ratio):
-    return " ".join(f"{s}{ratio[s]}" for s in SIZES if ratio.get(s))
+    return " ".join(f"{s}{ratio[s]}" for s in in_order(ratio) if ratio[s])
 
 
 def prepare():
@@ -442,6 +442,8 @@ def solve_plan(data, settings, seconds, tell, cancel):
         rest = dict(seconds=left, count=PLANS, cancel=cancel)
         found = own(data, watched, limits, **rest, **rules)
         plans = [p for p in found if not p["errors"]]
+        if not plans and cancel():  # stopped early, core.plan still makes one whole
+            plans = attempt(limits, 1)
     else:
         plans = attempt(limits, left)
     asked = dict(limits)

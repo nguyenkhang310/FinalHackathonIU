@@ -8,7 +8,7 @@ import pytest
 from core import start
 from core.bench import ratio_for
 from core.check import check_marker, validate
-from core.data import FINAL, DataError, load
+from core.data import FINAL, DataError, in_order, load
 from core.metrics import metrics
 from core.nest import MEMBERS, algorithm, run
 from core.plan import SMALL, candidates, make_plans, split
@@ -295,3 +295,67 @@ def test_whole_order():
     assert len(plans) >= 3 and all(p["errors"] == [] for p in plans)
     assert plans[0]["metrics"]["fabric"] == min(p["metrics"]["fabric"] for p in plans)
     assert max(n for m in plans[0]["result"]["markers"] for n in m["spreads"]) <= 6
+
+
+def many(names, quantity=lambda i: 5 * (4 + i % 9)):
+    """An order of these sizes, every one a little larger than the one before."""
+    shape = [[0, 0], [620, 0], [600, 260], [330, 300], [0, 240]]
+    pieces = [
+        dict(
+            id=name,
+            size=s,
+            quantity=2,
+            vertices=[
+                [x * k * (1 + 0.03 * i), y * k * (1 + 0.03 * i)] for x, y in shape
+            ],
+        )
+        for i, s in enumerate(names)
+        for name, k in (("than", 1), ("tay", 0.45))
+    ]
+    return dict(
+        W=1500, order={s: quantity(i) for i, s in enumerate(names)}, pieces=pieces
+    )
+
+
+def test_sizes_have_an_order():
+    mixed = ["XL", "38", "S", "4XL", "36", "M", "2XL", "L", "XS", "Kids", "2XS"]
+    rise = ["2XS", "XS", "S", "M", "L", "XL", "2XL", "4XL", "36", "38", "Kids"]
+    assert in_order(mixed) == rise
+    assert list(load(many(mixed))["order"]) == rise
+
+
+def test_sizes_written_as_numbers():
+    data = many(["36", "38"])
+    for p in data["pieces"]:
+        p["size"] = int(p["size"])
+    assert {p["size"] for p in load(data)["pieces"]} == {"36", "38"}
+
+
+@pytest.mark.parametrize("n", [5, 8, 12])
+@pytest.mark.parametrize("limits", [{}, {"max_sets": 5}, {"max_length": 4000}])
+def test_plans_for_many_sizes(n, limits):
+    odd = lambda i: 11 + 37 * (i + 1) % 200
+    data = load(many([str(30 + i) for i in range(n)], odd))
+    plans = candidates(data, limits)
+    assert len(plans) == 3
+    for plan in plans:
+        for s, q in data["order"].items():
+            assert sum(r.get(s, 0) * n for r, n in plan) == q
+        most = limits.get("max_sets", 12)
+        assert all(0 < sum(r.values()) <= most for r, _ in plan)
+
+
+def test_eight_sizes_from_file_to_result():
+    data = load(many(["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"]))
+    plans = make_plans(data, algorithm("start"), mode="kit_one_way", seconds=8)
+    assert len(plans) >= 3
+    assert not any(p["errors"] for p in plans)
+
+
+@pytest.mark.parametrize("after", [0, 1.5])
+def test_a_stopped_plan_is_still_whole(after):
+    data, begin = load(many(["S", "M", "L", "XL", "2XL"])), time.monotonic()
+    stop = lambda: time.monotonic() - begin > after
+    plans = make_plans(data, algorithm("start"), seconds=300, cancel=stop)
+    assert plans and not plans[0]["errors"]
+    assert time.monotonic() - begin < 25

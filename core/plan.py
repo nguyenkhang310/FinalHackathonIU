@@ -6,16 +6,20 @@ several times. All plans are nested for a while, then the best one gets the time
 
 import itertools
 import math
+import random
 import time
 
 from .check import validate
-from .data import SIZES, kit_areas
+from .data import kit_areas
 from .metrics import metrics
 from .nest import run
 
 MAX_SETS = 12  # proposed kits on a marker when the user gives none
 SMALL = 8  # the same for plans of small markers, which nest better in the same time
 LISTING = 0.8  # seconds to look for plans of small markers
+FEW = 4  # sizes: with more, the plans are looked for from their layers
+LEFT = 2.0  # seconds for each marker still missing when the user stops
+STATES = 1000  # numbers of kits to go on with, when there are too many
 TRIAL = 0.45  # share of the time to compare the plans
 MAX_LAYERS = 80  # proposed layers on a spread when the user gives none
 
@@ -78,11 +82,11 @@ def estimate(plan, area, slope=0.0045):
 
 
 def tidy(plan):
-    """Without empty sizes, and equal markers as one."""
+    """Without empty sizes and markers, and equal markers as one."""
     layers = {}
     for ratio, n in plan:
-        key = tuple((s, k) for s, k in ratio.items() if k)
-        layers[key] = layers.get(key, 0) + n
+        if key := tuple((s, k) for s, k in ratio.items() if k):
+            layers[key] = layers.get(key, 0) + n
     return [(dict(key), n) for key, n in layers.items()]
 
 
@@ -125,11 +129,85 @@ def small_markers(order, area, most, count):
     return [p for _, p in sorted(best.values(), key=lambda t: t[0])[:count]]
 
 
+def shares(quantity, layers, most, known):
+    """All ways to cut `quantity` of a size: its kits on a marker of each `layers`."""
+    if len(layers) == 1:
+        kits, rest = divmod(quantity, layers[0])
+        return [(kits,)] if not rest and kits <= most else []
+    key = quantity, layers
+    if key not in known:
+        known[key] = [
+            (kits, *others)
+            for kits in range(min(most, quantity // layers[0]), -1, -1)
+            for others in shares(quantity - kits * layers[0], layers[1:], most, known)
+        ]
+    return known[key]
+
+
+def fill(order, area, layers, most, slope, dice):
+    """(cloth, plan) with one marker for each of `layers`, None when there is none.
+
+    The sizes only share the room on the markers. So they are added one by one, and of
+    all ways to the same numbers of kits one is enough."""
+    known, ways = {}, []
+    for s, q in order.items():
+        ways.append((s, shares(q, layers, most, known)))
+        if not ways[-1][1]:
+            return None
+    states = {(0,) * len(layers): ()}
+    for s, some in sorted(ways, key=lambda w: len(w[1])):
+        if len(states) > STATES:
+            states = dict(dice.sample(list(states.items()), STATES))
+        states = {
+            kits: (*path, (s, way))
+            for before, path in states.items()
+            for way in some
+            if max(kits := tuple(map(int.__add__, before, way))) <= most
+        }
+    plans = (
+        tidy([({s: way[i] for s, way in path}, n) for i, n in enumerate(layers)])
+        for path in states.values()
+    )
+    costs = ((estimate(p, area, slope) * (1 + 0.0005 * len(p)), p) for p in plans)
+    return min(costs, key=lambda c: c[0], default=None)
+
+
+def many_sizes(order, area, most, count, slope=0.0045):
+    """Plans for an order of many sizes. Trying every marker takes too long then, but
+    once the layers are chosen, each size is a small sum of its own."""
+    end, dice = time.monotonic() + LISTING, random.Random(1)
+    step, high = math.gcd(*order.values()), max(order.values())
+    total, best, turn = sum(order.values()), {}, 0
+    while time.monotonic() < end:
+        turn += 1
+        some = range(3 + turn % 3)  # markers
+        layers = {
+            step * max(1, int(high / step * dice.random() ** (1 + i))) for i in some
+        }
+        layers = tuple(sorted(layers, reverse=True))
+        found = sum(layers) * most >= total and fill(
+            order, area, layers, most, slope, dice
+        )
+        if found:
+            main = max(found[1], key=lambda m: m[1] * sum(m[0].values()))
+            key = tuple(main[0].items())
+            if key not in best or found[0] < best[key][0]:
+                best[key] = found
+    if not best and len(order) > 2:  # two halves are easier
+        parts = list(order.items())
+        halves = [
+            many_sizes(dict(half), area, most, count, slope)
+            for half in (parts[::2], parts[1::2])
+        ]
+        return [tidy(a + b) for a, b in zip(*halves, strict=False)]
+    return [p for _, p in sorted(best.values(), key=lambda t: t[0])[:count]]
+
+
 def large_markers(order, area, most):
     """Plans of one or two markers, then of one size per marker."""
     found = {}
     for plan in two_markers(order, most):
-        key = frozenset(tuple(r.get(s, 0) for s in SIZES) for r, _ in plan)
+        key = frozenset(tuple(r.get(s, 0) for s in order) for r, _ in plan)
         cost = estimate(plan, area, slope=0)
         if key not in found or cost < found[key][0]:
             found[key] = cost, plan
@@ -148,8 +226,14 @@ def candidates(data, limits, count=3, margin=None):
         free = data["W"] - sum((margin or {}).values())  # the margins hold no piece
         room = 0.75 * limits["max_length"] * free
         fit = max(1, int(room / max(area.values())))
-    small = small_markers(order, area, min(limit or SMALL, SMALL, fit), count)
-    large = large_markers(order, area, min(limit or MAX_SETS, fit))
+    few, most = min(limit or SMALL, SMALL, fit), min(limit or MAX_SETS, fit)
+    if len(order) > FEW:
+        small = many_sizes(order, area, few, count)
+        large = many_sizes(order, area, most, count, slope=0)
+        large += [one_size(order, k) for k in range(most, 0, -1)]
+    else:
+        small = small_markers(order, area, few, count)
+        large = large_markers(order, area, most)
     out, seen = [], []
     for plan in map(tidy, small[:1] + large[:1] + small[1:] + large[1:]):
         key = sorted((sorted(r.items()), n) for r, n in plan)
@@ -190,7 +274,7 @@ def make_plans(
     def name(ratio):
         return tuple(sorted(ratio.items()))
 
-    def nest(some, end):
+    def nest(some, end, cancel=cancel):
         """Nest the markers of some plans until `end`, the ones with most cloth longest."""
         cloth = {}
         for ratio, n in itertools.chain(*some):
@@ -231,6 +315,10 @@ def make_plans(
         elif final and good:
             nest([min(good, key=fabric)], end)
             break
+    if cancel and cancel():  # the first plan is made whole, so that there is a result
+        if not any(all(done[name(r)]["ok"] for r, _ in p) for p in plans):
+            lacks = [(r, n) for r, n in plans[0] if not done[name(r)]["ok"]]
+            nest([lacks], time.monotonic() + LEFT * len(lacks), cancel=None)
     out = []
     for plan in plans:
         parts = [(done[name(r)], r, n) for r, n in plan]

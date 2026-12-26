@@ -40,6 +40,8 @@ npm run test:ui                                           # thử cả luồng t
 5. **Cắt 3D:** xem đơn hàng từ lúc trải vải đến thành phẩm: từng lớp vải, đường dao, chồng vải tách lớp, một bộ được lấy ra và ghép thành quần hoặc áo. Phương án và sơ đồ chọn ở đây trùng với trang Sơ đồ cắt. Cảnh là một xưởng cắt đã làm mờ phía sau, nên mắt dồn vào vải. Kéo thanh thời gian để dừng ở bất kỳ lúc nào, kéo Tách lớp để mở chồng vải. Từ cảnh Ghép trở đi, kéo Bung chi tiết để tháo sản phẩm ra: mỗi chi tiết có một sợi nối về đúng chỗ nó được cắt, rê chuột vào để xem tên, cỡ và bộ.
 6. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
+**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 10 phút cho cả đơn hàng, vì chạy lâu thì sơ đồ kín hơn. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
+
 **Thử khổ vải khác:** đề cố định `W`, nên ô Khổ vải bị khóa. Khi cần thử, mở web với `/?thu` ở cuối địa chỉ rồi nhập khổ mới và nhấn Enter. Tên mẫu và tệp xuất ra có thêm chữ "khổ thử". Để trống ô thì về khổ trong tệp. Đừng nộp kết quả của khổ thử.
 
 ## App cho tổ cắt

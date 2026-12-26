@@ -58,7 +58,7 @@ def nest_marker(data, ratio, mode, angles=None, max_length=None, locks=(),
 | `cancel()` | Trả `True` khi người dùng bấm dừng |
 | `start` | Không bắt buộc. Sơ đồ đang xem, để làm tiếp từ đó khi giác lại. Chỉ được gửi nếu hàm có tham số này |
 
-- Đánh số bộ bằng `core.data.sets_of(ratio)`: 1, 2, 3… theo thứ tự S, M, L, XL.
+- Đánh số bộ bằng `core.data.sets_of(ratio)`: 1, 2, 3… từ cỡ nhỏ tới cỡ lớn. Tệp có thể có cỡ bất kỳ (XS, 3XL, 38), nên đừng viết sẵn danh sách cỡ.
 - Chi tiết 180° là `[-x, -y]` rồi dời. Không lật, không đổi thứ tự đỉnh.
 - Không cần tự tính chiều dài hay biên vải. `core/nest.py` lo phần đó, kiểm tra lại từng kết quả và chỉ giữ sơ đồ hợp lệ ngắn nhất.
 - Xếp không được thì trả `None`. Đừng trả sơ đồ thiếu mảnh hoặc chồng mảnh.

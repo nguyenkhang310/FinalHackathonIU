@@ -22,3 +22,4 @@ Theo Điều 10 của thể lệ. Mỗi thành viên ghi ngay khi dùng. Bản n
 | 26/12/2026, chiều | Claude Code (Claude Opus 5.6) | Gộp nhánh TV1 vào `tv2-hoang`, thử ghép từng phần của TV1 vào TV2, giữ phần tra mảnh gần; tăng tốc `press.cpp`, đo lại | _điền_ |
 | 26/12/2026, chiều | Claude Code (Claude Opus 5.6) | TV2 chạy nhiều nhóm và ép tiếp từ sơ đồ có sẵn; viết lại cách chọn kế hoạch cắt trong `core/plan.py`, sửa `core/jobs.py`, `core/nest.py` và test; đo trên Modal | _điền_ |
 | 26/12/2026, tối | Claude Code (Claude Opus 5.6) | TV3: viết kế hoạch cắt cho giới hạn chặt (`algorithms/tv3_nghia/plan.py`); ghép kế hoạch cắt của nhánh TV2 vào `core/plan.py`, nối cả hai vào `core/jobs.py`; đo trên Modal | _điền_ |
+| 26/12/2026, tối | Claude Code (Claude Opus 5.6) | Đọc và lập kế hoạch cho đơn có cỡ bất kỳ (`core/data.py`, `core/plan.py`), web và app hiện đủ các cỡ, thời gian mặc định 10 phút; bài kiểm tra 5 tới 12 cỡ | _điền_ |

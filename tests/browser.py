@@ -306,6 +306,48 @@ def single(browser, url):
         expect(page.locator(".cut")).to_have_count(12)
 
 
+def sizes(browser, url):
+    """Eight sizes instead of four: all of them are planned, drawn and saved."""
+    names = ["3XL", "S", "XS", "M", "XXL", "L", "XL", "4XL"]
+    kit = [p for p in DATA["pieces"] if p["size"] == "M"]
+    grow = lambda p, k: [[round(x * k, 3), round(y * k, 3)] for x, y in p["vertices"]]
+    data = dict(
+        W=900,
+        order={s: 5 * (3 + 2 * i % 7) for i, s in enumerate(names)},
+        pieces=[
+            {**p, "size": s, "vertices": grow(p, 0.9 + 0.03 * i)}
+            for i, s in enumerate(sorted(names))
+            for p in kit
+        ],
+    )
+    rise = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"]
+    with visit(browser, url) as page:
+        put(page, data, "tam-co.json")
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        page.get_by_role("button", name="Tối ưu").click()
+        valid(page)
+        shot(page, "co-1")
+        menu(page, "Báo cáo")
+        head = page.locator(".plan-table thead").first.locator(".size-tag")
+        assert head.all_inner_texts() == rise, head.all_inner_texts()
+        shot(page, "co-5")
+        menu(page, "Tổng quan")
+        saved(page, data, "free", True, {}, {"top": 0, "bottom": 0})
+        menu(page, "Sơ đồ cắt")
+        shot(page, "co-2")
+        menu(page, "Cắt 3D")
+        expect(page.locator(".player-label")).to_contain_text("Lớp")
+        page.locator(".player-steps button").last.click()
+        page.wait_for_timeout(5000)
+        shot(page, "co-4")
+        menu(page, "Tổng quan")
+        page.get_by_label("Cần tính").select_option("marker")
+        for s in rise:
+            page.get_by_label("Số bộ cỡ " + s, exact=True).fill("1")
+        shot(page, "co-3")
+        fits(page)
+
+
 def odd(browser, url):
     """Files and limits that do not work, and unusual files that do."""
     only = [p for p in DATA["pieces"] if p["size"] == "M"]
@@ -510,7 +552,8 @@ def cloth(browser, url):
         menu(page, "Căn vải")
         photo(page, flat)
         expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible()
-        assert page.locator(".laid path").count() == 6
+        # One for each size on the marker, one for wrong pieces and one for the frame.
+        assert page.locator(".laid path").count() in (3, 4)
         shot(page, "vai-1")
         photo(page, moved)
         expect(page.get_by_text("Góc xoay")).to_be_visible()
@@ -960,6 +1003,7 @@ PARTS = {
     **{m: lambda b, u, m=m: flow(b, u, m) for m in MODES},
     "single": single,
     "odd": odd,
+    "sizes": sizes,
     "big": big,
     "phone": phone,
     "ticket": ticket,

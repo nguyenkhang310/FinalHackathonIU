@@ -6,7 +6,7 @@ import {
   keepLocks,
   modes,
   renumber,
-  sizes,
+  sizesOf,
   split,
   toItems,
   toPlaced,
@@ -60,7 +60,7 @@ export const effective = (s: Settings, kind: "plan" | "marker"): Settings => ({
 const signature = (s: Settings, kind: "plan" | "marker", ratio: Ratio) =>
   JSON.stringify([
     { ...s, limits: { ...s.limits, max_layers: null } },
-    kind === "marker" && sizes.map((k) => ratio[k] ?? 0),
+    kind === "marker" && sizesOf(ratio).map((k) => [k, ratio[k]]),
   ]);
 
 /** The layer limit only splits spreads. It needs no new nesting. */

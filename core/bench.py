@@ -13,7 +13,7 @@ import traceback
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from .data import FINAL, MODES, SIZES, kit_areas, load
+from .data import FINAL, MODES, kit_areas, load
 from .nest import MEMBERS, algorithm, planner, run
 from .plan import make_plans
 from .start import build
@@ -51,7 +51,7 @@ def one(task):
                 fabric = plans[0]["metrics"]["fabric"] * 1000
         else:
             ratio = ratio_for(data["order"], kits)
-            row["kits"] = "-".join(str(ratio.get(s, 0)) for s in SIZES)
+            row["kits"] = "-".join(str(ratio.get(s, 0)) for s in data["order"])
             out = run(algorithm(who), data, ratio, mode, seconds=seconds)
             row["ok"], row["note"] = out["ok"], "; ".join(out["errors"][:1])
             if out["ok"]:

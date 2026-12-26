@@ -6,7 +6,7 @@ import {
   fmt,
   modes,
   ratioText,
-  sizes,
+  sizesOf,
   total,
   type Marker,
   type Metrics,
@@ -67,13 +67,11 @@ export function Report({
           <div>
             <dt>Đơn hàng</dt>
             <dd>
-              {sizes
-                .filter((s) => order[s])
-                .map((s) => (
-                  <span key={s}>
-                    <Tag size={s} /> {fmt(order[s]!)}{" "}
-                  </span>
-                ))}
+              {sizesOf(order).map((s) => (
+                <span key={s} style={{ whiteSpace: "nowrap" }}>
+                  <Tag size={s} /> {fmt(order[s]!)}{" "}
+                </span>
+              ))}
               · {fmt(total(order))} sản phẩm
             </dd>
           </div>

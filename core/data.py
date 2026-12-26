@@ -2,11 +2,12 @@
 
 import json
 import math
+import re
 from pathlib import Path
 
 import shapely as sh
 
-SIZES = ("S", "M", "L", "XL")
+SIZES = ("S", "M", "L", "XL")  # the usual ones, a file may have any others
 MODES = {
     "one_way": "Tất cả 1 chiều",
     "kit_one_way": "Mỗi bộ 1 chiều",
@@ -28,6 +29,26 @@ def number(x):
     return type(x) in (int, float) and math.isfinite(x)
 
 
+def size_rank(size):
+    """Sorts sizes from small to large: XS, S, M, L, XL, 2XL, then numbers, then other
+    names. The web sorts by the same rule, because kit numbers follow it."""
+    name = size.strip().upper()
+    if m := re.fullmatch(r"(\d*)(X*)([SML])", name):
+        many, x, base = m.groups()
+        if base == "M" and not many and not x:
+            return 0, 0, size
+        if base != "M" and (x or not many):
+            steps = 1 + (int(many) if many else len(x))
+            return 0, steps if base == "L" else -steps, size
+    if re.fullmatch(r"\d+(\.\d+)?", name):
+        return 1, float(name), size
+    return 2, 0, size
+
+
+def in_order(sizes):
+    return sorted(sizes, key=size_rank)
+
+
 def load(source):
     """Check the input and return it with only the sizes that are ordered."""
     d = source
@@ -41,18 +62,20 @@ def load(source):
     order = d.get("order")
     need(isinstance(order, dict), "Thiếu order.")
     for s, n in order.items():
-        need(s in SIZES, f"Cỡ {s} trong order không thuộc S, M, L, XL.")
+        need(s.strip(), "Có cỡ trong order chưa có tên.")
         need(type(n) is int and n >= 0, f"Số lượng cỡ {s} phải là số nguyên không âm.")
-    order = {s: order[s] for s in SIZES if order.get(s)}
+    order = {s: order[s] for s in in_order(order) if order[s]}
     need(order, "Đơn hàng chưa có sản phẩm nào.")
     need(isinstance(d.get("pieces"), list) and d["pieces"], "Thiếu pieces.")
     pieces, seen = [], set()
     for p in d["pieces"]:
         need(isinstance(p, dict), "Mỗi mục trong pieces cần là một đối tượng.")
-        key = p.get("id"), p.get("size")
+        size = p.get("size")
+        # The keys of `order` are always text, so a size written as a number is too.
+        key = p.get("id"), str(size) if type(size) is int else size
         need(isinstance(key[0], str) and key[0], "Chi tiết thiếu id.")
         name = f"{key[0]} cỡ {key[1]}"
-        need(key[1] in SIZES, f"{name}: cỡ không thuộc S, M, L, XL.")
+        need(isinstance(key[1], str) and key[1].strip(), f"{key[0]}: thiếu cỡ.")
         need(key not in seen, f"{name} bị lặp.")
         seen.add(key)
         q, v = p.get("quantity"), p.get("vertices")
@@ -85,5 +108,5 @@ def kit_areas(data):
 
 
 def sets_of(ratio):
-    """Kit numbers of a marker: 1..n, all S first, then M, L, XL."""
-    return dict(enumerate((s for s in SIZES for _ in range(ratio.get(s, 0))), 1))
+    """Kit numbers of a marker: 1..n, all of the smallest size first."""
+    return dict(enumerate((s for s in in_order(ratio) for _ in range(ratio[s])), 1))

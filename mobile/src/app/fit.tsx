@@ -20,7 +20,7 @@ import {
   layOn,
   number,
   readWidth,
-  sizes,
+  inOrder,
   tint,
   type Look,
   type XY,
@@ -199,11 +199,11 @@ export default function Fit() {
                   pointerEvents="none"
                 >
                   {!drag &&
-                    sizes.map((k) => (
+                    inOrder(Object.keys(drawn.paths)).map((k) => (
                       <Path
                         key={k}
                         d={drawn.paths[k] || "M0 0"}
-                        fill={tint[k][0]}
+                        fill={tint(k)[0]}
                         fillOpacity={0.62}
                         stroke="#fff"
                         strokeWidth={1.6}
@@ -211,7 +211,7 @@ export default function Fit() {
                     ))}
                   {!drag && (
                     <Path
-                      d={drawn.paths.off || "M0 0"}
+                      d={drawn.wrong || "M0 0"}
                       fill="#ff5260"
                       fillOpacity={0.8}
                       stroke="#fff"
