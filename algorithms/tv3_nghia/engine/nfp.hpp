@@ -82,9 +82,9 @@ struct Table {
   float x0 = 0, y0 = 0, cell = 0, inv = 0;
   int nx = 0, ny = 0;
   vector<int16_t> v;
-  int cx = 0, cy = 0; // the coarse copy, and the part of each of its rows that is not empty
-  vector<uint8_t> coarse;
-  vector<pair<int, int>> part;
+  int cx = 0, cy = 0, stride = 0; // the coarse copy, and the part of each of its rows that is not empty
+  vector<uint8_t> coarse[2];
+  vector<pair<int, int>> part[2];
   // Depth of the second piece at d = its middle - the middle of the first one. Negative when apart.
   float at(float dx, float dy) const {
     const float a = (dx - x0) * inv, b = (dy - y0) * inv;
@@ -147,21 +147,25 @@ struct Table {
       const float d = sqrt(far[k]);
       v[k] = int16_t(int((in[k] ? min(d, 2000.f) : -min(d, cap)) / unit + (in[k] ? .5f : -.5f)));
     }
+    // The coarse copy, and the same turned by 180 degrees. Eight zeros behind every row.
     const int skip = pitch / int(cell);
-    cx = (nx - 1) / skip + 1, cy = (ny - 1) / skip + 1;
-    coarse.resize(size_t(cx) * cy), part.assign(cy, {0, 0});
-    for (int j = 0; j < cy; ++j) {
-      int from = cx, to = 0;
-      for (int i = 0; i < cx; ++i) {
-        float d = float(max<int16_t>(0, v[size_t(j) * skip * nx + i * skip])) * unit;
-        d = d < blur ? d * keepShare : d - blur * (1 - keepShare);
-        if (root)
-          d = 3 * sqrt(d);
-        coarse[size_t(j) * cx + i] = uint8_t(min(255.f, d / step + .9f));
-        if (d > 0)
-          from = min(from, i), to = i + 1;
+    cx = (nx - 1) / skip + 1, cy = (ny - 1) / skip + 1, stride = cx + 8;
+    for (int turned : {0, 1}) {
+      coarse[turned].assign(size_t(stride) * cy, 0), part[turned].assign(cy, {0, 0});
+      for (int j = 0; j < cy; ++j) {
+        int from = cx, to = 0;
+        for (int i = 0; i < cx; ++i) {
+          const int row = turned ? cy - 1 - j : j, col = turned ? cx - 1 - i : i;
+          float d = float(max<int16_t>(0, v[size_t(row) * skip * nx + col * skip])) * unit;
+          d = d < blur ? d * keepShare : d - blur * (1 - keepShare);
+          if (root)
+            d = 3 * sqrt(d);
+          coarse[turned][size_t(j) * stride + i] = uint8_t(min(255.f, d / step + .9f));
+          if (d > 0)
+            from = min(from, i), to = i + 1;
+        }
+        part[turned][j] = {min(from, to), to};
       }
-      part[j] = {min(from, to), to};
     }
   }
   // Follow every row (or column) of the grid. Contact begins and ends where the winding number
@@ -286,7 +290,7 @@ struct Tables {
     auto &t = made[(size_t(a) * forms.size() + b) * 2 + half];
     if (!t) {
       t = make_unique<Table>(forms[a], forms[b], half);
-      ++count, bytes += 2 * t->v.size() + t->coarse.size();
+      ++count, bytes += 2 * (t->v.size() + t->coarse[0].size());
     }
     return *t;
   }

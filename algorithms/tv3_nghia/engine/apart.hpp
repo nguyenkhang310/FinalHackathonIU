@@ -199,33 +199,28 @@ struct Apart {
     ++scans;
     const float lx = max(items[i].w, x - reach), ly = items[i].h, right = min(len - items[i].w, x + reach);
     const int kx = max(1, int(lround((right - lx) / pitch)) + 1), ky = max(1, int(lround((wide - 2 * ly) / pitch)) + 1);
-    field.assign(size_t(kx) * ky, 0);
+    const int across = kx + 8;
+    field.assign(size_t(across) * ky, 0);
     const float *cost = weight.data() + size_t(i) * n, *much = base.data() + size_t(i) * n;
     for (int j = 0; j < n; ++j) {
-      if (j == i)
+      if (j == i || s.x[j] + halfW[j] + halfW[i] < lx || s.x[j] - halfW[j] - halfW[i] > lx + float(kx * pitch))
         continue;
       float sign;
       const Table &t = between(i, ai, j, sign);
       const float w = cost[j] * much[j] * Table::step;
-      const int ox = int(lround((sign * (lx - s.x[j]) - t.x0) / pitch)), oy = int(lround((sign * (ly - s.y[j]) - t.y0) / pitch));
-      const int dir = sign > 0 ? 1 : -1;
-      if (dir > 0 ? (ox >= t.cx || ox + kx <= 0) : (ox < 0 || ox - kx >= t.cx))
-        continue;
-      const int r0 = max(0, dir > 0 ? -oy : oy - t.cy + 1), r1 = min(ky, dir > 0 ? t.cy - oy : oy + 1);
-      for (int r = r0; r < r1; ++r) {
-        const int row = dir * r + oy;
-        const auto [from, to] = t.part[row];
-        const uint8_t *c = t.coarse.data() + size_t(row) * t.cx;
-        float *f = field.data() + size_t(r) * kx;
-        if (dir > 0) {
-          const int k1 = min(kx, to - ox);
-          for (int k = max(0, from - ox); k < k1; ++k)
-            f[k] += w * float(c[k + ox]);
-        } else {
-          const int k1 = min(kx, ox - from + 1);
-          for (int k = max(0, ox - to + 1); k < k1; ++k)
-            f[k] += w * float(c[ox - k]);
-        }
+      int ox = int(lround((sign * (lx - s.x[j]) - t.x0) / pitch)), oy = int(lround((sign * (ly - s.y[j]) - t.y0) / pitch));
+      const bool turned = sign < 0;
+      if (turned)
+        ox = t.cx - 1 - ox, oy = t.cy - 1 - oy;
+      const int r1 = min(ky, t.cy - oy);
+      for (int r = max(0, -oy); r < r1; ++r) {
+        const auto [from, to] = t.part[turned][r + oy];
+        const int k1 = min(kx, to - ox);
+        const uint8_t *__restrict c = t.coarse[turned].data() + ptrdiff_t(r + oy) * t.stride + ox;
+        float *__restrict f = field.data() + size_t(r) * across;
+        for (int k = max(0, from - ox); k < k1; k += 8)
+          for (int q = k; q < k + 8; ++q)
+            f[q] += w * float(c[q]);
       }
     }
     // Keep the lowest places that are not next to each other.
@@ -233,7 +228,7 @@ struct Apart {
     constexpr int block = 8;
     for (int r = 0; r < ky; ++r)
       for (int b = 0; b < kx; b += block) {
-        const float *f = field.data() + size_t(r) * kx + b;
+        const float *f = field.data() + size_t(r) * across + b;
         const int e = min(block, kx - b);
         float low = 1e30f;
         for (int k = 0; k < e; ++k)

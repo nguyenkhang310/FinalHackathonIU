@@ -211,8 +211,12 @@ struct Search {
                  << race.best << " t " << since(born) << "\n");
       if (good)
         v = race.top, fresh = false, bad = 0;
-      else if (++bad % int(KNOB(FILLFAILS, 4)) == 0)
-        cut *= .6;
+      else {
+        if (KNOB(GIVE, 1) > 0)
+          race.add(std::move(e)); // the race may get rid of the rest
+        if (++bad % int(KNOB(FILLFAILS, 4)) == 0)
+          cut *= .6;
+      }
     }
     park(false);
   }
