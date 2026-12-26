@@ -6,7 +6,6 @@ struct Race {
   struct Entry {
     Fit fit;
     double loss = inf;
-    size_t laid = 0; // the first pieces belong to lanes
     int visits = 0;
     double rank() const { return loss * (1 + .5 * visits); }
   };
@@ -112,13 +111,12 @@ struct Race {
     const Entry *from = leader ? nullptr : &pool[rng() % pool.size()];
     vector<Pose> v = leader ? top : poses(from->fit);
     Entry e;
-    e.laid = leader ? 0 : from->laid;
     if (z.locked.empty())
       for (auto &p : v)
         p.y *= cloth.height / W;
     {
       const Strips raster(cloth.height, 4);
-      Patch patch(z, cloth.stocks[rng() % cloth.stocks.size()], v, e.laid, unsigned(rng()));
+      Patch patch(z, cloth.stocks[rng() % cloth.stocks.size()], v, unsigned(rng()));
       patch.begin();
       bool shorter = false;
       const auto start = Clock::now();
@@ -140,7 +138,7 @@ struct Race {
       return false;
     auto &e = *min_element(pool.begin(), pool.end(), [](auto &a, auto &b) { return a.rank() < b.rank(); });
     ++e.visits;
-    if (!Polish(z, *kit, e.laid, unsigned(rng())).run(e.fit, e.loss, 1.))
+    if (!Polish(z, *kit, unsigned(rng())).run(e.fit, e.loss, 1.))
       return false;
     keep(poses(e.fit), true);
     return true;
@@ -158,7 +156,7 @@ struct Race {
     const Strips raster(W, 4);
     const Patch::Stock full(z, -1, 0);
     for (double wall = 2 * floor + 1000; top.empty() && !expired(); wall *= 1.5) {
-      Patch patch(z, full, missing(), 0, 1, wall);
+      Patch patch(z, full, missing(), 1, wall);
       if (!patch.complete())
         continue;
       Entry e;

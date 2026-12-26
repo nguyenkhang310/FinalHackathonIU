@@ -21,9 +21,8 @@ struct Polish {
   };
   const Solver &z;
   const Kit &kit;
-  const size_t laid; // the first pieces belong to lanes
   mt19937 rng;
-  Polish(const Solver &solver, const Kit &k, size_t lanes, unsigned seed) : z(solver), kit(k), laid(lanes), rng(seed) {}
+  Polish(const Solver &solver, const Kit &k, unsigned seed) : z(solver), kit(k), rng(seed) {}
 
   static Pose pose(const Body &b) { return {b.id, b.a, b.c.x, b.c.y}; }
   // How far a piece went. A turn counts like a long way.
@@ -152,7 +151,7 @@ struct Polish {
       vector<Pose> poses;
       for (auto &b : fit.v)
         poses.push_back(pose(b));
-      Patch raster(z, stock, poses, laid, unsigned(rng()));
+      Patch raster(z, stock, poses, unsigned(rng()));
       const double start = now;
       int changes = 0;
       vector<double> hurt; // overlap of all contacts up to this one
@@ -168,7 +167,7 @@ struct Polish {
         const auto &c = fit.contacts[min(k, hurt.size() - 1)];
         const auto boxes = windows(fit.v[c.j >= 0 && rng() % 2 ? c.j : c.i].c, raster);
         vector<int> gone;
-        for (int i = max(fit.locked, rng() % 2 ? 0 : int(laid)); i < n; ++i)
+        for (int i = fit.locked; i < n; ++i)
           if (any_of(boxes.begin(), boxes.end(), [&](auto &b) { return b.holds(fit.v[i].c); }))
             gone.push_back(i);
         if (gone.size() < 2)
