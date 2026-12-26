@@ -77,7 +77,7 @@ struct Patch {
     const Profile *f = nullptr;
     int row = 0;
     double x = 0;
-    bool in = false, lane = false;
+    bool in = false;
   };
   struct Spot {
     const Profile *f = nullptr;
@@ -106,12 +106,11 @@ struct Patch {
   int blocker = 0;    // strip that stopped the piece last time, it often stops the next row too
   int age = 0;
 
-  // The first pieces of a draft belong to lanes.
-  Patch(const Solver &solver, const Stock &types, const vector<Pose> &poses, size_t laid, unsigned seed, double end = L)
+  Patch(const Solver &solver, const Stock &types, const vector<Pose> &poses, unsigned seed, double end = L)
       : z(solver), stock(types), locked(z.locked.size()), rng(seed), wall(end), strip(H), room(H), partL(H), partR(H), partP(H) {
     for (size_t i = 0; i < poses.size(); ++i) {
       Piece q;
-      q.id = poses[i].id, q.lane = i < laid;
+      q.id = poses[i].id;
       all.push_back(q), own.emplace_back(q.id, z.shapes[q.id], 0);
       if (poses[i].x > -inf)
         stand(int(i), poses[i]);
@@ -370,10 +369,9 @@ struct Patch {
       return true;
     const auto [cx, cy] = gap(6); // more often a large void
     const double wx = 40 + rng() % 220, wy = (40 + rng() % 220) / dy;
-    const bool lanes = rng() % 10 < 3; // pieces of a lattice rarely find a better place
     for (size_t i = locked; i < all.size(); ++i) {
       auto &q = all[i];
-      if (q.in && (lanes || !q.lane) && abs(q.x + q.f->w / 2 - cx) < wx &&
+      if (q.in && abs(q.x + q.f->w / 2 - cx) < wx &&
           abs(q.row + q.f->size() / 2 - cy) < wy)
         gone.push_back(i);
     }
@@ -421,7 +419,7 @@ struct Patch {
         hopeless[q.id] = 1;
         continue;
       }
-      q.f = p.f, q.row = p.row, q.x = p.x, q.lane = false;
+      q.f = p.f, q.row = p.row, q.x = p.x;
       put(i), close(q);
       added.push_back(i);
       gain += stock.area[q.id];
