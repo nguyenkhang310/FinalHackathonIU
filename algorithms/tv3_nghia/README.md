@@ -1,19 +1,55 @@
-# TV3 Nghĩa | Đặt từng mảnh, tìm thứ tự
+# TV3 Nghĩa | Xếp mảnh lớn trước, rồi rút ngắn dần
 
-**Ý tưởng:** với hai mảnh khóa góc, tập vị trí chạm nhau là một đa giác (no-fit polygon, NFP). Tính sẵn cho mọi cặp. Đặt từng mảnh vào đỉnh NFP trống làm sơ đồ ngắn nhất, rồi đổi thứ tự đặt để tìm sơ đồ tốt hơn.
+**Ý tưởng:** thân áo quần chiếm 70 đến 86% diện tích, nên cách đặt mảnh lớn quyết định chiều dài sơ đồ. Bộ giải tìm chỗ cho riêng mảnh lớn trước, nhét mảnh nhỏ vào khe, rồi rút ngắn từng chút cho tới hết giờ. Mọi sơ đồ phải qua `core/check.py` mới được dùng.
 
-**Bắt đầu từ:** trang giấy trắng với `shapely`. Hướng này cho kết quả đầu tiên rất nhanh, có lợi khi web cần vẽ ngay và khi hai nhóm bằng nhau phải so thời gian.
+## Một sơ đồ được giác thế nào
 
-| # | Việc | Xong khi |
+| Bước | Tệp | Việc |
 |---|---|---|
-| 1 | Tính NFP cho hai đa giác lõm: tách phần lồi rồi hợp tổng Minkowski, lưu lại theo cặp loại mảnh và góc | Mọi đỉnh NFP đều chạm mà không chồng theo `core.check` |
-| 2 | Đặt tham lam: mảnh lớn trước, ưu tiên x nhỏ rồi y nhỏ, chấp nhận chui vào khe | Sơ đồ 8 bộ hợp lệ dưới 5 giây |
-| 3 | Giữ 5 đến 20 bản dang dở tốt nhất thay vì một (beam search) | Hơn bản tham lam trên 11 tệp |
-| 4 | Đổi thứ tự bằng di truyền hoặc luyện kim, đổi chỗ các mảnh gần cùng cỡ | Còn cải thiện khi tăng thời gian từ 20 lên 60 giây |
-| 5 | Ba chế độ chiều, mảnh khóa, chiều dài bàn cắt | Đạt `tests/test_core.py` |
+| 1. Bản đầu | `place.cpp`, `place_*.hpp` | Đặt từng mảnh vào chỗ sát đầu cuộn nhất, thử hàng nghìn thứ tự. Song song với đó, chia mảnh lớn thành các cột chắn ngang khổ. Có sơ đồ hợp lệ sau chưa tới một giây |
+| 2. Khung mảnh lớn | `engine/apart.hpp`, `engine/nfp.hpp` | Bỏ mảnh nhỏ ra ngoài, cho mảnh lớn chồng nhau trong tấm vải hơi ngắn rồi tách dần. Cặp nào chồng mãi thì bị phạt nặng hơn, nên cuối cùng một mảnh phải đi chỗ khác. Sau đó nhét mảnh nhỏ vào khe |
+| 3. Rút ngắn | `engine/nest.cpp`, `race.hpp`, `patch.hpp`, `relocate.hpp`, `polish.hpp`, `compact.hpp` | Đặt đích ngắn hơn một chút, nhấc các mảnh còn chồng và xếp lại, rồi đẩy tách theo hình thật. Đạt thì lấy làm điểm xuất phát mới |
+| 4. Điều phối | `algorithm.py` | Chạy nhiều tiến trình C++ cùng lúc, kiểm từng sơ đồ bằng `core/check.py`, báo ngay bản ngắn hơn, dừng đúng giờ |
 
-**Rủi ro:** Python chậm với 200 đến 400 mảnh. Bước 2 quá 10 giây thì chuyển phần đặt sang C++.
+Để biết hai mảnh chồng nhau sâu bao nhiêu, bước 2 tra bảng tính sẵn cho mỗi cặp hình (no-fit polygon). Mỗi lần hỏi chỉ là một phép tra, nhanh hơn nhiều so với cắt hai đa giác.
+
+Ba chế độ chiều được đổi ra dữ liệu trước khi gửi cho C++: mảnh phải quay 180° thì gửi hình đã quay, mảnh tự do thì đánh dấu được chọn. Phần C++ không cần biết tới ba chế độ.
 
 ## Kết quả
 
-_Ghi: giờ, commit, lệnh đã chạy, hiệu suất chung từng chế độ._
+Hiệu suất chung là tổng diện tích chi tiết chia tổng diện tích vải của cả 33 sơ đồ (11 tệp × 3 chế độ, 8 bộ mỗi sơ đồ). Đo trên máy chủ Modal, mỗi lượt đo có số nhân riêng, mọi sơ đồ đều hợp lệ.
+
+| Bản | Điều kiện | Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | **Chung** |
+|---|---|---:|---:|---:|---:|
+| `start` (mốc của nhóm) | 1 nhân, 20 giây, một lượt | 79,31% | 80,71% | 82,34% | 80,77% |
+| TV3 `018cc51` | 1 nhân, 20 giây, ba hạt giống | 84,33% | 86,39% | 87,15% | **85,94%** |
+| TV3 `018cc51` | 4 nhân, 60 giây, sáu lượt | 85,47% | 87,32% | 88,37% | **87,04%** |
+
+Tính cả đơn hàng bằng `core/plan.py`, 4 nhân, 300 giây cho cả đơn: **87,14%** (một lượt).
+
+Trên 7 bộ rập ESICUP không thuộc đề (1 nhân, 20 giây, ba hạt giống): 83,90%.
+
+Đã thử mà không giúp: ghép làn của Vòng loại, xếp hàng so le ngay lúc đặt mảnh, đổi lịch khởi động lại, dựng hai khung mảnh lớn rồi chọn một.
+
+## Chạy lại
+
+```sh
+npm run bench -- tv3_nghia start --seconds 20
+TV3_WORKERS=4 npm run bench -- tv3_nghia --seconds 60
+npm test -- algorithms/tv3_nghia/tests tests/test_core.py
+```
+
+- `TV3_WORKERS` là số tiến trình C++ cho một sơ đồ. Không đặt thì dùng một phần tư số luồng của máy. Trong container nên đặt tay, vì máy báo số luồng của cả máy chủ.
+- Lần chạy đầu cần `g++` hoặc `clang++` để biên dịch, mất khoảng một phút. Trong lúc đó `core/start.py` giác thay.
+
+## Nguồn mã
+
+- Bước 3 lấy từ bộ giải Vòng loại của chính nhóm, sửa cho luật mới: khóa góc, cho chạm nhau, dừng đúng giờ.
+- Bước 1, 2, 4 viết trong giờ thi, có AI hỗ trợ. Xem [AI-USAGE.md](../../AI-USAGE.md).
+- Bước 2 dùng ý tưởng đã công bố: guided local search với trọng số từng cặp (Umetani và cộng sự; Sparrow, arXiv 2509.13329). Không chép mã của họ. Sparrow chỉ được chạy riêng để làm mốc so.
+
+## Giới hạn đã biết
+
+- 9968, 228 và V3207 ở chế độ "tất cả 1 chiều" vẫn yếu nhất: thân quần một đầu to một đầu nhỏ, không được quay thì khó khít.
+- Hai lần chạy cùng mã lệch nhau khoảng 0,1 đến 0,2 điểm trên cả 33 ca, và tới 3 điểm trên một ca.
+- Khóa nhiều mảnh rồi giác lại cho sơ đồ dài hơn giác từ đầu.
