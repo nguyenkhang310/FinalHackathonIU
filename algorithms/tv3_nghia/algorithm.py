@@ -335,7 +335,9 @@ class Race:
             left = min(left, 2 * self.opening)
         self.seed += 1
         layouts = [way.best[1]] if way.best else []
-        text = way.text(self.limit, round(left, 3), self.seed, worker, layouts)
+        # A layout longer than the table is still a good start for `nest`.
+        limit = 0 if name == "place" else self.limit
+        text = way.text(limit, round(left, 3), self.seed, worker, layouts)
         try:
             self.runs[worker] = Run(name, self.tools[name], way, text, self.inbox)
         except OSError:
@@ -456,15 +458,17 @@ def nest_marker(
     best, slowest = None, 0.0
 
     def keep(items):
-        """True when `items` is a whole and valid marker. The shortest one is kept."""
+        """True when `items` is a whole and valid marker. The shortest one that fits on
+        the table is kept."""
         nonlocal best, slowest
         clock = time.monotonic()
         errors, found = check_marker(data, items, mode, angles)
         length = marker_length(items)
         slowest = max(slowest, time.monotonic() - clock)
-        if errors or found != kits or (max_length and length > max_length + TOL):
+        if errors or found != kits:
             return False
-        if best is None or length < best[0]:
+        fits = not max_length or length <= max_length + TOL
+        if fits and (best is None or length < best[0]):
             best = length, items
             if report:
                 report(items)
@@ -499,6 +503,6 @@ def nest_marker(
         start.nest_marker(
             data, ratio, mode, angles, max_length, locks, left, whole, cancel
         )
-    if best is None:  # start stops early when the table is too short for it
+    if best is None:  # start may give up early, and the programs may just be slow
         race.go(cancel, lambda: slowest, race.end)
     return best and best[1]
