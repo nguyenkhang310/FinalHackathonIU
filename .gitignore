@@ -31,3 +31,12 @@ __pycache__/
 # Expo build outputs
 /mobile/.expo/
 /mobile/expo-env.d.ts
+
+# Personal notes, research, contest statement, local AI tool settings and model files stay off the repo.
+/local/
+/.agents/
+/.claude/
+/docs/de-thi/
+THI-NGHIEM.md
+/data/
+/models/
