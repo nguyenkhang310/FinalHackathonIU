@@ -11,6 +11,7 @@ from core.data import load
 from . import probe
 from .strange import CASES, case, garment
 
+
 @pytest.fixture(scope="module", autouse=True)
 def built():
     probe.build()

@@ -11,6 +11,8 @@ import math
 import random
 from pathlib import Path
 
+import shapely as sh
+
 from core.data import SIZES, load
 
 
@@ -71,6 +73,25 @@ def blob(rng, n, w, h):
         r = 1 + sum(c * math.cos(k * a + s) for k, c, s in waves)
         v.append([w / 2 * (1 + r * math.cos(a) / 1.4), h / 2 * (1 + r * math.sin(a) / 1.4)])
     return [[round(x, 4), round(y, 4)] for x, y in v]
+
+def spiral(turns, step, wall):
+    """A strip wound up. Its hollow can only be reached from the open end."""
+    way, x, y = [[0, 0]], 0, 0
+    for i in range(turns):
+        n, (dx, dy) = step * (turns - i), ((1, 0), (0, 1), (-1, 0), (0, -1))[i % 4]
+        x, y = x + n * dx, y + n * dy
+        way.append([x, y])
+    line = sh.LineString(way).buffer(wall / 2, cap_style="flat", join_style="mitre")
+    return [list(v) for v in line.exterior.normalize().coords[:-1]]
+
+def jag(rng, n, size):
+    """Random spikes around a middle point."""
+    v = []
+    for i in range(n):
+        a = 2 * math.pi * (i + rng.uniform(-0.3, 0.3)) / n
+        r = size * rng.uniform(0.15, 1)
+        v.append([round(r * math.cos(a), 3), round(r * math.sin(a), 3)])
+    return v
 
 # One difficulty each: name -> (input, kits of the marker).
 
@@ -234,12 +255,20 @@ def needles(rng):
     ]
     return raw(900, {"S": 6}, pieces), {"S": 2}
 
+def jagged(rng):
+    pieces = [
+        piece(f"J{i}", jag(rng, rng.randint(5, 40), rng.uniform(60, 260)))
+        for i in range(7)
+    ]
+    pieces.append(piece("spiral", spiral(7, 60, 25)))
+    return raw(1100, {"S": 6}, pieces), {"S": 2}
+
 CASES = {
     f.__name__: f
     for f in (
         one_piece, missing_sizes, many_copies, odd_width, full_height, almost_full,
         slivers, tiny, hollow, combs, dense, collinear, repeated, winding, far_away,
-        twins, needles,
+        twins, needles, jagged,
     )
 }  # fmt: skip
 
