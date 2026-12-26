@@ -25,12 +25,13 @@ from core.check import TOL, marker_length, validate
 from core.data import kit_areas, sets_of
 from core.metrics import metrics
 from core.nest import run
-from core.plan import MAX_LAYERS, split
+from core.plan import MAX_LAYERS, candidates, split
 
 from .algorithm import worker_count
 
 CROWD = 24  # with this many processes, small markers side by side beat a few large ones ...
-SIZES = 4  # ... up to this many sizes: with more, markers of a few kits hold too few of them
+SIZES = 4  # with more, all ratios of a few kits are too many: core.plan lists some plans
+LISTED = 6  # so many of them
 ROOM = 4  # with this many kits on a marker, core.plan does as well with less work ...
 CAUTIOUS = 0.75  # ... which counts on this efficiency when markers must fit on a table
 COLUMNS = 130  # ratios to choose from: up to five kits of four sizes
@@ -85,8 +86,13 @@ class Pool:
         self.most = limits.get("max_sets") or (MOST if n > 1 else most)
         self.joins = {}  # how often two markers were put end to end, by the way they lie
         high = [range(int(min(most, q)) + 1) for q in self.want]
-        kits = [k for k in itertools.product(*high) if 1 <= sum(k) <= most]
-        self.kits = np.array(kits, float)
+        if n <= SIZES:
+            kits = [k for k in itertools.product(*high) if 1 <= sum(k) <= most]
+        else:
+            kits = {tuple(row) for row in np.eye(n)}
+            for ratio, _ in itertools.chain(*candidates(data, limits, LISTED, margin)):
+                kits.add(tuple(float(ratio.get(s, 0)) for s in self.order))
+        self.kits = np.array(sorted(kits), float)
         self.pieces = self.kits @ self.count
         self.ideal = self.kits @ self.area
         self.top = self.allowed(self.kits)
@@ -283,7 +289,7 @@ class Pool:
         `most` a limit on the layers of some."""
         cost, out = self.lengths(True) if cost is None else cost, []
         use = np.flatnonzero(cost < math.inf)
-        if len(use) > POOL:
+        if len(use) > POOL and len(self.order) <= SIZES:
             more = self.prices(cost, use)
             if more is None:
                 return []
@@ -340,7 +346,7 @@ def takes(data, limits, margin=None):
     """Is this an order for small markers? Yes when the limits allow no others, and when
     it has one size: then the number of kits decides, and all of them can be tried. Also
     yes on a machine with many cores: more than eight of them do little for one marker."""
-    if worker_count() >= CROWD and len(data["order"]) <= SIZES:
+    if worker_count() >= CROWD:
         return True
     width = data["W"] - sum((margin or {}).values())
     kit = max(kit_areas(data)[s] for s in data["order"]) / width / CAUTIOUS

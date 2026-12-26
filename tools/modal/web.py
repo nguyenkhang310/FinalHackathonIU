@@ -9,6 +9,7 @@ máy, cùng cờ biên dịch và cùng hàm `core/jobs.solve_plan` như do_moda
 điểm đo là một. Ba chế độ quay chạy cùng lúc trên ba máy, nên mỗi chế độ được trọn 10 phút.
 Đo thẳng qua web: python tools/modal/do_web.py <địa chỉ>."""
 
+import contextlib
 import gzip
 import json
 import os
@@ -100,12 +101,13 @@ def calculate(key, kind, args):
 
     news, lock, stop, over = {}, threading.Lock(), threading.Event(), threading.Event()
     # Có gì trong `kept` tức là máy trước bị thu hồi: lấy lại sơ đồ và chỉ dùng thời gian còn lại.
-    before = kept.get(key) or dict(began=now, known={})
-    known, seen = dict(before["known"]), dict(before["known"])
+    before = dict(began=now, known={})
     if kind == "plan":
-        gone = now - before["began"]
-        args = (*args[:2], max(0.1 * args[2], args[2] - gone))
-        kept[key] = before
+        with contextlib.suppress(Exception):  # không cất được thì vẫn tính
+            before = kept.get(key) or before
+            kept[key] = before
+        args = (*args[:2], max(5, args[2] - (now - before["began"])))
+    known, seen = dict(before["known"]), dict(before["known"])
 
     def tell(**more):
         with lock:
@@ -149,7 +151,8 @@ def calculate(key, kind, args):
         over.set()
         for t in threads:
             t.join()
-    kept.pop(key, None)
+    with contextlib.suppress(Exception):
+        kept.pop(key, None)
     print(kind, f"{time.monotonic() - begin:.1f} giây, có sẵn {len(before['known'])} sơ đồ")
     return out
 

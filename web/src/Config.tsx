@@ -188,11 +188,11 @@ function WidthField(p: {
 
 export const times = {
   // The exam gives ten minutes to a file, for all three modes: 190 seconds each when
-  // they run in turn, 585 when each of them has a machine.
-  plan: [10, 30, 60, 120, 190, 300, 585],
+  // they run in turn, 570 when each of them has a machine.
+  plan: [10, 30, 60, 120, 190, 300, 570],
   marker: [5, 10, 20, 60, 120],
 };
-/** 585 seconds leave time to read and save the file, so they count as ten minutes. */
+/** 570 seconds leave time to open the machines and save the file: ten minutes in all. */
 export const spell = (t: number) =>
   t < 60 || t === 190 ? t + " giây" : Math.round(t / 60) + " phút";
 export type Kind = "plan" | "marker";

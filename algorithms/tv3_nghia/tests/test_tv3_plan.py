@@ -153,9 +153,24 @@ def test_another_machine_goes_on_from_the_known_markers():
 def test_many_cores_take_every_order(monkeypatch):
     monkeypatch.setenv("TV3_WORKERS", str(plan.CROWD))
     assert plan.takes(order(S=20, M=31, L=7), {})
-    many = {**order(S=20), "order": dict.fromkeys(range(plan.SIZES + 1), 9)}
-    monkeypatch.setattr(plan, "kit_areas", lambda data: dict.fromkeys(data["order"], 1e5))
-    assert not plan.takes(many, {})
+
+
+def test_an_order_of_many_sizes():
+    """Too many ratios to try, so the plans listed by core.plan are nested."""
+    one = [p for p in garment(2)["pieces"] if p["size"] == "S"]
+    sizes, pieces = [str(n) for n in range(30, 38)], []
+    for n, s in enumerate(sizes):
+        grow = 1 + 0.02 * n
+        for p in one:
+            more = [[x * grow, y * grow] for x, y in p["vertices"]]
+            pieces.append({**p, "size": s, "vertices": more})
+    wanted = {s: 11 + 37 * (n + 1) % 60 for n, s in enumerate(sizes)}
+    data = load(dict(W=1500, order=wanted, pieces=pieces))
+    pool = plan.Pool(data, {}, NO_MARGIN)
+    assert len(pool.kits) < plan.COLUMNS and (pool.kits.sum(1) == 1).sum() == len(sizes)
+    plans = solve(data, seconds=10)
+    right(data, plans)
+    assert len(plans) >= 3
 
 
 def test_only_tight_limits_and_one_size_are_taken():
