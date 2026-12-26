@@ -1,4 +1,5 @@
-"""TV3: a cutting plan made of many small markers, exact to the order.
+"""TV3: a cutting plan made of many small markers, exact to the order. For limits that
+leave no room for large ones, where core.plan has few plans to compare.
 
 A marker of up to five kits nests well in seconds, and two runs of the same marker differ
 by as much as two ratios of sizes do. So the planner nests many small ratios side by side,
@@ -8,7 +9,6 @@ ratios that nearly made it get another try, and the rest of the time goes to the
 of the best plan."""
 
 import functools
-import inspect
 import itertools
 import math
 import threading
@@ -18,15 +18,16 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 
-from core import plan as reference
 from core.check import TOL, validate
 from core.data import kit_areas
 from core.metrics import metrics
-from core.nest import run, shifted
+from core.nest import run
 from core.plan import MAX_LAYERS, split
 
 from .algorithm import worker_count
 
+ROOM = 4  # with this many kits on a marker, core.plan does as well with less work ...
+CAUTIOUS = 0.75  # ... which counts on this efficiency when markers must fit on a table
 COLUMNS = 130  # ratios to choose from: up to five kits of four sizes
 PIECES = 250  # on a marker, unless that is less than FEW kits
 FEW, MOST = 5, 24  # kits on the largest marker
@@ -250,6 +251,14 @@ class Pool:
             rules.append(LinearConstraint(row, -np.inf, len(plan) - 1))
         return out
 
+def takes(data, limits, margin=None):
+    """Is this an order for small markers? Yes when the limits allow no others, and when
+    it has one size: then the number of kits decides, and all of them can be tried."""
+    width = data["W"] - sum((margin or {}).values())
+    kit = max(kit_areas(data)[s] for s in data["order"]) / width / CAUTIOUS
+    fit = (limits.get("max_length") or math.inf) / kit
+    return len(data["order"]) == 1 or min(limits.get("max_sets") or fit, fit) < ROOM
+
 def make_plans(
     data,
     nest_marker,
@@ -262,12 +271,7 @@ def make_plans(
     cancel=None,
 ):
     """Like core.plan.make_plans: at least `count` plans when the limits allow, the one
-    with the least fabric first."""
-    # Only the solver of TV3 can share the cores and change its seed.
-    if "seed" not in inspect.signature(nest_marker).parameters:
-        return reference.make_plans(
-            data, nest_marker, limits, mode, angles, margin, seconds, count, cancel
-        )
+    with the least fabric first. `nest_marker` also takes `workers` and `seed`."""
     begin = time.monotonic()
     cancel = cancel or (lambda: False)
     limits = {k: v for k, v in (limits or {}).items() if v}
@@ -281,9 +285,8 @@ def make_plans(
             seed = int(pool.tries[i])
             pool.tries[i] += 1
             pool.busy.append(i)
-        start = shifted(start, -margin["bottom"])  # as `run` does with the locks
         out = run(
-            functools.partial(nest_marker, workers=workers, seed=seed, start=start),
+            functools.partial(nest_marker, workers=workers, seed=seed),
             data,
             pool.named(i),
             mode,
@@ -292,6 +295,7 @@ def make_plans(
             limits.get("max_length"),
             seconds=max(0.5, budget),
             cancel=cancel,
+            start=start,
         )
         with lock:
             pool.learn(i, out)

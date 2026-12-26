@@ -7,7 +7,6 @@ import pytest
 
 from algorithms.tv3_nghia import plan
 from algorithms.tv3_nghia.algorithm import nest_marker
-from core import plan as reference
 from core.check import marker_length, validate
 from core.data import load
 
@@ -95,9 +94,13 @@ def test_stopped_by_the_user():
     assert plan.time.monotonic() - begin < 10
 
 
-def test_another_solver_gets_the_plan_of_core(monkeypatch):
-    monkeypatch.setattr(reference, "make_plans", lambda *a: "core")
-    assert plan.make_plans(order(S=2), lambda data, ratio, mode: None) == "core"
+def test_only_tight_limits_and_one_size_are_taken():
+    data = order(S=20, M=31, L=7)
+    kit = max(plan.kit_areas(data).values()) / data["W"]
+    assert not plan.takes(data, {})
+    assert not plan.takes(data, dict(max_layers=1, max_sets=8, max_length=10 * kit))
+    assert plan.takes(data, dict(max_sets=2)) and plan.takes(data, dict(max_length=3 * kit))
+    assert plan.takes(order(M=105), {})
 
 
 def test_the_layers_always_make_the_order():
