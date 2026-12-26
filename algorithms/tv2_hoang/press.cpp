@@ -694,12 +694,13 @@ struct Worker {
     }
   }
   // A first marker: the pieces go in from large to small, each where it overlaps
-  // least, then they are separated. A little longer after every failure.
+  // least, then they are separated. Short tries, and longer cloth after every failure:
+  // on a slow machine a hard kit must have a marker within its share of the time.
   vector<Item> begin(const vector<Item> &items) {
     double area = 0;
     for (auto &p : items)
       area += types[p.type].area;
-    for (double share = .72; left() > 0; share *= .95) {
+    for (double share = .72, step = .95; left() > 0; share *= step, step *= .95) {
       load(items, min(cap, max(least, area / width / share)));
       weight.assign(size_t(n) * n, 1);
       fill(pen.begin(), pen.end(), 0);
@@ -707,7 +708,7 @@ struct Worker {
         mark(i, false), lx[i] = 1e30f; // not on the cloth yet
       for (int i : movable)
         moveOne(i, false);
-      if (separate(100, 3)) {
+      if (separate(30, 2)) {
         publish(v);
         return v;
       }
