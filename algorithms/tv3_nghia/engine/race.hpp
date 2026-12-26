@@ -86,9 +86,10 @@ struct Race {
       keep(poses(e.fit), true);
     return !e.loss;
   }
+  bool done() const { return expired() || best <= floor + .01; }
   // Another length for all. A layout that fits at once leads to the next length.
   void retarget() {
-    for (bool again = true; again && !expired();) {
+    for (bool again = true; again && !done();) {
       again = false;
       L = max(floor, best * (1 - cut));
       vector<Entry> old;
@@ -170,7 +171,7 @@ struct Race {
     retarget();
     auto last = Clock::now();
     double repairs = 0, polishes = 0;
-    while (!expired() && best > floor + .01) {
+    while (!done()) {
       const auto start = Clock::now();
       const bool raster = pool.empty() || repairs <= polishes;
       const bool good = raster ? repair() : polish();
