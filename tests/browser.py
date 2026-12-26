@@ -577,6 +577,8 @@ def cloth(browser, url):
         shot(page, "vai-3")
         # Too narrow for these kits on this table: the whole order is planned again.
         page.get_by_label("Khổ vải đo được").fill("520")
+        # The markers are nested one after another. The button waits for the last one.
+        expect(again).to_be_enabled(timeout=2 * SOLVE)
         again.click()
         expect(page.get_by_text("Đang lập lại kế hoạch")).to_be_visible(timeout=SOLVE)
         expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible(
