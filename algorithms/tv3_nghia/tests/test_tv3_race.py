@@ -4,6 +4,7 @@ A script speaks the real protocol but does one thing only, such as printing a la
 overlaps, so every case here is certain to happen. Each run leaves a line in a log."""
 
 import json
+import math
 import os
 import queue
 import sys
@@ -292,6 +293,32 @@ def test_worker_with_the_longest_layout_starts_again(scripts, monkeypatch):
     probe.solve(*order(), "one_way", 10, cancel=stop)
     sent = [gaps(r[2]) for r in log("nest")]
     assert sorted(sent[:3]) == [[1], [2], [30]] and sent[3] == [1]
+
+
+# A piece that is higher than the cloth between the margins
+
+
+@pytest.mark.parametrize("W", [699, 660, 100])
+def test_piece_higher_than_the_cloth_is_refused_at_once(scripts, W):
+    log = scripts(place=GOOD, nest="wait()")
+    data, ratio = order()
+    run = probe.nest({**data, "W": W}, ratio, "free", 30)
+    assert run.items is None and run.took < 15 and not log("place")
+
+
+def test_piece_as_high_as_the_cloth_is_fine(scripts, patient):
+    log = scripts(place="show('M', row(5)); print('E')", nest="wait()")
+    data, ratio = order()
+    cloth = {**data, "W": math.nextafter(700, 0)}  # two margins lose a bit to rounding
+    probe.solve(cloth, ratio, "free", 60, cancel=lambda: bool(log("nest")))
+
+
+def test_size_that_is_not_on_the_marker_may_be_too_high(scripts, patient):
+    pieces = [piece("R", rect(100, 700)), piece("R", rect(100, 900), size="M")]
+    data = load(raw(1000, {"S": 1, "M": 1}, pieces))
+    log = scripts(place="show('M', row(5)); print('E')", nest="wait()")
+    stop = lambda: bool(log("nest"))
+    probe.solve({**data, "W": 800}, {"S": 2}, "free", 60, cancel=stop)
 
 
 if os.name != "posix":

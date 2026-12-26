@@ -262,6 +262,11 @@ def alike(a, b):
     return a == b
 
 
+def height(piece):
+    ys = [y for _, y in piece["vertices"]]
+    return max(ys) - min(ys)
+
+
 def kit_choices(sets, held):
     """Sets of kits that lie at 180 degrees: half of every size, then none at all.
 
@@ -602,7 +607,10 @@ def nest_marker(
             way.best = length, made[1]
         return length, made[1]
 
-    if not sets or overlaps([sh.Polygon(p["vertices"]) for p in locks]):
+    high = max((height(p) for p in data["pieces"] if kits[p["size"]]), default=0)
+    if not sets or high > data["W"] + TOL:  # core.data knows nothing of the margins
+        return None
+    if overlaps([sh.Polygon(p["vertices"]) for p in locks]):
         return None
     try:
         ways = make_ways(data, sets, mode, angles, locks)
