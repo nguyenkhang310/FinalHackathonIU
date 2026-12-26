@@ -1,0 +1,33 @@
+# Local datasets, drafts, run history and exports
+/.local/
+/data/iu/
+/data/final/
+/data/.download-*/
+.cache/
+# Registration forms and Word's open-document files contain personal details.
+/01 - *.doc*
+/02 - *.doc*
+~$*
+*.zip
+*.log
+.env*
+.DS_Store
+
+# Build and dependency directories
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# The registration form under local/ contains personal details.
+/local/01 - *.doc*
+
+.modal-profile
+
+# Expo build outputs
+/mobile/.expo/
+/mobile/expo-env.d.ts
