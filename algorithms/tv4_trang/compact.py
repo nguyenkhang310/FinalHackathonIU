@@ -5,6 +5,9 @@ piece i" is a linear condition on the two moves. Choosing one line for every pai
 nearby convex parts turns the question into a linear program with an exact answer. The
 lines are then chosen again at the new positions, until nothing gets shorter."""
 
+import os
+import queue
+import threading
 import time
 
 import numpy as np
@@ -13,6 +16,38 @@ from scipy.sparse import coo_matrix
 
 GAP = 0.002  # mm kept between two pieces, a fifth of what the exam tolerates
 PRICE = 20.0  # mm of length that one mm of overlap is worth
+
+
+FREE = []  # solver threads that wait for work
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=FREE.clear)
+
+
+def serve(tasks):
+    while True:
+        args, more, answer = tasks.get()
+        try:
+            answer.put((linprog(*args, **more), None))
+        except Exception as e:
+            answer.put((None, e))
+
+
+def solve(*args, **more):
+    """linprog on a thread that never ends.
+
+    A thread that ends after it used HiGHS sometimes hangs or stops the whole program."""
+    try:
+        tasks = FREE.pop()
+    except IndexError:
+        tasks = queue.SimpleQueue()
+        threading.Thread(target=serve, args=(tasks,), daemon=True).start()
+    answer = queue.SimpleQueue()
+    tasks.put((args, more, answer))
+    out, error = answer.get()
+    FREE.append(tasks)
+    if error:
+        raise error
+    return out
 
 
 def step(world, boxes, shape, xy, width, fixed, trust):
@@ -46,7 +81,7 @@ def step(world, boxes, shape, xy, width, fixed, trust):
     price[0 : 2 * n : 2] = 1e-4
     price[2 * n] = 1
     price[2 * n + 1 :] = PRICE
-    out = linprog(
+    out = solve(
         price,
         a,
         np.concatenate([gap - GAP, -high[:, 0]]),

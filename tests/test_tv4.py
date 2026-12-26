@@ -1,6 +1,9 @@
 """The part of tv4 that starts after the first marker. The shared tests give too little
 time to reach it."""
 
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 from shapely import Polygon, union_all
@@ -110,3 +113,22 @@ def test_columns_add_up_to_the_area(vertices):
         low, tall = heights(outline)
         assert low == outline[:, 0].min()
         assert tall.sum() * STEP == pytest.approx(Polygon(vertices).area, rel=0.15)
+
+
+def test_many_short_threads_may_solve():
+    # A thread that called HiGHS itself and ended used to hang or crash the program.
+    code = """
+import threading, numpy as np
+from algorithms.tv4_trang.compact import solve
+a = np.random.default_rng(1).normal(size=(40, 20))
+def one():
+    assert solve(a[0], a, np.ones(40), bounds=[(-5, 5)] * 20, method="highs").status == 0
+for _ in range(400):
+    pair = [threading.Thread(target=one) for _ in range(2)]
+    [t.start() for t in pair], [t.join() for t in pair]
+print("ok")
+"""
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+    )
+    assert out.stdout.strip() == "ok", out.stderr
