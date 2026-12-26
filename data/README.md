@@ -1,7 +1,7 @@
-# Dữ liệu IU
+# Dữ liệu
 
-`npm run data` lấy thư mục `train` và README từ [ITHackathon ở phiên bản 74dc598](https://github.com/miqua2308/ITHackathon/tree/74dc598ba24ae50e4b483cc6d452a932927db66c) vào `data/iu/`. Chương trình kiểm tra tên và SHA-256 của 1.000 tệp JSON theo thứ tự tên, giữ nguyên thư mục đã có nếu dữ liệu khác phiên bản.
+`npm run data` lấy [bộ dữ liệu Vòng Chung kết](https://github.com/miqua2308/dataset-FinalHackathon) phiên bản `988dae4` vào `data/final/`. Thư mục này không nằm trong Git.
 
-Thư mục `iu/` được Git bỏ qua. Có thể chép nguyên thư mục `train` vào `data/iu/` khi cài ngoại tuyến. Lệnh `npm run solve` chỉ cần tệp đầu vào của bạn và các phụ thuộc đã cài.
+Bộ giải chỉ đọc tệp đầu vào người dùng đưa. Không tra kết quả theo tên tệp.
 
-Danh sách 200 mẫu đánh giá nằm trong [holdout.csv](../models/benchmarks/holdout.csv). Các mẫu còn lại dùng để huấn luyện bộ chọn chiến lược.
+`npm test` tự tải thêm 1.000 mẫu Vòng loại vào `data/iu/` ở lần chạy đầu, vì các kiểm thử kế thừa cần chúng.

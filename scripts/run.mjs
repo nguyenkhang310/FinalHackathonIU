@@ -68,14 +68,9 @@ async function portFree(port, allowFallback = false) {
   });
 }
 mkdirSync(".cache", { recursive: true });
-// Data is needed by the library and the benchmarks, never by the offline CLI.
-if (
-  action !== "--solve" &&
-  !existsSync("data/iu/train") &&
-  process.env.SEAMNEST_SKIP_DATA !== "1"
-) {
-  run(process.execPath, ["scripts/data.mjs"]);
-}
+// The inherited tests still run on the qualifying round samples.
+if (action === "--test" && !existsSync("data/iu/train"))
+  run(process.execPath, ["scripts/data_iu.mjs"]);
 const setup = ["sync", "--inexact", "--frozen"];
 if (action === "--train" || action === "--portfolio")
   setup.push("--group", "train");
@@ -113,36 +108,6 @@ if (
   if (native.status !== 0) run("c++", [...flags, ...files]);
   renameSync(tmp, exe);
 }
-if (
-  ["--mobile", "--bundle", "--sample"].includes(action) ||
-  (action === "--demo" && existsSync("data/iu/train/set_000000.json"))
-) {
-  if (action !== "--sample" && !existsSync("mobile/node_modules/.bin/expo"))
-    run("npm", ["ci", "--prefix", "mobile", "--no-audit", "--no-fund"]);
-  if (
-    existsSync("data/iu/train/set_000000.json") &&
-    (!existsSync("mobile/assets/practice.json") ||
-      [
-        exe,
-        "scripts/mobile_sample.py",
-        "engine/core.py",
-        "engine/geometry.py",
-        "engine/predict.py",
-        "models/policy.json",
-        "data/iu/train/set_000000.json",
-      ].some(
-        (source) =>
-          statSync(source).mtimeMs >
-          statSync("mobile/assets/practice.json").mtimeMs,
-      ))
-  )
-    run(py, ["-m", "scripts.mobile_sample"]);
-  if (action === "--sample") process.exit(0);
-  if (action === "--mobile") {
-    run("npm", ["--prefix", "mobile", "run", "metro", "--", ...args.slice(1)]);
-    process.exit(0);
-  }
-}
 if (["--solve", "--train", "--evaluate", "--portfolio"].includes(action)) {
   run(py, [
     "-m",
@@ -159,17 +124,8 @@ if (["--solve", "--train", "--evaluate", "--portfolio"].includes(action)) {
   if (!existsSync("node_modules/.bin/vite"))
     run("npm", ["ci", "--no-audit", "--no-fund"]);
   if (action !== "--dev") run("npm", ["run", "build"]);
-  if (
-    action === "--bundle" ||
-    (action === "--demo" && existsSync("mobile/assets/practice.json"))
-  ) {
-    run("npm", ["--prefix", "mobile", "run", "typecheck"]);
-    run("npm", ["--prefix", "mobile", "test"]);
-    run("npm", ["--prefix", "mobile", "run", "bundle"]);
-    if (action === "--bundle") process.exit(0);
-  }
   if (action === "--test") {
-    run(".venv/bin/ruff", ["check", "engine", "tests", "deploy"]);
+    run(".venv/bin/ruff", ["check", "engine", "tests"]);
     run(py, ["-m", "pytest", "-q"]);
   } else {
     // Explicit research settings must keep their original schedules.
