@@ -4,6 +4,7 @@ squeeze.cpp searches with exact no-fit outlines on several threads. polish.py sl
 pieces together with a linear program on the original outlines. Nothing leaves this module
 without passing core.check."""
 
+import contextlib
 import fcntl
 import itertools
 import os
@@ -38,8 +39,17 @@ def build():
             if exe.exists() and exe.stat().st_mtime >= newest:
                 continue
             fresh = BIN / f"{name}.new"
-            line = ["-std=c++17", "-O3", *fast, str(HERE / f"{name}.cpp"), "-o", str(fresh)]
-            if subprocess.run(["c++", "-march=native", *line], capture_output=True).returncode:
+            line = [
+                "-std=c++17",
+                "-O3",
+                *fast,
+                str(HERE / f"{name}.cpp"),
+                "-o",
+                str(fresh),
+            ]
+            if subprocess.run(
+                ["c++", "-march=native", *line], capture_output=True
+            ).returncode:
                 subprocess.run(["c++", *line], check=True)
             fresh.replace(exe)
 
@@ -76,7 +86,9 @@ class Job:
             for turns, angle, owners in split:
                 if owners:
                     pins = [
-                        (a, q) for a in (0, 180) for q in held[name, size, a]
+                        (a, q)
+                        for a in (0, 180)
+                        for q in held[name, size, a]
                         if turns or a == angle
                     ]
                     copies = [s for s in owners for _ in range(p["quantity"])]
@@ -99,9 +111,9 @@ class Job:
         self.centre = np.array([centre[t] for t in self.types])
         self.half = np.array([half[t] for t in self.types])
 
-    def text(self, seconds, seed, threads, longest):
+    def text(self, seconds, seed, threads):
         rows = [
-            f"{self.data['W']!r} {seconds:.3f} {seed} {threads} {TOLERANCE} {longest or 0}",
+            f"{self.data['W']!r} {seconds:.3f} {seed} {threads} {TOLERANCE}",
             str(len(self.groups)),
         ]
         for v, (_, turns, _, copies, _) in zip(self.outlines, self.groups, strict=True):
@@ -121,14 +133,19 @@ class Job:
             for _, q in pins:
                 left.remove(q["set_id"])
                 out.append(dict(q))
-            free = sorted((k for k in span if not self.fixed[k]), key=lambda k: pos[k][0])
+            free = sorted(
+                (k for k in span if not self.fixed[k]), key=lambda k: pos[k][0]
+            )
             for k, sid in zip(free, left, strict=True):
                 sign = -1 if turned[k] else 1
                 tx, ty = (pos[k] - sign * self.centre[k]).tolist()
                 spots = [
-                    [round(tx + sign * x, 6), round(ty + sign * y, 6)] for x, y in p["vertices"]
+                    [round(tx + sign * x, 6), round(ty + sign * y, 6)]
+                    for x, y in p["vertices"]
                 ]
-                out.append(dict(set_id=sid, size=p["size"], piece_id=p["id"], vertices=spots))
+                out.append(
+                    dict(set_id=sid, size=p["size"], piece_id=p["id"], vertices=spots)
+                )
         return out
 
     def valid(self, items):
@@ -188,8 +205,9 @@ def nest_marker(
     )
     try:
         reader.start()
-        proc.stdin.write(job.text(budget, next(SEEDS), threads, max_length))
-        proc.stdin.close()
+        with contextlib.suppress(BrokenPipeError):  # it died: no layouts will come
+            proc.stdin.write(job.text(budget, next(SEEDS), threads))
+            proc.stdin.close()
         last, done, shown = None, False, 0.0
         while not done:
             if (cancel and cancel()) or time.monotonic() > end - 0.5 * finish:
@@ -212,9 +230,22 @@ def nest_marker(
         if last:
             turned, pos = last[1][:, 0] > 0, last[1][:, 1:]
             keep(job.placements(turned, pos))
-            exact = polish(
-                contacts, job.types, turned, pos, job.half, data["W"], job.fixed, end - 0.2
-            )
+            try:
+                exact = polish(
+                    contacts,
+                    job.types,
+                    turned,
+                    pos,
+                    job.half,
+                    data["W"],
+                    job.fixed,
+                    end - 0.2,
+                )
+            except (
+                OSError,
+                ValueError,
+            ):  # contacts gave up on an outline it cannot split
+                exact = None
             if exact:
                 keep(job.placements(turned, exact[0]))
     finally:

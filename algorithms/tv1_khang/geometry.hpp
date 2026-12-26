@@ -211,6 +211,32 @@ struct Outline {
   std::vector<Segment> exact;
   float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
 
+  // Signed depth at the middle of every cell of a coarse grid. Depth changes by at most
+  // the distance moved, so one lookup bounds it: value - reach <= depth <= value + reach.
+  static constexpr int kGrid = 64;
+  std::vector<float> field;
+  int nx = 0, ny = 0;
+  float cell = 1, perCell = 1, reach = 0;
+
+  void sample() {
+    const float w = x1 - x0, h = y1 - y0;
+    cell = std::max(std::max(w, h) / kGrid, 0.5f), perCell = 1 / cell;
+    nx = int(w * perCell) + 1, ny = int(h * perCell) + 1;
+    field.resize(size_t(nx) * ny);
+    for (int j = 0; j < ny; ++j)
+      for (int i = 0; i < nx; ++i)
+        field[size_t(j) * nx + i] = signedDepth(x0 + (i + 0.5f) * cell, y0 + (j + 0.5f) * cell);
+    reach = 0.7072f * cell + 1e-3f;
+  }
+  // Signed depth near (px, py), at most `reach` away from the true one.
+  float rough(float px, float py) const {
+    if (px <= x0 || px >= x1 || py <= y0 || py >= y1)
+      return -1e30f;
+    const int i = std::min(nx - 1, int((px - x0) * perCell));
+    const int j = std::min(ny - 1, int((py - y0) * perCell));
+    return field[size_t(j) * nx + i];
+  }
+
   void pack() {
     x0 = y0 = 1e30f, x1 = y1 = -1e30f;
     blocks.assign((exact.size() + 3) / 4, {});
@@ -241,6 +267,10 @@ struct Outline {
   float depth(float px, float py) const {
     if (px <= x0 || px >= x1 || py <= y0 || py >= y1)
       return 0;
+    return std::max(0.f, signedDepth(px, py));
+  }
+  // The same, but minus the distance to the outline when they do not overlap.
+  float signedDepth(float px, float py) const {
     V4 qx = {px, px, px, px}, qy = {py, py, py, py};
     V4 best = {1e30f, 1e30f, 1e30f, 1e30f}, zero = {}, one = {1, 1, 1, 1};
     I4 odd = {};
@@ -254,9 +284,8 @@ struct Outline {
       V4 d = rx * rx + ry * ry;
       best = d < best ? d : best;
     }
-    if (!((odd[0] ^ odd[1] ^ odd[2] ^ odd[3]) & 1))
-      return 0;
-    return std::sqrt(std::min(std::min(best[0], best[1]), std::min(best[2], best[3])));
+    const float d = std::sqrt(std::min(std::min(best[0], best[1]), std::min(best[2], best[3])));
+    return (odd[0] ^ odd[1] ^ odd[2] ^ odd[3]) & 1 ? d : -d;
   }
 
   // The shortest separating move itself.
@@ -395,6 +424,6 @@ inline Outline outlineOf(const std::vector<Poly> &a, const std::vector<Poly> &b)
         keep(at, 1);
     }
   if (!out.exact.empty())
-    out.pack();
+    out.pack(), out.sample();
   return out;
 }

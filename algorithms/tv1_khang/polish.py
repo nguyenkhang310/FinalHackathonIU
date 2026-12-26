@@ -5,6 +5,7 @@ step, the shortest marker that respects all lines is a linear program. HiGHS sol
 move, draw new lines, and repeat. It works on the original outlines, not simplified ones,
 and leaves a real gap between pieces, so rounding can never turn into an overlap."""
 
+import contextlib
 import subprocess
 import time
 
@@ -40,7 +41,8 @@ class Contacts:
     def close(self):
         self.proc.kill()
         self.proc.wait()
-        self.proc.stdin.close()
+        with contextlib.suppress(BrokenPipeError):  # text the killed program never read
+            self.proc.stdin.close()
         self.proc.stdout.close()
 
 
@@ -58,13 +60,16 @@ def step(rows, pos, half, width, fixed, reach, gap):
     b = np.concatenate([free - gap, -(pos[:, 0] + half[:, 0])])
     r = np.where(fixed, 0.0, reach)
     low = np.maximum(np.stack([half[:, 0], half[:, 1]], 1) - pos, -r[:, None])
-    high = np.minimum(np.stack([np.full(n, np.inf), width - half[:, 1]], 1) - pos, r[:, None])
+    high = np.minimum(
+        np.stack([np.full(n, np.inf), width - half[:, 1]], 1) - pos, r[:, None]
+    )
     low, high = np.minimum(low, r[:, None]), np.maximum(high, -r[:, None])
     low[fixed], high[fixed] = 0, 0
     if (low > high).any():
         return None
-    bounds = np.concatenate([low[:, 0], low[:, 1], [0]]), np.concatenate(
-        [high[:, 0], high[:, 1], [np.inf]]
+    bounds = (
+        np.concatenate([low[:, 0], low[:, 1], [0]]),
+        np.concatenate([high[:, 0], high[:, 1], [np.inf]]),
     )
     cost = np.zeros(2 * n + 1)
     cost[-1] = 1

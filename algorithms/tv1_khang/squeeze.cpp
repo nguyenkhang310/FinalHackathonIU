@@ -3,7 +3,7 @@
 // compression) follows Gardeyn and Vanden Berghe, arXiv 2509.13329. The collision test is
 // our own: exact no-fit outlines, possible because the exam only allows 0 and 180 degrees.
 //
-// stdin:  W seconds seed threads tolerance max_length
+// stdin:  W seconds seed threads tolerance
 //         types, then per type: copies turn(0 fixed, 1 may turn) n x y ...
 //         start length, then one line per copy, type by type: turned x y fixed(0/1)
 //         A negative start length means there is no start layout.
@@ -12,20 +12,22 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <mutex>
 #include <numeric>
 #include <random>
-#include <string>
 #include <tuple>
 #include <thread>
 
 using Clock = std::chrono::steady_clock;
 static Clock::time_point t0;
-static double env(const char *k, double v) {
-  const char *s = getenv(k);
-  return s ? atof(s) : v;
-}
+
+// Search settings. All were measured on the 11 exam files; none depends on a file.
+static constexpr int kWide = 20, kNear = 20; // samples over the strip, and near the piece
+static constexpr int kKeep = 3;              // samples that are improved further
+static constexpr double kExplore = 0.8;      // share of the time before the compression
+static constexpr double kFirstStage = 0.1, kNextStage = 0.12; // share of the time per stage
+static constexpr float kTouch = 5e-4f;       // mm of overlap that counts as touching
+
 static double now() { return std::chrono::duration<double>(Clock::now() - t0).count(); }
 
 struct Shape {
@@ -54,21 +56,23 @@ struct Model {
   std::vector<Outline> same, opposite; // [a * T + b] for a <= b
   int T = 0, N = 0;
 
-  // Depth of the overlap between j and a piece i at (x, y).
-  float depth(const Item &j, int type, bool turned, float x, float y) const {
-    float qx = x - j.x, qy = y - j.y;
+  // Outline of the pair and the offset in it, for a piece at (x, y) next to j.
+  const Outline &pair(const Item &j, int type, bool turned, float x, float y, float &qx,
+                      float &qy) const {
     int a = j.type, b = type;
-    if (turned == j.turned) {
-      // A + (-B); swapping the pieces or turning both negates the offset.
-      bool minus = j.turned;
-      if (a > b)
-        std::swap(a, b), minus = !minus;
-      return minus ? same[a * T + b].depth(-qx, -qy) : same[a * T + b].depth(qx, qy);
-    }
+    const bool alike = turned == j.turned;
+    // A + (-B); swapping the pieces or turning both negates the offset.
     bool minus = j.turned;
     if (a > b)
-      std::swap(a, b);
-    return minus ? opposite[a * T + b].depth(-qx, -qy) : opposite[a * T + b].depth(qx, qy);
+      std::swap(a, b), minus ^= alike;
+    qx = minus ? j.x - x : x - j.x, qy = minus ? j.y - y : y - j.y;
+    return (alike ? same : opposite)[a * T + b];
+  }
+  // Depth of the overlap between j and a piece at (x, y).
+  float depth(const Item &j, int type, bool turned, float x, float y) const {
+    float qx, qy;
+    const Outline &o = pair(j, type, turned, x, y, qx, qy);
+    return o.rough(qx, qy) <= -o.reach ? 0 : o.depth(qx, qy);
   }
   // Move of the piece at (x, y) that separates it from j.
   bool push(const Item &j, int type, bool turned, float x, float y, float &ux, float &uy) const {
@@ -84,20 +88,6 @@ struct Model {
     ux *= k, uy *= k;
     return true;
   }
-  double depthExact(const Item &j, const Item &i, Pt p, Pt q) const {
-    Pt d = q - p;
-    int a = j.type, b = i.type;
-    bool minus = j.turned;
-    if (i.turned == j.turned) {
-      if (a > b)
-        std::swap(a, b), minus = !minus;
-      return same[a * T + b].depthExact(minus ? d * -1.0 : d);
-    }
-    if (a > b)
-      std::swap(a, b);
-    return opposite[a * T + b].depthExact(minus ? d * -1.0 : d);
-  }
-
   void build(int threads, bool mixed) {
     T = int(shapes.size());
     same.assign(T * T, {});
@@ -122,67 +112,157 @@ struct Model {
   }
 };
 
-struct Shared {
-  std::mutex lock;
+// A layout that one or more threads work on together.
+struct Island {
   Layout best;
   std::atomic<double> length{1e300};
-  double end = 0;
-  long fits = 0;
-  std::atomic<double> step{0.001};
-  std::atomic<int> tried[8]{}, won[8]{};
+};
+
+// The threads start on islands of their own. At every stage the worse half of the islands
+// is dropped and its threads join the better half.
+struct Shared {
+  std::mutex lock;
+  std::vector<Island> islands;
+  std::vector<int> home; // island of every thread
+  std::vector<double> stages;
+  size_t stage = 0;
+  double end = 0, length = 1e300;
+
+  explicit Shared(int threads) : islands(threads), home(threads) {
+    std::iota(home.begin(), home.end(), 0);
+  }
+  // Island for a thread at this moment. Call with the lock held.
+  Island &island(int id) {
+    for (; stage < stages.size() && now() >= stages[stage]; ++stage) {
+      std::vector<int> rank;
+      for (int h : home)
+        if (std::find(rank.begin(), rank.end(), h) == rank.end())
+          rank.push_back(h);
+      std::sort(rank.begin(), rank.end(),
+                [&](int a, int b) { return islands[a].length.load() < islands[b].length.load(); });
+      const size_t left = stage + 1 == stages.size() ? 1 : (rank.size() + 1) / 2;
+      size_t next = 0;
+      for (int &h : home)
+        if (size_t(std::find(rank.begin(), rank.end(), h) - rank.begin()) >= left)
+          h = rank[next++ % left];
+    }
+    return islands[home[id]];
+  }
 };
 
 struct Search {
   const Model &m;
   Shared &shared;
+  Island *home = nullptr;
   std::mt19937_64 rng;
-  int N;
+  int id, N;
   std::vector<Item> at;
-  std::vector<float> w; // N x N pair weights
+  std::vector<float> w, rest; // N x N pair weights, and their lowest value
+  static constexpr float kForget = 0.95f;
   std::vector<float> cx, cy, hw, hh;
   double L = 0;
-  long evals = 0, sweeps = 0;
 
-  Search(const Model &model, Shared &s, uint64_t seed)
-      : m(model), shared(s), rng(seed), N(model.N), w(size_t(N) * N, 1.f) {}
+  Search(const Model &model, Shared &s, uint64_t seed, int thread)
+      : m(model), shared(s), rng(seed), id(thread), N(model.N), rest(size_t(N) * N) {
+    // Overlaps of large pieces are harder to solve, so they weigh more.
+    std::vector<float> size;
+    for (const Shape &s : m.shapes)
+      size.insert(size.end(), size_t(s.copies), std::sqrt(std::min(s.bw, s.bh)));
+    for (int i = 0; i < N; ++i)
+      for (int j = 0; j < N; ++j)
+        rest[size_t(i) * N + j] = size[i] * size[j] / 50;
+    w = rest;
+  }
 
   double uniform(double a, double b) { return a + (b - a) * double(rng() >> 11) * 0x1p-53; }
   int below(int n) { return int(rng() % uint64_t(n)); }
 
+  // Bit sets of pieces. For band c: those whose box starts in c or before, and those whose
+  // box ends in c or after. Two of them give all boxes that touch a range of bands.
+  static constexpr int kCols = 256, kRows = 64;
+  std::vector<uint64_t> bits;
+  int words = 0;
+  float perCol = 1, perRow = 1;
+  enum { kLeft = 0, kRight = kCols, kBelow = 2 * kCols, kAbove = 2 * kCols + kRows };
+  static int band(float v, float per, int n) { return std::clamp(int(v * per), 0, n - 1); }
+  void mark(int i, bool on) {
+    const uint64_t bit = uint64_t(1) << (i & 63);
+    uint64_t *base = &bits[size_t(i >> 6)];
+    auto set = [&](int from, int to) {
+      for (int c = from; c < to; ++c)
+        on ? base[size_t(c) * words] |= bit : base[size_t(c) * words] &= ~bit;
+    };
+    set(kLeft + band(cx[i] - hw[i], perCol, kCols), kLeft + kCols);
+    set(kRight, kRight + band(cx[i] + hw[i], perCol, kCols) + 1);
+    set(kBelow + band(cy[i] - hh[i], perRow, kRows), kBelow + kRows);
+    set(kAbove, kAbove + band(cy[i] + hh[i], perRow, kRows) + 1);
+  }
+
   void load(const Layout &l) {
     at = l.items, L = l.length;
-    const int P = (N + 3) / 4 * 4;
-    cx.assign(P, 1e9f), cy.assign(P, 1e9f), hw.assign(P, 0), hh.assign(P, 0);
+    double span = L;
+    if (L <= 0) { // nothing placed yet: guess the length
+      for (const Item &i : at)
+        span += 1.4 * m.shapes[i.type].area / m.W;
+    }
+    cx.assign(N, 0), cy.assign(N, 0), hw.assign(N, 0), hh.assign(N, 0);
+    words = (N + 63) / 64;
+    bits.assign(size_t(2 * (kCols + kRows)) * words, 0);
+    perCol = float(kCols / std::max(1.0, span)), perRow = float(kRows / m.W);
     for (int i = 0; i < N; ++i) {
       cx[i] = at[i].x, cy[i] = at[i].y;
       hw[i] = m.shapes[at[i].type].bw, hh[i] = m.shapes[at[i].type].bh;
+      mark(i, true);
     }
   }
   void move(int i, float x, float y, bool turned) {
+    mark(i, false);
     at[i].x = cx[i] = x, at[i].y = cy[i] = y, at[i].turned = turned;
+    mark(i, true);
+  }
+  // Calls f(j) for every other piece whose box meets the box of piece i placed at (x, y),
+  // until f returns true.
+  template <class F> void around(int i, float x, float y, F f) const {
+    const float w = hw[i], h = hh[i];
+    const uint64_t *p = &bits[size_t(kLeft + band(x + w, perCol, kCols)) * words];
+    const uint64_t *q = &bits[size_t(kRight + band(x - w, perCol, kCols)) * words];
+    const uint64_t *r = &bits[size_t(kBelow + band(y + h, perRow, kRows)) * words];
+    const uint64_t *s = &bits[size_t(kAbove + band(y - h, perRow, kRows)) * words];
+    for (int k = 0; k < words; ++k)
+      for (uint64_t a = p[k] & q[k] & r[k] & s[k]; a; a &= a - 1) {
+        const int j = k * 64 + __builtin_ctzll(a);
+        if (std::fabs(cx[j] - x) < hw[j] + w && std::fabs(cy[j] - y) < hh[j] + h && j != i && f(j))
+          return;
+      }
   }
 
   // Weighted overlap of piece i at (x, y). Stops once it reaches `limit`.
   float loss(int i, float x, float y, bool turned, float limit) {
-    ++evals;
-    const Shape &s = m.shapes[at[i].type];
     const float *wi = &w[size_t(i) * N];
-    const V4 px = {x, x, x, x}, py = {y, y, y, y};
-    const V4 sw = {s.bw, s.bw, s.bw, s.bw}, sh = {s.bh, s.bh, s.bh, s.bh}, zero = {};
+    // First the bounds from the coarse grids: most samples are lost there already.
+    struct Near {
+      const Outline *o;
+      float x, y, w, low;
+    } close[64];
+    int n = 0;
     float sum = 0;
-    for (int b = 0; b < N; b += 4) {
-      V4 dx = *(const V4 *)&cx[b] - px, dy = *(const V4 *)&cy[b] - py;
-      dx = dx < zero ? -dx : dx, dy = dy < zero ? -dy : dy;
-      I4 hit = (dx < *(const V4 *)&hw[b] + sw) & (dy < *(const V4 *)&hh[b] + sh);
-      if (!(((hit[0] | hit[1]) | (hit[2] | hit[3]))))
-        continue;
-      for (int j = b; j < b + 4; ++j)
-        if (hit[j - b] && j != i) {
-          float d = m.depth(at[j], at[i].type, turned, x, y);
-          if (d > 0 && (sum += d * wi[j]) >= limit)
-            return sum;
-        }
-    }
+    around(i, x, y, [&](int j) {
+      if (n == 64)
+        return (sum += m.depth(at[j], at[i].type, turned, x, y) * wi[j]) >= limit;
+      Near &c = close[n];
+      c.o = &m.pair(at[j], at[i].type, turned, x, y, c.x, c.y);
+      const float v = c.o->rough(c.x, c.y);
+      if (v <= -c.o->reach)
+        return false;
+      c.w = wi[j], c.low = std::max(0.f, v - c.o->reach) * c.w, ++n;
+      return (sum += c.low) >= limit;
+    });
+    if (sum >= limit)
+      return sum;
+    // Then the exact depths replace the bounds one by one.
+    for (int k = 0; k < n; ++k)
+      if ((sum += close[k].o->depth(close[k].x, close[k].y) * close[k].w - close[k].low) >= limit)
+        return sum;
     return sum;
   }
 
@@ -197,20 +277,18 @@ struct Search {
     const float x0 = float(s.hw), x1 = float(L - s.hw), y0 = float(s.hh), y1 = float(m.W - s.hh);
     const float *wi = &w[size_t(i) * N];
     for (int round = 0; round < 8 && p.f > 0; ++round) {
-      ++evals;
       float f0 = 0, f1 = 0, u0 = 0, v0 = 0, u1 = 0, v1 = 0;
-      for (int j = 0; j < N; ++j) {
-        if (std::fabs(cx[j] - p.x) >= hw[j] + s.bw || std::fabs(cy[j] - p.y) >= hh[j] + s.bh || j == i)
-          continue;
+      around(i, p.x, p.y, [&](int j) {
         float u, v;
         if (!m.push(at[j], at[i].type, p.turned, p.x, p.y, u, v))
-          continue;
+          return false;
         float f = wi[j] * std::sqrt(u * u + v * v);
         if (f > f0)
           f1 = f0, u1 = u0, v1 = v0, f0 = f, u0 = u, v0 = v;
         else if (f > f1)
           f1 = f, u1 = u, v1 = v;
-      }
+        return false;
+      });
       if (f0 <= 0)
         return;
       const Spot from = p;
@@ -263,13 +341,13 @@ struct Search {
   }
 
   // Best new place for piece i. Returns true when it moved.
-  bool replace(int i, int wide, int near, int keep) {
+  bool replace(int i) {
     const Shape &s = m.shapes[at[i].type];
     const double x0 = s.hw, x1 = L - s.hw, y0 = s.hh, y1 = m.W - s.hh;
     const float now = loss(i, at[i].x, at[i].y, at[i].turned, 1e30f);
     if (now <= 0)
       return false;
-    Spot top[4];
+    Spot top[kKeep];
     int n = 0;
     auto offer = [&](Spot p) {
       // Keep the few best starts, at some distance from each other.
@@ -280,7 +358,7 @@ struct Search {
             top[k] = p;
           return;
         }
-      if (n < keep)
+      if (n < kKeep)
         top[n++] = p;
       else {
         int bad = 0;
@@ -294,7 +372,7 @@ struct Search {
     offer({at[i].x, at[i].y, now, at[i].turned});
     auto limit = [&] {
       float f = 0;
-      if (n < keep)
+      if (n < kKeep)
         return 1e30f;
       for (int k = 0; k < n; ++k)
         f = std::max(f, top[k].f);
@@ -310,22 +388,20 @@ struct Search {
         offer(p);
     };
     const double rx = std::max(2 * s.hw, 0.05 * m.W), ry = std::max(2 * s.hh, 0.05 * m.W);
-    for (int k = 0; k < near; ++k)
+    for (int k = 0; k < kNear; ++k)
       sample(std::max(x0, at[i].x - rx), std::min(x1, at[i].x + rx),
              std::max(y0, at[i].y - ry), std::min(y1, at[i].y + ry));
-    for (int k = 0; k < wide; ++k)
+    for (int k = 0; k < kWide; ++k)
       sample(x0, x1, y0, y1);
     const double size = 2 * std::min(s.hw, s.hh);
     Spot best{at[i].x, at[i].y, now, at[i].turned};
     for (int k = 0; k < n; ++k) {
-      if (useEscape)
-        escape(i, top[k]);
-      descend(i, top[k], firstStep * size, 0.02 * size);
+      escape(i, top[k]);
+      descend(i, top[k], 0.25 * size, 0.02 * size);
       if (top[k].f < best.f)
         best = top[k];
     }
-    if (useEscape)
-      escape(i, best);
+    escape(i, best);
     descend(i, best, 0.01 * size, 0.0005 * size + 1e-3);
     if (best.f >= now)
       return false;
@@ -343,55 +419,48 @@ struct Search {
     std::vector<char> &in = flag;
     in.assign(N, 0);
     for (int i = 0; i < N; ++i)
-      for (int j = i + 1; j < N; ++j) {
-        if (std::fabs(cx[i] - cx[j]) >= hw[i] + hw[j] || std::fabs(cy[i] - cy[j]) >= hh[i] + hh[j])
-          continue;
-        float d = m.depth(at[j], at[i].type, at[i].turned, at[i].x, at[i].y);
+      around(i, cx[i], cy[i], [&](int j) {
+        const float d = j < i ? 0 : m.depth(at[j], at[i].type, at[i].turned, cx[i], cy[i]);
         if (d <= kTouch)
-          continue;
+          return false;
         hits.push_back({i * N + j, d});
         sum += d * std::sqrt(std::min(hw[i], hh[i]) * std::min(hw[j], hh[j])) / 100;
         high = std::max(high, double(d));
         in[i] = in[j] = 1;
-      }
+        return false;
+      });
     for (int i = 0; i < N; ++i)
       if (in[i] && !at[i].fixed)
         bad.push_back(i);
     if (learn && sum > 0) {
-      if (shapeW) for (int i = 0; i < N; ++i) for (int j = 0; j < N; ++j) { float &v = w[size_t(i) * N + j]; v = std::max(scale(i, j), v * float(forget)); }
-      else for (float &v : w)
-        v = std::max(1.f, v * float(forget));
+      for (size_t k = 0; k < w.size(); ++k)
+        w[k] = std::max(rest[k], w[k] * kForget);
       for (auto [k, d] : hits) {
         int i = k / N, j = k % N;
-        float v = w[size_t(i) * N + j] / float(forget) * float(1.2 + learnUp * d / high);
+        float v = w[size_t(i) * N + j] / kForget * float(1.2 + 0.8 * d / high);
         w[size_t(i) * N + j] = w[size_t(j) * N + i] = v;
       }
     }
     return sum;
   }
-  float scale(int i, int j) const { return std::sqrt(std::min(hw[i], hh[i]) * std::min(hw[j], hh[j])) / 50; }
   std::vector<char> flag;
-  static constexpr float kTouch = 5e-4f;
-
   bool late() const { return now() > shared.end; }
 
   // Remove all overlap at the present length. Keeps the least bad state on failure.
   bool separate(int patience, int strikes, double &left) {
-    std::fill(w.begin(), w.end(), 1.f);
-    if (shapeW) for (int i = 0; i < N; ++i) for (int j = 0; j < N; ++j) w[size_t(i) * N + j] = scale(i, j);
+    w = rest;
     double low = measure(false);
     std::vector<Item> kept = at;
     for (int strike = 0; low > 0 && strike < strikes;) {
       double begin = low;
       for (int idle = 0; idle < patience;) {
-        if (late() || shared.length.load() <= L + 1e-9) {
+        if (late() || home->length.load() <= L + 1e-9) {
           left = low;
           return false;
         }
         std::shuffle(bad.begin(), bad.end(), rng);
         for (int i : bad)
-          replace(i, wide, near, keepN);
-        ++sweeps;
+          replace(i);
         double v = measure(true);
         if (v <= 0)
           return left = 0, true;
@@ -408,14 +477,6 @@ struct Search {
     left = low;
     return low <= 0;
   }
-  int wide = int(env("WIDE", 40)), near = int(env("NEAR", 20));
-  const int keepN = int(env("KEEP", 3)), patience1 = int(env("PAT", 200)), strikes1 = int(env("STR", 3));
-  const double grow = env("GROW", 1), learnUp = env("UP", 0.8), forget = env("DEC", 0.95), shareE = env("EXP", 0.8);
-  const bool shapeW = env("SHAPE", 1) > 0, useEscape = env("ESC", 1) > 0;
-  const std::string opMask = getenv("OPS") ? getenv("OPS") : "0";
-  const unsigned fromBest = unsigned(env("FB", 0));
-  const double firstStep = env("FS", 0.25);
-
   void restore(const std::vector<Item> &from) {
     for (int i = 0; i < N; ++i)
       move(i, from[i].x, from[i].y, from[i].turned);
@@ -513,17 +574,14 @@ struct Search {
         put(i, uniform(0, L), uniform(0, m.W), rng() & 1);
   }
 
-  void disturb(int kind) {
-    if (kind == 0)
-      swapLarge();
-    else if (kind == 1)
-      moveSlice();
-    else if (kind == 2)
-      turnSlice();
-    else if (kind == 3)
-      scatter();
-    else
-      swapLarge(), swapLarge();
+  void disturb() {
+    switch (below(5)) {
+    case 0: return swapLarge();
+    case 1: return moveSlice();
+    case 2: return turnSlice();
+    case 3: return scatter();
+    default: swapLarge(), swapLarge();
+    }
   }
 
   // Real length of a layout without overlaps, after moving everything to the left edge.
@@ -546,38 +604,45 @@ struct Search {
   void publish() {
     L = std::min(L, tight());
     std::lock_guard<std::mutex> hold(shared.lock);
-    if (L >= shared.length.load() - 1e-6)
+    Island &mine = *home;
+    if (L >= mine.length.load() - 1e-6)
       return;
-    shared.best = {L, at};
+    mine.best = {L, at};
+    mine.length = L;
+    if (L >= shared.length - 1e-6)
+      return;
     shared.length = L;
-    ++shared.fits;
     printf("L %.6f\n", L);
     for (const Item &i : at)
       printf("%d %.6f %.6f\n", int(i.turned), double(i.x), double(i.y));
     fflush(stdout);
   }
 
-  void run(int id, double explore, double minimum) {
+  void run(double explore, double minimum) {
     struct Failed {
       double left;
       Layout l;
     };
     std::vector<Failed> pool;
-    double pooled = 0;
+    double pooled = 0, base = 0;
     auto fresh = [&] {
       std::lock_guard<std::mutex> hold(shared.lock);
-      load(shared.best);
+      load(home->best);
     };
-    fresh();
-    while (!late() && shared.length.load() > minimum + 1e-6) {
-      int kind = -1;
+    while (!late()) {
       const bool first = now() < explore;
-      double base = shared.length.load();
+      {
+        std::lock_guard<std::mutex> hold(shared.lock);
+        home = &shared.island(id);
+        base = home->length.load();
+      }
+      if (base <= minimum + 1e-6)
+        return;
       if (pooled != base)
         pool.clear(), pooled = base;
       double step;
       if (first)
-        step = shared.step.load() * (grow > 1 ? std::pow(2., id % 4 - 1) : 1 + id % 4);
+        step = 0.001 * (1 + id % 4);
       else {
         double k = (now() - explore) / std::max(1e-9, shared.end - explore);
         step = 0.0005 * std::pow(0.02, k) * (1 + id % 3);
@@ -590,31 +655,14 @@ struct Search {
         // Start again from one of the least bad failures.
         double z = std::fabs(std::normal_distribution<double>(0, 0.25)(rng));
         const Failed &f = pool[std::min(pool.size() - 1, size_t(z * double(pool.size())))];
-        if (rng() % 100 < fromBest)
-          fresh(), shorten(goal);
-        else
-          load(f.l);
-        disturb(kind = opMask[below(int(opMask.size()))] - '0');
-        ++shared.tried[kind];
+        load(f.l);
+        disturb();
       }
       double left = 0;
-      const long s0 = sweeps; const double c0 = now();
-      auto note = [&](int ok) { if (env("LOG", 0) > 0) fprintf(stderr, "A %d %d %ld %.3f %.4f %.1f\n", kind, ok, sweeps - s0, now() - c0, left, L); };
-      if (separate(first ? patience1 : 100, first ? strikes1 : 5, left))
-      {
-        if (grow > 1 && first) shared.step = std::min(0.02, std::max(shared.step.load(), step) * grow);
-        note(1);
-        if (kind >= 0) ++shared.won[kind];
+      if (separate(first ? 200 : 100, first ? 3 : 5, left)) {
         publish();
-      } else if (note(0), first && shared.length.load() == base) {
-        if (grow > 1) shared.step = std::max(0.0005, std::min(shared.step.load(), step) * 0.7);
+      } else if (first && home->length.load() == base) {
         Failed f{left, {L, at}};
-        if (env("DUMP", 0) > 0) {
-          std::lock_guard<std::mutex> hold(shared.lock);
-          printf("F %.6f %.6f %.6f\n", left, L, base);
-          for (const Item &i : at)
-            printf("%d %.6f %.6f\n", int(i.turned), double(i.x), double(i.y));
-        }
         auto p = std::upper_bound(pool.begin(), pool.end(), left,
                                   [](double v, const Failed &g) { return v < g.left; });
         pool.insert(p, f);
@@ -643,7 +691,7 @@ struct Search {
     }
     std::sort(order.begin(), order.end(), [&](int a, int b) { return key[a] > key[b]; });
     for (int i : order)
-      cx[i] = at[i].x = 1e8f, cy[i] = at[i].y = 1e8f;
+      mark(i, false), cx[i] = at[i].x = 1e8f, cy[i] = at[i].y = 1e8f;
     double reach = std::max(longest, 1.0);
     L = reach;
     for (int i : order) {
@@ -680,15 +728,13 @@ struct Search {
 
 static bool number(double &v) { return scanf("%lf", &v) == 1 && std::isfinite(v); }
 
-int main(int argc, char **argv) {
+int main() {
   t0 = Clock::now();
   Model m;
-  Shared shared;
-  double seconds, seed, threads, tolerance, most, types;
+  double seconds, seed, threads, tolerance, types;
   if (!number(m.W) || !number(seconds) || !number(seed) || !number(threads) ||
-      !number(tolerance) || !number(most) || !number(types))
+      !number(tolerance) || !number(types))
     return 2;
-  shared.end = seconds;
   for (int t = 0; t < int(types); ++t) {
     double copies, turns, n;
     if (!number(copies) || !number(turns) || !number(n) || n < 3)
@@ -735,23 +781,24 @@ int main(int argc, char **argv) {
       first.items.push_back({t, turned != 0, fixed != 0, float(x), float(y)});
     }
   const int T = std::max(1, int(threads));
+  Shared shared(T);
+  shared.end = seconds;
   // Pieces of opposite direction can meet when one may turn, or is given turned.
   bool mixed = false;
   for (const Item &i : first.items)
     mixed |= i.turned || m.shapes[i.type].turns;
   m.build(T, mixed);
-  const double built = now();
   std::vector<std::thread> pool;
   std::vector<Search> all;
   for (int i = 0; i < T; ++i)
-    all.emplace_back(m, shared, uint64_t(seed) * 1000003 + i);
+    all.emplace_back(m, shared, uint64_t(seed) * 1000003 + i, i);
   for (int i = 0; i < T; ++i)
     pool.emplace_back([&, i] {
       all[i].load(first);
       if (start < 0)
         all[i].construct();
-      if (i == 0 || start < 0)
-        all[i].publish();
+      all[i].home = &shared.islands[i];
+      all[i].publish();
     });
   for (auto &t : pool)
     t.join();
@@ -762,21 +809,16 @@ int main(int argc, char **argv) {
     if (i.fixed)
       minimum = std::max(minimum, i.x + m.shapes[i.type].hw);
   }
-  const double made = now(), from = shared.length.load();
-  const double explore = made + env("EXP", 0.8) * (seconds - made);
+  const double made = now();
+  const double explore = made + kExplore * (seconds - made);
+  if (start < 0 && T > 1)
+    for (int k = 0, n = T; n > 1; ++k, n = (n + 1) / 2)
+      shared.stages.push_back(made + (kFirstStage + k * kNextStage) * (seconds - made));
+  else
+    shared.stages.push_back(0);
   for (int i = 0; i < T; ++i)
-    pool.emplace_back([&, i] { all[i].run(i, explore, minimum); });
+    pool.emplace_back([&, i] { all[i].run(explore, minimum); });
   for (auto &t : pool)
     t.join();
-  long evals = 0, sweeps = 0;
-  for (auto &s : all)
-    evals += s.evals, sweeps += s.sweeps;
-  if (argc > 1)
-    fprintf(stderr, "pieces %d types %d outlines %.2fs start %.0f at %.2fs end %.1f fits %ld sweeps %ld evals %.1fM %s\n",
-            m.N, m.T, built, from, made, shared.length.load(), shared.fits, sweeps, evals / 1e6, argv[1]);
-  if (argc > 1)
-    for (int k = 0; k < 5; ++k)
-      if (shared.tried[k])
-        fprintf(stderr, " op%d %d/%d", k, shared.won[k].load(), shared.tried[k].load());
   return 0;
 }
