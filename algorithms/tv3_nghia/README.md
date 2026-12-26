@@ -7,7 +7,7 @@
 | Bước | Tệp | Việc |
 |---|---|---|
 | 1. Bản đầu | `place.cpp`, `place_*.hpp` | Đặt từng mảnh vào chỗ sát đầu cuộn nhất, thử hàng nghìn thứ tự. Song song với đó, chia mảnh lớn thành các cột chắn ngang khổ. Có sơ đồ hợp lệ sau chưa tới một giây |
-| 2. Khung mảnh lớn | `engine/apart.hpp`, `engine/nfp.hpp` | Bỏ mảnh nhỏ ra ngoài, cho mảnh lớn chồng nhau trong tấm vải hơi ngắn rồi tách dần. Cặp nào chồng mãi thì bị phạt nặng hơn, nên cuối cùng một mảnh phải đi chỗ khác. Sau đó nhét mảnh nhỏ vào khe |
+| 2. Khung mảnh lớn | `engine/apart.hpp`, `engine/nfp.hpp` | Bỏ mảnh nhỏ ra ngoài, cho mảnh lớn chồng nhau trong tấm vải hơi ngắn rồi tách dần. Cặp nào chồng mãi thì bị phạt nặng hơn, nên cuối cùng một mảnh phải đi chỗ khác. Sau đó nhét mảnh nhỏ vào khe. Chạy lâu hơn khoảng nửa phút thì có thêm một vòng nhanh 2 giây trước, để màn hình sớm có sơ đồ tốt hơn |
 | 3. Rút ngắn | `engine/nest.cpp`, `race.hpp`, `patch.hpp`, `relocate.hpp`, `polish.hpp`, `compact.hpp` | Đặt đích ngắn hơn một chút, nhấc các mảnh còn chồng và xếp lại, rồi đẩy tách theo hình thật. Đạt thì lấy làm điểm xuất phát mới |
 | 4. Điều phối | `algorithm.py` | Chạy nhiều tiến trình C++ cùng lúc, kiểm từng sơ đồ bằng `core/check.py`, báo ngay bản ngắn hơn, dừng đúng giờ |
 
