@@ -18,6 +18,7 @@ never reported but gives `nest` one more place to start from. `E` means done. No
 trusted: core.check judges every layout here before it is used."""
 
 import functools
+import multiprocessing
 import os
 import queue
 import subprocess
@@ -646,9 +647,14 @@ class Race:
 
 
 def worker_count():
-    """How many C++ processes may run at once."""
+    """How many C++ processes may run at once. A benchmark runs many markers side by side in
+    child processes, so each of those gets one unless TV3_WORKERS says otherwise."""
     asked = os.environ.get("TV3_WORKERS")
-    return max(1, int(asked) if asked else (os.cpu_count() or 4) // 4)
+    if asked:
+        return max(1, int(asked))
+    if multiprocessing.parent_process():
+        return 1
+    return max(1, (os.cpu_count() or 4) // 4)
 
 
 def nest_marker(
