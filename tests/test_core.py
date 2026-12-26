@@ -223,7 +223,8 @@ def test_the_best_plan_gets_the_time_left():
     }
 
 
-def test_a_marker_without_result_gets_the_time_left():
+@pytest.mark.parametrize("limits", [{}, dict(max_length=5000)])
+def test_a_marker_without_result_gets_the_time_left(limits):
     tries = []
 
     def nest(data, ratio, mode, seconds=0, **more):
@@ -231,7 +232,7 @@ def test_a_marker_without_result_gets_the_time_left():
         if tries.count(ratio) > 1:
             return algorithm("start")(data, ratio, mode, seconds=1, **more)
 
-    plans = make_plans(garment(), nest, seconds=8)
+    plans = make_plans(garment(), nest, limits, seconds=12)
     assert len(plans) >= 3 and not any(p["errors"] for p in plans)
 
 
