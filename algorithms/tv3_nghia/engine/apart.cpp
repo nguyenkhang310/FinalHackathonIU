@@ -203,7 +203,7 @@ struct Search {
       Solver::Race::Entry e;
       bool good = false;
       auto press = [&] {
-        search.get(search.s, v), e.fit = z.startFit(v, W), e.laid = 0;
+        search.get(search.s, v), e.fit = z.startFit(v, W);
         return good = race.press(e, 18);
       };
       const double loss = search.separate(int(KNOB(FILLROUNDS, 50)), later, press);
@@ -237,7 +237,7 @@ struct Search {
     vector<Pose> v = race.top;
     Race::Entry e;
     auto press = [&] {
-      search.get(search.s, v), e.fit = z.startFit(v, W), e.laid = 0;
+      search.get(search.s, v), e.fit = z.startFit(v, W);
       return race.press(e, 18);
     };
     bool good = false;
@@ -402,8 +402,28 @@ int main() {
       auto after = [&](double share) { return deadline - chrono::microseconds(int64_t(1e6 * (1 - share) * all)); };
       if (KNOB(CORE, .15) > 0) {
         Search q(race, seed);
+        const auto top = race.top;
+        const double best = race.best;
         q.skeleton(after(KNOB(CORE, .15)), after(KNOB(CORE, .15) + KNOB(FILL, .15)), after(KNOB(LATEST, 0)));
         TRACE(cerr << "after core " << race.best << "\n");
+        if (race.best < best && race.best > best * (1 - KNOB(CLEAR, .03)) && KNOB(DUEL, .12) > 0) {
+          const auto end = deadline;
+          struct Side {
+            vector<Pose> top;
+            double best, cut;
+            vector<Solver::Race::Entry> pool;
+          } side[2] = {{top, best, .01, {}}, {race.top, race.best, .01, race.pool}};
+          for (auto &a : side) {
+            race.top = a.top, race.best = a.best, race.pool = a.pool, race.cut = a.cut;
+            deadline = min(end, Clock::now() + chrono::microseconds(int64_t(1e6 * KNOB(DUEL, .12) * all)));
+            race.run();
+            a = {race.top, race.best, race.cut, race.pool};
+            TRACE(cerr << "DUEL " << race.best << "\n");
+          }
+          deadline = end;
+          if (side[0].best < side[1].best)
+            race.top = side[0].top, race.best = side[0].best, race.pool = side[0].pool, race.cut = side[0].cut;
+        }
       }
       if (KNOB(MIXED, 1) > 0)
         Search(race, seed).mix();
