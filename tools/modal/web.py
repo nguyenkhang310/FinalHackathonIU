@@ -80,6 +80,9 @@ def packed(news):
     cpu=(CORES, CORES),
     memory=2048,
     timeout=1200,
+    # Máy giá thường có thể bị Modal thu hồi giữa chừng rồi tính lại từ đầu: đo 33 ô gặp một
+    # lần, ô đó mất 320 giây. Máy này đắt gấp ba, khoảng 0,09 USD mỗi lượt 190 giây.
+    nonpreemptible=True,
     # Đổi chế độ rồi tính tiếp thì dùng lại máy đang mở, khỏi chờ máy mới.
     scaledown_window=120,
     max_containers=MACHINES,
@@ -155,8 +158,9 @@ def far(kind, args, tell, cancel):
 
 @app.function(
     image=site,
-    cpu=(1, 4),
+    cpu=(0.5, 4),
     memory=1024,
+    nonpreemptible=True,
     volumes={"/store": store},
     # Lượt tính và phiếu cắt nằm trong bộ nhớ của một máy, nên chỉ có một máy và luôn mở.
     min_containers=1,
