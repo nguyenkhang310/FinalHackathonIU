@@ -75,7 +75,7 @@ struct Search {
     if (large.size() < 2)
       return;
     for (int i : small)
-      p[i].held = true, s.x[i] = -1e6f;
+      p[i].held = true, s.x[i] = -1e6f - 1e4f * float(i);
     for (int k = 0, m = 1 + int(rng() % int(KNOB(MIX, 3))); k < m; ++k) {
       const int i = large[rng() % large.size()], j = large[rng() % large.size()];
       swap(s.x[i], s.x[j]), swap(s.y[i], s.y[j]);
@@ -105,6 +105,116 @@ struct Search {
     }
     search.begin();
     return false;
+  }
+  // Pack the large pieces alone, as short as possible. They decide the length, and without the small
+  // ones a round costs little. Then the small ones look for a place between them.
+  void skeleton(Clock::time_point until, Clock::time_point later) {
+    auto &s = search.s;
+    auto &p = search.items;
+    double most = 0;
+    for (auto &q : p)
+      most = max(most, q.held ? 0 : q.area);
+    vector<int> large, small;
+    for (int i = 0; i < search.n; ++i)
+      if (!p[i].held)
+        (p[i].area > KNOB(LARGE, .3) * most ? large : small).push_back(i);
+    if (large.size() < 4)
+      return;
+    stable_sort(small.begin(), small.end(), [&](int a, int b) { return p[a].area > p[b].area; });
+    search.set(race.top), search.wide = float(W);
+    auto park = [&](bool away) {
+      for (int i : small) {
+        p[i].held = away;
+        if (away)
+          s.x[i] = -1e6f - 1e4f * float(i);
+      }
+    };
+    park(true);
+    auto right = [&] {
+      float x = 0;
+      for (int i : large)
+        x = max(x, s.x[i] + p[i].w);
+      return double(x);
+    };
+    struct Core {
+      double len;
+      Apart::State s;
+    };
+    vector<Core> cores{{right(), s}}; // the shortest first
+    vector<Try> tries;
+    double shrink = KNOB(CORECUT, .01);
+    int fails = 0, solved = 0, all = 0;
+    const double whole = race.best;
+    auto aim = [&] {
+      s = cores[0].s, L = cores[0].len * (1 - shrink), shorten(cores[0].len), search.begin(), tries.clear();
+    };
+    aim();
+    while (Clock::now() < until && !race.done()) {
+      const double loss = search.separate(int(KNOB(COREROUNDS, 100)), until, [] { return false; });
+      ++all;
+      if (loss < KNOB(CORELOSS, 3)) {
+        cores.insert(cores.begin(), {right(), s}), ++solved, fails = 0;
+        if (cores.size() > 5)
+          cores.pop_back();
+        aim();
+        continue;
+      }
+      tries.push_back({s, loss});
+      sort(tries.begin(), tries.end(), [](auto &a, auto &b) { return a.loss < b.loss; });
+      if (tries.size() > 6)
+        tries.pop_back();
+      if (++fails % int(KNOB(COREFAILS, 12)) == 0) {
+        shrink = max(.001, shrink * .6), aim();
+        continue;
+      }
+      const double u = rng() / 4294967296.;
+      s = tries[size_t(u * u * double(tries.size()))].s, swapAlike(), search.begin();
+    }
+    TRACE(cerr << "CORE large " << large.size() << " first " << cores.back().len << " length " << cores[0].len << " solved " << solved << "/" << all
+               << " rounds " << search.rounds << " whole " << whole << "\n");
+    vector<Pose> v = race.top;
+    double cut = KNOB(FILLCUT, .02);
+    bool fresh = true;
+    for (int k = 0, bad = 0; Clock::now() < later && !race.done() && cut > KNOB(FILLEND, .003); ++k) {
+      const double old = race.best;
+      L = max(race.floor, old * (1 - cut));
+      search.len = float(L);
+      const bool again = !fresh && k % 2; // go on from the last success instead
+      const Core &core = cores[size_t(bad) % cores.size()];
+      double before = 0;
+      if (again) {
+        park(false), search.set(race.top), shorten(old), search.begin();
+      } else {
+        park(true), s = core.s;
+        // Somewhere between the present place and evenly spread over the new length.
+        const float wide = float(1 + (L / core.len - 1) * (rng() / 4294967296.));
+        for (int i : large)
+          s.x[i] = p[i].w + (s.x[i] - p[i].w) * wide;
+        park(false);
+        for (int i : small)
+          s.x[i] = -1e6f - 1e4f * float(i);
+        fill(search.weight.begin(), search.weight.end(), 1.f);
+        for (int i : small)
+          search.insert(i);
+        search.begin(), before = search.total();
+      }
+      Solver::Race::Entry e;
+      bool good = false;
+      auto press = [&] {
+        search.get(search.s, v), e.fit = z.startFit(v, W), e.laid = 0;
+        return good = race.press(e, 18);
+      };
+      const double loss = search.separate(int(KNOB(FILLROUNDS, 150)), later, press);
+      if (!good)
+        press();
+      TRACE(cerr << "FILL " << k << " again " << again << " cut " << cut << " before " << before << " loss " << loss << " pressed " << e.loss << " best "
+                 << race.best << " t " << since(born) << "\n");
+      if (good)
+        v = race.top, fresh = false, bad = 0;
+      else if (++bad % int(KNOB(FILLFAILS, 4)) == 0)
+        cut *= .6;
+    }
+    park(false);
   }
   // One more way to a new layout next to race.repair(): kick, let the pieces search, press what is left.
   bool separate(Clock::time_point until) {
@@ -136,7 +246,7 @@ struct Search {
   void mix() {
     race.retarget();
     auto last = Clock::now();
-    const double share[3] = {KNOB(REPAIR, 1), KNOB(POLISH, 1), KNOB(GLS, 1)};
+    const double share[3] = {KNOB(REPAIR, 1), KNOB(POLISH, 1), KNOB(GLS, 0)};
     double cost[3] = {0, 0, 0};
     int won[3] = {0, 0, 0}, many[3] = {0, 0, 0};
     while (!race.done()) {
@@ -282,6 +392,13 @@ int main() {
     if (race.top.empty())
       race.begin();
     if (!race.top.empty()) {
+      const double all = chrono::duration<double>(deadline - Clock::now()).count();
+      auto after = [&](double share) { return deadline - chrono::microseconds(int64_t(1e6 * (1 - share) * all)); };
+      if (KNOB(CORE, .25) > 0) {
+        Search q(race, seed);
+        q.skeleton(after(KNOB(CORE, .25)), after(KNOB(CORE, .25) + KNOB(FILL, .15)));
+        TRACE(cerr << "after core " << race.best << "\n");
+      }
       if (KNOB(MIXED, 1) > 0)
         Search(race, seed).mix();
       const double left = chrono::duration<double>(deadline - Clock::now()).count();
