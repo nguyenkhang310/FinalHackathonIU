@@ -27,7 +27,7 @@ ALIKE = 0.10  # two pieces may trade places when their boxes differ by less than
 CUT = 0.006  # of the length, first cut
 SLICE = 0.2  # seconds of healing between two looks at the clock
 PATIENCE = 1.2  # seconds without progress before a cut is given up
-DEBUG = os.environ.get("TV4_DEBUG")
+HANDS = int(os.environ.get("TV4_HANDS") or 2)  # threads that search one marker
 
 
 STEP = 20.0  # mm between two columns
@@ -139,76 +139,87 @@ def improve(
     def stopped():
         return time.monotonic() >= end or bool(cancel and cancel())
 
-    def accept(shape, out):
+    lock = threading.Lock()
+
+    def accept(w, shape, out):
         nonlocal best, length
         if not out or out[2] > 1e-6 or out[1] >= length - 0.01:
             return False
-        made = m.placements(shape, out[0])
+        made = w.placements(shape, out[0])
         if check_marker(data, made, mode, angles)[0]:
             return False
-        best, length = made, marker_length(made)
-        m.shape, m.xy = shape, out[0]
-        if report and (not max_length or length <= max_length + 0.005):
-            report(best)
+        with lock:
+            if marker_length(made) >= length:
+                return False
+            best, length = made, marker_length(made)
+            m.shape, m.xy = shape, out[0]
+            if report and (not max_length or length <= max_length + 0.005):
+                report(best)
         return True
 
-    first = length
     accept(
+        m,
         m.shape,
         compact(m.world, m.boxes, m.shape, m.xy, m.width, m.fixed, end, 8.0, 3.0),
     )
-    if DEBUG:
-        print(f"  nén {first:.1f} -> {length:.1f}", flush=True)
-    cut, tries, wins = CUT, 0, 0
-    while not stopped() and length > m.least + 0.05:
-        delta = max(cut * length, 0.5)
-        target = max(length - delta, m.least)
-        shape, xy = m.shape.copy(), m.xy.copy()
-        middle = xy[:, 0] + m.boxes[shape][:, [0, 2]].mean(1)
-        xy[(middle > m.line(shape, xy, length, rng)) & ~m.fixed, 0] -= delta
-        begun = better = time.monotonic()
-        rest = np.inf
-        while not stopped():
-            now = time.monotonic()
-            new = m.world.heal(
-                shape, xy, m.flip(shape), m.kind, m.fixed, target,
-                min(SLICE, max(0.02, end - now)), fresh=rest == np.inf,
-            )  # fmt: skip
-            if new < rest - 0.01 * delta:
-                better = time.monotonic()
-            rest = new
-            if rest < 1e-3 or time.monotonic() - better > PATIENCE:
-                break
-        tries += 1
-        won, spent = False, time.monotonic() - begun
-        if rest < 0.003 * length:
-            out = compact(
-                m.world,
-                m.boxes,
-                shape,
-                xy,
-                m.width,
-                m.fixed,
-                end,
-                5.0,
-                1.0,
-                goal=length,
-            )
-            won = accept(shape, out)
-        wins += won
-        # Cut more when healing was quick, less when it was slow or failed.
-        cut *= (1.4 if spent < 0.7 else 1.0 if spent < 2 else 0.8) if won else 0.55
-        cut = min(0.02, max(0.0005, cut))
-        if DEBUG:
-            text = f"  cắt {delta:5.1f} trong {spent:4.1f}s còn chồng {rest:7.2f}"
-            print(f"{text} {'được' if won else '-'} {length:.1f}", flush=True)
+
+    def search(w, rng):
+        """Cut, heal and compact until the time is up, always from the shortest marker."""
+        cut = CUT
+        while not stopped() and length > m.least + 0.05:
+            with lock:
+                now_at, shape, xy = length, m.shape.copy(), m.xy.copy()
+            delta = max(cut * now_at, 0.5)
+            target = max(now_at - delta, m.least)
+            middle = xy[:, 0] + w.boxes[shape][:, [0, 2]].mean(1)
+            xy[(middle > w.line(shape, xy, now_at, rng)) & ~w.fixed, 0] -= delta
+            begun = better = time.monotonic()
+            rest = np.inf
+            # Stop as well when another thread is already shorter than this can get.
+            while not stopped() and length > target:
+                now = time.monotonic()
+                new = w.world.heal(
+                    shape, xy, w.flip(shape), w.kind, w.fixed, target,
+                    min(SLICE, max(0.02, (end - now) / (4 if rest == np.inf else 1))),
+                fresh=rest == np.inf,
+                )  # fmt: skip
+                if new < rest - 0.01 * delta:
+                    better = time.monotonic()
+                rest = new
+                if rest < 1e-3 or time.monotonic() - better > PATIENCE:
+                    break
+            if length <= target:
+                continue
+            won, spent = False, time.monotonic() - begun
+            if rest < 0.003 * now_at:
+                out = compact(
+                    w.world, w.boxes, shape, xy, w.width, w.fixed, end, 5.0, 1.0,
+                    goal=length,
+                )  # fmt: skip
+                won = accept(w, shape, out)
+            # Cut more when healing was quick, less when it was slow or failed.
+            cut *= (1.4 if spent < 0.7 else 1.0 if spent < 2 else 0.8) if won else 0.55
+            cut = min(0.02, max(0.0005, cut))
+
+    def helper(k):
+        search(
+            Marker(data, items, mode, angles, locks, seed + 1000 * k),
+            np.random.default_rng(seed + 1000 * k),
+        )
+
+    helpers = [threading.Thread(target=helper, args=(k,)) for k in range(1, HANDS)]
+    for t in helpers:
+        t.start()
+    search(m, rng)
+    for t in helpers:
+        t.join()
     # A little time is kept for a last, thorough compaction.
     last = end + 0.02 * seconds
     accept(
-        m.shape, compact(m.world, m.boxes, m.shape, m.xy, m.width, m.fixed, last, 5.0)
+        m,
+        m.shape,
+        compact(m.world, m.boxes, m.shape, m.xy, m.width, m.fixed, last, 5.0),
     )
-    if DEBUG:
-        print(f"  {tries} lần, {wins} lần ngắn hơn", flush=True)
     return best
 
 

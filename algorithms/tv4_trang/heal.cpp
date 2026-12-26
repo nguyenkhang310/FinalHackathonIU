@@ -239,7 +239,7 @@ API int tv4_rows(World *w, int n, const int *shape, const double *xy, double rea
 // Leaves the layout with the least overlap found in the arguments and returns that overlap.
 API double tv4_heal(World *w, int n, int *shape, double *xy, const int *flip, const int *kind,
                     const char *fixed, double L, double slack, double seconds, int fresh) {
-  const auto end = Clock::now() + chrono::duration<double>(seconds);
+  auto end = Clock::now() + chrono::duration<double>(seconds);
   auto late = [&] { return Clock::now() >= end; };
   const auto &S = w->rough;
   if (w->n != n) fresh = 1;
@@ -342,13 +342,21 @@ API double tv4_heal(World *w, int n, int *shape, double *xy, const int *flip, co
     at[i] = t.p, stand(i); };
 
   for (int i = 0; i < n; ++i) if (!fixed[i] && fits(sh[i])) at[i] = clampTo(sh[i], at[i]);
-  for (int i = 0; i < n; ++i) stand(i);
-  for (int i = 0; i < n; ++i) refresh(i);
+  // First only the large pieces, as if the small ones were not there yet. They look for a
+  // hole afterwards, the larger ones first.
+  vector<char> away(n, 0);
+  vector<int> small;
+  double large = 0;
+  for (int i = 0; i < n; ++i) large = max(large, S[sh[i]].area);
+  for (int i = 0; fresh && i < n; ++i)
+    if (!fixed[i] && S[sh[i]].area < .12 * large) small.push_back(i), away[i] = 1;
+  for (int i = 0; i < n; ++i) if (!away[i]) stand(i);
+  for (int i = 0; i < n; ++i) if (!away[i]) refresh(i);
   double now = total(), &least = w->least;
   auto keep = [&] { for (int i = 0; i < n; ++i) shape[i] = sh[i], xy[2 * i] = at[i].x, xy[2 * i + 1] = at[i].y; };
   least = now, keep();
   vector<int> bad;
-  while (least > 1e-6 && !late()) {
+  auto rounds = [&] { while (least > 1e-6 && !late()) {
     bad.clear();
     for (int i = 0; i < n; ++i) {
       double s = 0;
@@ -367,7 +375,7 @@ API double tv4_heal(World *w, int n, int *shape, double *xy, const int *flip, co
       if (w->rng() % 4) continue;
       int j = -1, seen = 0;
       for (int k = 0; k < n; ++k)
-        if (k != i && !fixed[k] && kind[k] == kind[i] && sh[k] != sh[i] && w->rng() % ++seen == 0) j = k;
+        if (k != i && !fixed[k] && !away[k] && kind[k] == kind[i] && sh[k] != sh[i] && w->rng() % ++seen == 0) j = k;
       if (j < 0) continue;
       const V pi = at[i], pj = at[j]; const int si = sh[i], sj = sh[j], oi = other[i], oj = other[j];
       const double before = c0 + cost(j, sj, pj, 1e18, i);
@@ -389,6 +397,21 @@ API double tv4_heal(World *w, int n, int *shape, double *xy, const int *flip, co
     if (most > 0)
       for (size_t k = 0; k < ov.size(); ++k)
         wt[k] = ov[k] > 1e-6 ? min(1e6, wt[k] * (1.2 + .8 * ov[k] / most)) : max(1., wt[k] * .95);
+  } };
+  if (small.size()) {
+    const auto from = Clock::now();
+    end = from + chrono::duration_cast<Clock::duration>(chrono::duration<double>(3 * seconds));
+    rounds();
+    sort(small.begin(), small.end(), [&](int a, int b) { return S[sh[a]].area > S[sh[b]].area; });
+    for (int i : small) {
+      away[i] = 0;
+      const Try t = seek(i, at[i], 1e18, 48, 8, -1);
+      if (t.s >= 0) place(i, t); else stand(i);
+    }
+    for (int i = 0; i < n; ++i) refresh(i);
+    now = least = total(), keep();
+    end = Clock::now() + chrono::duration_cast<Clock::duration>(chrono::duration<double>(seconds));
   }
+  rounds();
   return least;
 }

@@ -3,7 +3,7 @@
 **Ý tưởng:** nhận một sơ đồ hợp lệ có sẵn và làm nó ngắn lại, lặp ba bước tới khi hết giờ.
 
 1. **Cắt.** Chọn một đường ngang khổ, ưu tiên chỗ còn nhiều vải trống, dời mọi mảnh phía sau nó về đầu cây vải vài mm tới vài cm. Các mảnh quanh đường đó chồng lên nhau.
-2. **Gỡ.** Lần lượt đưa từng mảnh đang chồng tới chỗ ít chồng nhất, hoặc cho hai mảnh có hộp bao gần bằng nhau đổi chỗ. Cặp nào kẹt lâu thì tăng trọng số để buộc phải tách.
+2. **Gỡ.** Mảnh lớn trước, như thể chưa có mảnh nhỏ, rồi mảnh nhỏ mới tìm khe. Lần lượt đưa từng mảnh đang chồng tới chỗ ít chồng nhất, hoặc cho hai mảnh có hộp bao gần bằng nhau đổi chỗ. Cặp nào kẹt lâu thì tăng trọng số để buộc phải tách.
 3. **Nén.** Góc đã khóa, nên "mảnh này nằm yên một phía của đường ngăn cách với mảnh kia" là điều kiện bậc nhất. Dời mọi mảnh cùng lúc để sơ đồ ngắn nhất là quy hoạch tuyến tính, có lời giải chính xác. Bước này dọn nốt phần chồng dưới 0,5 mm và rút ngắn thêm.
 
 Ngắn hơn và qua `core/check.py` thì giữ. Độ cắt tự tăng khi gỡ nhanh, tự giảm khi gỡ chậm hoặc thất bại.
@@ -17,7 +17,7 @@ Bước gỡ dùng trọng số theo cặp như hướng của TV2 ([Sparrow](ht
 | `heal.cpp` | Khe và độ chồng giữa các phần lồi, vòng gỡ chồng. Tự biên dịch vào `.cache/` |
 | `shapes.py` | Tách mảnh lõm thành phần lồi, gọi `heal.cpp` |
 
-`TV4_DEBUG=1` in từng lần cắt.
+Hai luồng cùng tìm trên một sơ đồ và luôn đi tiếp từ bản ngắn nhất. Đổi số luồng bằng `TV4_HANDS`.
 
 **Ba chế độ:** `one_way` không quay; `kit_one_way` giữ góc của bộ, chỉ dời và đổi chỗ; `free` quay từng mảnh, trừ mảnh khóa và mảnh người dùng đã đặt góc.
 
@@ -28,8 +28,10 @@ Bước gỡ dùng trọng số theo cặp như hướng của TV2 ([Sparrow](ht
 | | Chung | `one_way` | `kit_one_way` | `free` |
 |---|---:|---:|---:|---:|
 | `start` | 80,3% | 78,8% | 80,8% | 81,5% |
-| TV4 | **83,8%** | 82,2% | 84,0% | 85,1% |
+| TV4 | **84,4%** | 83,0% | 84,7% | 85,6% |
 
-**Còn yếu:** 9968, 228 và V3207-BLUE ở `one_way`, 76 đến 79%.
+**Còn yếu:** 9968 và 228 ở `one_way`, 76 đến 79%.
+
+Mọi lần đo nằm ở [THI-NGHIEM.md](THI-NGHIEM.md).
 
 **Đã thử, không giữ:** đi tiếp từ sơ đồ gỡ dở, cho mảnh nhỏ thử nhiều chỗ hơn, bỏ cuộc sớm, lát cắt đầu lớn hơn, tháo một đoạn rồi xếp lại, bớt giờ cho sơ đồ đầu, đường viền gọn hơn khi tìm kiếm.
