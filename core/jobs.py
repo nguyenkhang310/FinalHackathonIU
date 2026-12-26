@@ -162,7 +162,8 @@ def examine(data, result, settings, whole=True, ratios=None):
             made = Counter(
                 {p["set_id"]: p["size"] for p in result["placements"]}.values()
             )
-            judged = {**data, "order": dict(made)}
+            pieces = [p for p in data["pieces"] if p["size"] in made]
+            judged = {**data, "order": dict(made), "pieces": pieces}
             limits.pop("max_sets", None)
         errors = validate(judged, result, limits=limits, **rules)
         if any("chỉ được có" in e for e in errors):

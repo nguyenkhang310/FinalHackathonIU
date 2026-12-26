@@ -63,8 +63,8 @@ def start(client, **more):
     return client.post("/api/jobs", json=body)
 
 
-def marker(client, **more):
-    r = start(client, ratio={"S": 2, "M": 1}, **more)
+def marker(client, ratio=None, **more):
+    r = start(client, ratio=ratio or {"S": 2, "M": 1}, **more)
     assert r.status_code == 202, r.text
     job = wait(client, r.json()["id"])
     assert job["status"] == "done", job["error"]
@@ -188,6 +188,14 @@ def test_marker_edit_renest_export(web, mode):
     order = {"S": 2, "M": 1}
     rules = jobs.Settings(**settings).rules()
     assert validate({**load(DATA), "order": order}, out, **rules) == []
+
+
+def test_marker_without_every_ordered_size(web):
+    a, _ = web
+    result = marker(a, ratio={"S": 2, "M": 0})["result"]["result"]
+    assert {p["size"] for p in result["placements"]} == {"S"}
+    body = dict(data=DATA, settings={}, result=result, whole=False)
+    assert a.post("/api/export", json=body).status_code == 200
 
 
 def test_locks_are_checked_before_solving(web):
