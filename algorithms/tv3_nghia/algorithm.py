@@ -13,6 +13,7 @@ already turned, so the programs never hear about the three modes. Each shorter l
 comes back at once as `M length N` and N lines `type half x y`, locks first. `E` means
 done. Nothing is trusted: core.check judges every layout here before it is reported."""
 
+import functools
 import os
 import queue
 import subprocess
@@ -156,7 +157,10 @@ class Way:
     def text(self, limit, seconds, seed, style, layouts=()):
         """What a program reads on stdin."""
         row = lambda *values: " ".join(map(str, values))
-        lines = [row(self.width, limit or 0, seconds, seed, style), row(len(self.types))]
+        lines = [
+            row(self.width, limit or 0, seconds, seed, style),
+            row(len(self.types)),
+        ]
         for t, (_, _, v, turn) in enumerate(self.types):
             lines.append(row(self.count[t], int(turn), len(v), *v.ravel().tolist()))
         lines += [row(len(self.pins)), *(row(*p) for p in self.pins)]
@@ -186,7 +190,9 @@ class Way:
             name, size, *_ = self.types[t]
             v = np.round(v - (move, 0), 5) + 0.0  # + 0.0 turns -0.0 into 0.0
             items.append(
-                dict(set_id=next(kits[t]), size=size, piece_id=name, vertices=v.tolist())
+                dict(
+                    set_id=next(kits[t]), size=size, piece_id=name, vertices=v.tolist()
+                )
             )
         return items, [(t, half, x - move, y) for t, half, x, y in poses]
 
@@ -234,20 +240,32 @@ def make_ways(data, sets, mode, angles, locks):
 # The race
 
 
+@functools.cache
+def guard():
+    """Prefix that makes Linux kill a program when this process is killed outright.
+    Every other way out goes through Run.stop."""
+    prefix = ["setpriv", "--pdeathsig", "KILL"]
+    try:
+        works = subprocess.run([*prefix, "true"], capture_output=True).returncode == 0
+    except OSError:
+        works = False
+    return prefix if works else []
+
+
 class Run:
     """One C++ process. A thread turns its output into (run, length, poses) messages,
     and (run, None, finished properly) at the end."""
 
     def __init__(self, name, program, way, text, inbox):
         self.name, self.way, self.began = name, way, time.monotonic()
-        self.length = way.best[0] if name == "nest" and way.best else float("inf")
+        self.length = way.best[0] if way.best else float("inf")
         self.invalid, self.useful = 0, False
         # A file cannot block the way a pipe does when the program is slow to read.
         with tempfile.TemporaryFile("w+") as f:
             f.write(text)
             f.seek(0)
             self.process = subprocess.Popen(
-                [str(program)],
+                [*guard(), str(program)],
                 stdin=f,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -269,7 +287,11 @@ class Run:
                 if word != "M" or n != pieces or not length > 0:
                     break
                 poses = [
-                    (int(next(words)), int(next(words)) % 2, *map(float, (next(words), next(words))))
+                    (
+                        int(next(words)),
+                        int(next(words)) % 2,
+                        *map(float, (next(words), next(words))),
+                    )
                     for _ in range(n)
                 ]
                 inbox.put((self, length, poses))
@@ -294,7 +316,6 @@ class Race:
         self.end = begin + seconds - MARGIN
         self.opening = min(PLACE_MOST, PLACE_SHARE * seconds)
         self.place_end = begin + self.opening
-        self.give_up = begin + GIVE_UP * seconds
         self.restarts = [begin + share * seconds for share in RESTARTS]
 
     def leader(self):
@@ -313,7 +334,7 @@ class Race:
         if name == "place" and "nest" in self.tools:
             left = min(left, 2 * self.opening)
         self.seed += 1
-        layouts = [way.best[1]] if name == "nest" and way.best else []
+        layouts = [way.best[1]] if way.best else []
         text = way.text(self.limit, round(left, 3), self.seed, worker, layouts)
         try:
             self.runs[worker] = Run(name, self.tools[name], way, text, self.inbox)
@@ -388,14 +409,15 @@ class Race:
                 continue
             self.close(worker)
 
-    def go(self, cancel, spent):
-        """Run until the time is up, `cancel()` is True, or both programs have failed.
-        `spent()` is how long one check takes. No process survives this call."""
+    def go(self, cancel, spent, give_up):
+        """Run until the time is up, `cancel()` is True, both programs have failed, or
+        `give_up` passes without a layout. `spent()` is how long one check takes. No
+        process survives this call."""
         try:
             while not cancel():
                 now = time.monotonic()
                 left = self.end - 2 * spent() - now
-                if left <= 0 or (now > self.give_up and not self.leader()):
+                if left <= 0 or (now > give_up and not self.leader()):
                     break
                 self.close_openings(now)
                 self.restart_worst(now)
@@ -469,14 +491,14 @@ def nest_marker(
         judge(ways[0], ways[0].pins)
         return best and best[1]
     race = Race(tools, ways, worker_count(), max_length, begin, seconds, judge)
-    race.go(cancel, lambda: slowest)
-    left = begin + seconds - MARGIN - time.monotonic()
+    race.go(cancel, lambda: slowest, begin + GIVE_UP * seconds)
+    left = race.end - time.monotonic()
     if left > 0 and not cancel() and (best is None or not race.tools):
         # start returns the locks first, in the order given, but rounded.
         whole = lambda items: keep([*locks, *items[len(locks) :]])
-        items = start.nest_marker(
+        start.nest_marker(
             data, ratio, mode, angles, max_length, locks, left, whole, cancel
         )
-        if items:
-            whole(items)
+    if best is None:  # start stops early when the table is too short for it
+        race.go(cancel, lambda: slowest, race.end)
     return best and best[1]
