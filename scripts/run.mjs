@@ -68,14 +68,15 @@ async function portFree(port, allowFallback = false) {
   });
 }
 mkdirSync(".cache", { recursive: true });
-// The inherited tests still run on the qualifying round samples.
-if (action === "--test" && !existsSync("data/iu/train"))
-  run(process.execPath, ["scripts/data_iu.mjs"]);
 const setup = ["sync", "--inexact", "--frozen"];
-if (action === "--train" || action === "--portfolio")
-  setup.push("--group", "train");
 if (action === "--test" || action === "--ui-test") setup.push("--group", "qa");
 if (!existsSync(py) || action !== "--solve") run("uv", setup);
+// The comparison of the members' algorithms needs neither the web nor the old engine.
+if (action === "--bench") {
+  if (!existsSync("data/final")) run(process.execPath, ["scripts/data.mjs"]);
+  run(py, ["-m", "core.bench", ...args.slice(1)]);
+  process.exit(0);
+}
 if (
   !existsSync(exe) ||
   [
@@ -108,25 +109,22 @@ if (
   if (native.status !== 0) run("c++", [...flags, ...files]);
   renameSync(tmp, exe);
 }
-if (["--solve", "--train", "--evaluate", "--portfolio"].includes(action)) {
-  run(py, [
-    "-m",
-    "engine." +
-      {
-        "--solve": "cli",
-        "--train": "train",
-        "--evaluate": "evaluate",
-        "--portfolio": "portfolio",
-      }[action],
-    ...args.slice(1),
-  ]);
+if (action === "--solve") {
+  run(py, ["-m", "engine.cli", ...args.slice(1)]);
 } else {
   if (!existsSync("node_modules/.bin/vite"))
     run("npm", ["ci", "--no-audit", "--no-fund"]);
   if (action !== "--dev") run("npm", ["run", "build"]);
   if (action === "--test") {
-    run(".venv/bin/ruff", ["check", "engine", "tests"]);
-    run(py, ["-m", "pytest", "-q"]);
+    run(".venv/bin/ruff", ["check", "core", "algorithms", "engine", "tests"]);
+    // test_lanes covers the old free-rotation engine and takes over a minute.
+    const only = args.slice(1);
+    run(py, [
+      "-m",
+      "pytest",
+      "-q",
+      ...(only.length ? only : ["--ignore=tests/test_lanes.py"]),
+    ]);
   } else {
     // Explicit research settings must keep their original schedules.
     if (

@@ -1,6 +1,5 @@
 """One origin for the UI and the native solver. Hosted sessions have isolated jobs."""
 
-import csv
 import gzip
 import hashlib
 import json
@@ -15,7 +14,6 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -26,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from . import tickets
-from .core import FULL, LIMIT, MODES, adaptive_enabled, solve
+from .core import FULL, LIMIT, MODES, solve
 from .geometry import (
     ROOT,
     TRAIN,
@@ -255,7 +253,6 @@ def health():
     if HOSTED:
         ready = (
             ready
-            and len(files) == 1000
             and RANKER.is_file()
             and (ROOT / "models/policy.json").is_file()
         )
@@ -266,53 +263,15 @@ def contest_enabled():
     return os.getenv("SEAMNEST_MIXED") == "1" or os.getenv("SEAMNEST_ALNS") == "1"
 
 
-@lru_cache
-def contest_summary(alns=False, adaptive=False, grid_retry=False):
-    # The UI shows a measured aggregate. Never pass benchmark data to solve().
-    filename = "alns-110.csv" if alns else "mixed-110.csv"
-    if adaptive:
-        filename = "grid-110.csv" if grid_retry else "adaptive-110.csv"
-    path = ROOT / "models/benchmarks" / filename
-    if not path.is_file():
-        return None
-    with path.open(encoding="utf-8") as stream:
-        rows = list(csv.DictReader(stream))
-    if not rows:
-        return None
-    waste = sum(float(row["WA"]) for row in rows) / 1e6
-    return {
-        "count": len(rows),
-        "sets": sum(int(row["n"]) for row in rows),
-        "meanUtil": 100 * (1 - waste / (len(rows) * 9)),
-        "waste": waste,
-    }
-
-
 @app.get("/api/info")
 def about(request: Request, startup: bool = False):
-    sprint = os.getenv("SEAMNEST_SPRINT") == "1"
-    report = (
-        ROOT
-        / "models/benchmarks"
-        / ("balanced-15.json" if sprint else "evaluation.json")
-    )
     info = {
-        "sprint": sprint,
         "name": "SeamNest",
         "hosted": HOSTED,
         "mobile": (MOBILE / "index.html").is_file(),
         "mixed": contest_enabled(),
-        "contest": contest_summary(
-            os.getenv("SEAMNEST_ALNS") == "1",
-            adaptive_enabled(),
-            os.getenv("SEAMNEST_GRID_RETRY") == "1",
-        ),
         "modes": MODES,
         "samples": list(files),
-        "evaluation": json.loads(report.read_text()) if report.is_file() else None,
-        "training": json.loads((ROOT / "models/benchmarks/metrics.json").read_text())
-        if (ROOT / "models/benchmarks/metrics.json").exists()
-        else None,
     }
     if startup:
         # One request establishes the cookie and loads the first screen.

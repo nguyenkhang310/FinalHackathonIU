@@ -1,6 +1,6 @@
 # ShipCODE | Giác sơ đồ và lập kế hoạch cắt
 
-Hướng dẫn cho trợ lý AI và thành viên trong repo Vòng Chung kết IT Hackathon 2026. Trao đổi bằng tiếng Việt. **Đề chính thức ngày 26/12/2026 là căn cứ cao nhất.** Phần lớn `engine/`, `web/`, `tests/` là mã Vòng loại và còn theo luật cũ (khe 1 mm, xoay tự do, tấm 6 m, hạn 120 giây). Đừng lấy luật đó áp cho bài này.
+Hướng dẫn cho trợ lý AI và thành viên trong repo Vòng Chung kết IT Hackathon 2026. Trao đổi bằng tiếng Việt. **Đề chính thức ngày 26/12/2026 là căn cứ cao nhất.** Bắt đầu từ [docs/PHAN-CONG.md](docs/PHAN-CONG.md) và [algorithms/README.md](algorithms/README.md).
 
 ## Luật của bài
 
@@ -23,10 +23,20 @@ Hướng dẫn cho trợ lý AI và thành viên trong repo Vòng Chung kết IT
 
 Không thêm trường nào khác. Hai bộ khác nhau trong một sơ đồ có `set_id` khác nhau. Ghi tọa độ với ít nhất 4 chữ số thập phân.
 
+## Đọc mã
+
+| Đường dẫn | Nội dung |
+|---|---|
+| `core/` | Luật chung: đọc dữ liệu, kiểm tra, 8 chỉ tiêu, kế hoạch cắt, đo. Đổi thì báo cả nhóm |
+| `algorithms/tv*/` | Mỗi thành viên một thuật toán, cùng hàm `nest_marker`. Chỉ sửa thư mục của người đang làm |
+| `baseline/` | Hai bộ giải khóa góc của Vòng loại, `core/start.py` gọi tới. Không sửa trực tiếp |
+| `engine/`, `web/` | Mã Vòng loại, còn theo **luật cũ** (khe 1 mm, xoay tự do, tấm 6 m, hạn 120 giây). Giữ để lấy lại khung web ở giai đoạn 2. Đừng áp luật đó cho bài này |
+
 ## Quy ước làm việc
 
 - Không cài sẵn kết quả, không nhận diện tệp theo tên. Phải chạy được với rập và đơn hàng khác cùng cấu trúc.
-- Mọi kết quả qua bộ kiểm tra độc lập trước khi hiển thị hoặc xuất. Không nới sai số để qua.
-- Chỉ giữ thay đổi thuật toán khi đo trên cả bộ dữ liệu thấy tốt hơn.
-- Chia việc và các hàm chung nằm trong [docs/PHAN-CONG.md](docs/PHAN-CONG.md). Ghi công cụ AI đã dùng vào [AI-USAGE.md](AI-USAGE.md).
+- Mọi kết quả qua `core/check.py` trước khi hiển thị hoặc xuất. Không nới sai số để qua.
+- Chỉ giữ thay đổi thuật toán khi `npm run bench` trên cả 11 tệp thấy tốt hơn và chạy lại vẫn hơn. Kết quả hai lần chạy cùng mã vẫn lệch nhau.
+- Biên vải mặc định 0. Hiệu suất luôn chia cho cả khổ `W`.
+- Chạy `npm test` trước khi gộp vào `main`. Ghi công cụ AI đã dùng vào [AI-USAGE.md](AI-USAGE.md).
 - Không đưa số điện thoại, email, mã số sinh viên, khóa dịch vụ vào repo. Repo này công khai.

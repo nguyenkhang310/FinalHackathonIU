@@ -35,10 +35,6 @@ def configure(client):
     info = response.json()
     assert info["hosted"] and info["mixed"]
     assert info["recent"] == []
-    assert info["example"] == client.get("/api/sample/" + info["samples"][0]).json()
-    assert info["contest"]["count"] == 200
-    assert info["contest"]["sets"] == 3859
-    assert info["contest"]["meanUtil"] == pytest.approx(83.4546, abs=0.0001)
     return {
         "data": {
             "L": 180,

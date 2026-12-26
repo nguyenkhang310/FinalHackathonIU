@@ -1,0 +1,253 @@
+"""The shared rules: input, checker, indicators, plans, and every member's interface."""
+
+from copy import deepcopy
+
+import pytest
+
+from core import start
+from core.bench import ratio_for
+from core.check import check_marker, validate
+from core.data import DataError, load
+from core.metrics import metrics
+from core.nest import MEMBERS, algorithm, run
+from core.plan import candidates, make_plans, split
+
+
+def rect(size, w, h, name="R1", quantity=1):
+    v = [[0, 0], [w, 0], [w, h], [0, h]]
+    return dict(id=name, size=size, quantity=quantity, vertices=v)
+
+
+# Example 1 in section 3.3 of the exam.
+RAW = dict(
+    W=1500, order={"S": 60, "M": 30}, pieces=[rect("S", 60, 80), rect("M", 64, 84)]
+)
+
+
+def put(sid, size, vertices, marker=1):
+    return dict(
+        marker_id=marker, set_id=sid, size=size, piece_id="R1", vertices=vertices
+    )
+
+
+GOOD = dict(
+    markers=[dict(marker_id=1, spreads=[30])],
+    placements=[
+        put(1, "S", [[0, 0], [60, 0], [60, 80], [0, 80]]),
+        put(2, "S", [[120, 80], [60, 80], [60, 0], [120, 0]]),
+        put(3, "M", [[120, 0], [184, 0], [184, 84], [120, 84]]),
+    ],
+)
+
+
+def test_exam_example():
+    data = load(RAW)
+    assert validate(data, GOOD, "free") == []
+    assert validate(data, GOOD, "kit_one_way") == []
+    assert "180°, cần 0°" in validate(data, GOOD, "one_way")[0]
+    m = metrics(data, GOOD, 90)
+    assert (m["marker_count"], m["spread_count"], m["minutes"]) == (1, 1, 1.5)
+    assert m["fabric"] == pytest.approx(5.52)
+    share = (2 * 4800 + 5376) / (184 * 1500)
+    assert m["efficiency"] == pytest.approx(100 * share)
+    assert m["waste"] == pytest.approx(5.52 * (1 - share))
+    by = m["consumption_by_size"]
+    assert by["S"] * 60 + by["M"] * 30 == pytest.approx(5.52)
+
+
+def edit(change):
+    out = deepcopy(GOOD)
+    change(out, out["placements"])
+    return out
+
+
+@pytest.mark.parametrize(
+    "change,word",
+    [
+        (
+            lambda r, p: p[2].update(
+                vertices=[[119.98, 0], [183.98, 0], [183.98, 84], [119.98, 84]]
+            ),
+            "chồng",
+        ),
+        (
+            lambda r, p: p[0].update(vertices=[[0, 0], [59, 0], [59, 80], [0, 80]]),
+            "đổi hình",
+        ),
+        (
+            lambda r, p: p[0].update(vertices=[[60, 0], [0, 0], [0, 80], [60, 80]]),
+            "đổi hình",
+        ),
+        (
+            lambda r, p: p[0].update(vertices=[[80, 0], [80, 60], [0, 60], [0, 0]]),
+            "đổi hình",
+        ),
+        (
+            lambda r, p: p[0].update(vertices=[[0, -1], [60, -1], [60, 79], [0, 79]]),
+            "ngoài vải",
+        ),
+        (lambda r, p: p.pop(), "Cỡ M thiếu"),
+        (lambda r, p: r["markers"][0].update(spreads=[31]), "thừa 2"),
+        (lambda r, p: r["markers"][0].update(spreads=[0]), "nguyên dương"),
+        (lambda r, p: p[1].update(set_id=1), "thừa 1 chi tiết"),
+        (lambda r, p: p[0].update(note=1), "trường"),
+        (lambda r, p: r.update(note=1), "markers và placements"),
+    ],
+)
+def test_violations(change, word):
+    assert any(word in e for e in validate(load(RAW), edit(change), "free"))
+
+
+def test_tolerance_allows_touching_and_small_errors():
+    near = edit(
+        lambda r, p: p[2].update(
+            vertices=[[119.995, 0], [183.995, 0], [183.995, 84], [119.995, 84]]
+        )
+    )
+    assert validate(load(RAW), near, "free") == []
+
+
+def test_limits_margin_and_angles():
+    data = load(RAW)
+    assert (
+        validate(
+            data, GOOD, "free", limits=dict(max_layers=30, max_sets=3, max_length=184)
+        )
+        == []
+    )
+    for limits in (dict(max_layers=29), dict(max_sets=2), dict(max_length=183)):
+        assert validate(data, GOOD, "free", limits=limits)
+    assert "biên" in validate(data, GOOD, "free", margin={"bottom": 5})[0]
+    assert validate(data, GOOD, "free", angles={"R1": 0})
+
+
+def test_missing_piece_is_named():
+    data = load(
+        dict(
+            W=100, order={"S": 1}, pieces=[rect("S", 10, 10), rect("S", 5, 5, "R2", 2)]
+        )
+    )
+    items = [
+        dict(
+            set_id=1,
+            size="S",
+            piece_id="R1",
+            vertices=[[0, 0], [10, 0], [10, 10], [0, 10]],
+        )
+    ]
+    assert "thiếu 2 chi tiết R2" in check_marker(data, items, "free")[0][0]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(W=0),
+        dict(order={}),
+        dict(order={"XS": 1}),
+        dict(order={"L": 5}),
+        dict(W=70),
+        dict(pieces=[rect("S", 1, 1)] * 2),
+        dict(
+            pieces=[
+                dict(
+                    id="R1",
+                    size="S",
+                    quantity=1,
+                    vertices=[[0, 0], [1, 1], [1, 0], [0, 1]],
+                )
+            ]
+        ),
+    ],
+)
+def test_bad_input(change):
+    with pytest.raises(DataError):
+        load({**RAW, **change})
+
+
+def test_sizes_absent_from_the_order_are_not_cut():
+    data = load({**RAW, "order": {"M": 7}})
+    assert {p["size"] for p in data["pieces"]} == {"M"}
+
+
+ORDERS = [
+    {"S": 245, "M": 245, "L": 190, "XL": 130},
+    {"S": 200, "M": 275, "L": 250, "XL": 200},
+    {"M": 105},
+    {"S": 7, "XL": 3},
+    {"S": 1},
+]
+
+
+@pytest.mark.parametrize("order", ORDERS)
+@pytest.mark.parametrize(
+    "limits", [{}, dict(max_sets=4), dict(max_sets=1), dict(max_length=200)]
+)
+def test_plans_match_the_order_exactly(order, limits):
+    data = load(dict(W=1500, order=order, pieces=[rect(s, 60, 80) for s in order]))
+    plans = candidates(data, limits)
+    assert plans
+    for plan in plans:
+        for s, q in order.items():
+            assert sum(r.get(s, 0) * n for r, n in plan) == q
+        assert all(sum(r.values()) <= limits.get("max_sets", 12) for r, _ in plan)
+
+
+def test_split_and_ratio():
+    assert split(100, 80) == [80, 20] and split(80, 80) == [80]
+    assert sum(ratio_for(ORDERS[0], 8).values()) == 8
+    assert ratio_for({"M": 105}, 8) == {"M": 8}
+
+
+SHAPES = [
+    dict(id="A", quantity=2, vertices=[[0, 0], [300, 0], [260, 200], [0, 160]]),
+    dict(
+        id="B",
+        quantity=1,
+        vertices=[[0, 0], [400, 0], [400, 90], [80, 90], [80, 250], [0, 250]],
+    ),
+]
+
+
+def garment():
+    grown = {"S": 1, "M": 1.05}
+    pieces = [
+        {**p, "size": s, "vertices": [[x * k, y * k] for x, y in p["vertices"]]}
+        for s, k in grown.items()
+        for p in SHAPES
+    ]
+    return load(dict(W=800, order={"S": 20, "M": 10}, pieces=pieces))
+
+
+@pytest.fixture(scope="module", autouse=True)
+def built():
+    start.build()
+
+
+@pytest.mark.parametrize("who", ["start", *MEMBERS])
+@pytest.mark.parametrize("mode", ["one_way", "kit_one_way", "free"])
+def test_every_algorithm_follows_the_contract(who, mode):
+    data, ratio = garment(), {"S": 2, "M": 1}
+    margin = {"bottom": 10, "top": 20}
+    first = run(algorithm(who), data, ratio, mode, margin=margin, seconds=2)
+    assert first["ok"], first["errors"]
+    lock = first["placements"][:1]
+    again = run(algorithm(who), data, ratio, mode, margin=margin, locks=lock, seconds=2)
+    assert again["ok"], again["errors"]
+
+
+def test_chosen_angles_and_table_length():
+    data, ratio = garment(), {"S": 2, "M": 1}
+    out = run(start.nest_marker, data, ratio, "free", angles={"A": 180}, seconds=2)
+    assert out["ok"], out["errors"]
+    assert not run(start.nest_marker, data, ratio, "free", max_length=400, seconds=1)[
+        "ok"
+    ]
+
+
+def test_whole_order():
+    plans = make_plans(
+        garment(), start.nest_marker, dict(max_layers=6), "kit_one_way", seconds=6
+    )
+    assert len(plans) >= 3 and all(p["errors"] == [] for p in plans)
+    assert plans[0]["metrics"]["fabric"] == min(p["metrics"]["fabric"] for p in plans)
+    assert max(n for m in plans[0]["result"]["markers"] for n in m["spreads"]) <= 6

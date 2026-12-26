@@ -1,4 +1,3 @@
-import csv
 import json
 import math
 import subprocess
@@ -8,15 +7,11 @@ from copy import deepcopy
 
 import pytest
 from fastapi.testclient import TestClient
-from shapely import Polygon, box
 
 from engine import api
 from engine.cli import read_placements
 from engine.core import lattice, rectangle_grid, solve, trial
-from engine.geometry import ROOT, TRAIN, Problem, check, fit, placed
-from engine.predict import recommend
-from scripts.check_tail import rectangle_possible
-from scripts.measure_insert import build_probe, probe
+from engine.geometry import Problem, check, fit, placed
 
 rect = {"id": "R1", "quantity": 2, "vertices": [[0, 0], [60, 0], [60, 80], [0, 80]]}
 disc = {"id": "C1", "quantity": 1, "radius": 50}
@@ -298,44 +293,10 @@ def test_biaxial_rejects_width_only_overflow():
     assert not plan and not meta["aborted"]
 
 
-def test_tail_screen_handles_disconnects_and_rotation():
-    # Two disjoint strips leave 8000 mm² free, but no rectangle above 4000.
-    divider = [box(40, 0, 60, 100)]
-    assert not rectangle_possible(100, 100, divider, 5000)
-    assert rectangle_possible(100, 100, divider, 4000)
-    # A tilted 82 x 53 rectangle fits between the opposite corners.
-    corners = [
-        Polygon([(0, 0), (60, 0), (0, 60)]),
-        Polygon([(100, 100), (100, 40), (40, 100)]),
-    ]
-    assert rectangle_possible(100, 100, corners, 82 * 53)
 
 
-@pytest.fixture(scope="module")
-def insert_probe(tmp_path_factory):
-    return build_probe(tmp_path_factory.mktemp("insert"))
 
 
-@pytest.mark.parametrize(
-    "width, over, passes",
-    [(48, -0.0299, 1), (50, 0.0101, 1), (50.8, 0.0261, 0), (54, None, 0)],
-)
-def test_insert_probe_keeps_verified_incumbent(insert_probe, width, over, passes):
-    # Two pieces can only fit side by side. The working gap is 1.01 mm.
-    v = [[0, 0], [width, 0], [width, 15], [0, 15]]
-    piece = dict(id="r", quantity=1, vertices=v)
-    p = Problem(dict(L=100, W=20, pieces=[piece]))
-    incumbent = [dict(piece_id="r", set_id=1, vertices=v)]
-    original = deepcopy(incumbent)
-    result = probe(insert_probe, p, incumbent)
-    assert result["pass_g0"] == passes
-    assert result["attempts"] == 6 and not result["timed_out"]
-    if over is None:
-        assert result["complete"] == 0 and result["over"] is None
-    else:
-        assert result["complete"] == 6 and result["over"] == pytest.approx(over)
-    assert incumbent == original
-    assert check(p, incumbent)["n"] == 1
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -393,92 +354,12 @@ def test_offline_trial_can_finish_writing_large_request(tmp_path, monkeypatch):
     assert plan == [] and not meta["aborted"]
 
 
-def test_portfolio_split_and_features():
-    from engine.portfolio import ACTIONS, data
-
-    x, y, test = data(workers=1, rebuild=False)
-    assert x.shape == (800, 16)
-    assert y.shape == (800, 12) and len(set(ACTIONS)) == 12
-    assert len(test) == len(set(test)) == 200
-    assert (y > 0).all() and (y <= 1).all()
-    # The trial labels must be integer counts of complete sets.
-    counts = y / x[:, 2:3]
-    assert abs(counts - counts.round()).max() < 1e-8
 
 
-def test_model_split():
-    def read(f):
-        with (ROOT / "models" / "benchmarks" / f).open() as h:
-            return list(csv.DictReader(h))
-
-    hold = read("holdout.csv")
-    fit = read("labels.csv")
-    assert len(hold) == 200 and len(fit) == 1000
-    names = {x["file"] for x in hold}
-    assert len(names) == 200 and len({x["case"] for x in fit} - names) == 800
-    metrics = json.loads((ROOT / "models" / "benchmarks" / "metrics.json").read_text())
-    configs = metrics["crossValidation"]
-    selected = max(configs, key=lambda r: r["meanUtil"])
-    assert len(configs) == 6 and all(
-        selected[k] == metrics[k] for k in ("features", "trees", "depth")
-    )
-    for r in hold[:5]:
-        p = Problem(json.loads((TRAIN / (r["file"] + ".json")).read_text()))
-        decision = recommend(p, 1, [])
-        assert decision["ai"] and decision["order"][0] == int(r["first_mode"])
-        assert sorted(decision["order"]) == metrics["modes"]
-        predicted = decision["modes"][decision["gain"].index(max(decision["gain"]))]
-        assert predicted == decision["order"][0]
-        plan, _ = trial(p, predicted, rounds=0)
-        assert len(plan) == p.m * int(r["first_n"])
-    assert not recommend(Problem(example), 1, [])["ai"]
 
 
-def test_benchmark_pairing():
-    from engine.evaluate import comparison
-
-    def row(key, n):
-        return dict(
-            file=key,
-            first=1,
-            expected=1,
-            n=n,
-            area=1e6,
-            util=n / 9,
-            seconds=1.0,
-            WA=(9 - n) * 1e6,
-            valid=True,
-            n_best3=1,
-            rejected=0,
-        )
-
-    before = [row("a", 2), row("b", 4), row("c", 3)]
-    after = [row("b", 4), row("c", 2), row("a", 5)]
-    diff = comparison(after, before)
-    assert diff["extraSets"] == 2 and diff["savedWA"] == 2
-    assert diff["improved"] == diff["equal"] == diff["regressed"] == 1
-    with pytest.raises(ValueError):
-        comparison(after + [after[-1]], before)
-    with pytest.raises(ValueError):
-        comparison([{**after[0], "area": 2}], before)
 
 
-def test_average_target_uses_area_and_caps_each_case():
-    from engine.evaluate import target_90
-
-    rows = [dict(area="1500000", n=4, upper=6), dict(area="900000", n=8, upper=10)]
-    report = target_90(rows)
-    assert report["additionalAreaM2"] == 3
-    assert report["minExtraSets"] == 2 and report["minImprovedCases"] == 1
-    assert report["meanUtilOneMore"] == pytest.approx(100 * 15.6 / 18)
-    assert report["meanUtilTwoMore"] == 100
-    rows[0]["upper"] = 4
-    assert target_90(rows)["minExtraSets"] is None
-    assert target_90(rows)["minImprovedCases"] is None
-    rows[0].update(n=6, upper=6)
-    assert target_90(rows)["minExtraSets"] == target_90(rows)["minImprovedCases"] == 0
-    with pytest.raises(ValueError):
-        target_90([dict(area="200000", n=4, upper=3)])
 
 
 def test_pinned():
@@ -493,39 +374,6 @@ def test_pinned():
     )
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        "[]",
-        '{"placements": null}',
-        '{"placements": [], "score": 1}',
-        '{"placements": [], "placements": []}',
-        '{"placements": [{"set_id":1, "set_id":2, "piece_id":"R1", "vertices":[]}]}',
-        json.dumps({"placements": [*sample[:-1], dict(sample[-1], radius=50)]}),
-        json.dumps({"placements": [dict(sample[0], center=[0, 0])]}),
-        '{"placements": [42]}',
-    ],
-)
-def test_cli_and_web_reject_invalid_submission_format(tmp_path, content, client):
-    response = client.post("/api/check", json={"data": example, "output": content})
-    assert response.status_code == 422 and "placements" in response.json()["detail"]
-    output = tmp_path / "incorrect.json"
-    output.write_text(content)
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "engine.cli",
-            str(TRAIN / "set_000000.json"),
-            "--check",
-            str(output),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 2 and "placements" in result.stderr
-    assert not result.stdout and "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize("complete", [True, False])
@@ -544,26 +392,6 @@ def test_cli_checks_mixed_geometry_after_readback(tmp_path, complete):
     assert report["valid"] is complete and report["n"] == int(complete)
 
 
-def test_offline_cli():
-    f = TRAIN / "set_000019.json"
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "engine.cli",
-            str(f),
-            "--seconds",
-            "5",
-            "--quality",
-            "quick",
-        ],
-        capture_output=True,
-        check=True,
-        timeout=10,
-    )
-    obj = json.loads(result.stdout)
-    assert list(obj) == ["placements"] and obj["placements"]
-    assert check(Problem(json.loads(f.read_text())), obj["placements"])["valid"]
 
 
 def long_ids():
@@ -675,7 +503,7 @@ def test_web_detects_repeated_ids_exceeding_payload_budget(client, monkeypatch):
 
 
 def test_lifecycle(client):
-    assert len(client.get("/api/info").json()["samples"]) == 1000
+    assert client.get("/api/info").json()["samples"] == []
     assert client.get("/api/sample/unknown").status_code == 404
     assert client.post("/api/inspect", json={"L": 3}).status_code == 422
     assert (
@@ -720,31 +548,8 @@ def test_lifecycle(client):
     )
 
 
-def test_stop(client):
-    k = client.post(
-        "/api/jobs",
-        json={
-            "name": "test",
-            "data": json.loads((TRAIN / "set_000019.json").read_text()),
-            "quality": "deep",
-            "seconds": 90,
-        },
-    ).json()["id"]
-    assert client.post("/api/jobs/" + k + "/stop", json={}).status_code == 200
-    assert wait(client, k)["status"] == "stopped"
 
 
-@pytest.mark.parametrize("key", ["000000", "000422", "000846", "000589"])
-def test_viewer(key):
-    p = Problem(json.loads((TRAIN / f"set_{key}.json").read_text()))
-    solution = solve(p, 10, "viewer")
-    assert 0 < len(solution) <= 400
-    assert check(p, solution)["valid"]
-    for obj in solution:
-        angle = fit(p, obj)[1]
-        assert abs(math.sin(2 * angle)) < 1e-7
-    with pytest.raises(ValueError):
-        solve(p, 10, "viewer", pins=solution[:1], start_plan=solution)
 
 
 def test_at_limits_mixed():
@@ -770,21 +575,3 @@ def test_at_limits_mixed():
     assert result["valid"] and result["n"] > 0 and len(plan) == 40 * result["n"]
 
 
-def test_polygon_auditor():
-    import numpy as np
-    from audit_polygons import audit, separation
-
-    u = np.array([[0, 0], [7, 0], [7, 2], [0, 2]], dtype=float)
-    v = np.array([[2, -2], [4, -2], [4, 4], [2, 4]], dtype=float)
-    assert separation(u, v) == 0
-    assert separation(u, u / 2 + [0.5, 0.2]) == 0
-    assert separation(u, u + [0, 3]) == 1
-    data = {"L": 130, "W": 90, "pieces": [rect]}
-    p = Problem(data)
-    layout = [placed(p, (0, 0, x, 0), 1) for x in [0, 61]]
-    assert audit(data, {"placements": layout}) == (1, 2, 1)
-    with pytest.raises(AssertionError):
-        audit(data, {"placements": [layout[0], layout[0]]})
-    layout[1]["vertices"].reverse()
-    with pytest.raises(AssertionError):
-        audit(data, {"placements": layout})

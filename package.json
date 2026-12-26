@@ -9,7 +9,7 @@
     "dev": "node scripts/run.mjs --dev",
     "test": "node scripts/run.mjs --test",
     "data": "node scripts/data.mjs",
-    "solve": "node scripts/run.mjs --solve"
+    "bench": "node scripts/run.mjs --bench"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.1",
