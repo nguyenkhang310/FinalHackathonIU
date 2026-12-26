@@ -29,9 +29,9 @@ Khóa ngẫu nhiên một phần sơ đồ rồi giác lại 8 giây, 1 nhân, 1
 
 ## Kế hoạch cắt từ nhiều sơ đồ nhỏ
 
-`plan.py` ở thư mục này nhận ba trường hợp mà nó làm tốt hơn `core/plan.py`: giới hạn chỉ cho tối đa 3 bộ trên một sơ đồ, đơn chỉ có một cỡ, và đơn tới 4 cỡ khi máy cho từ 24 tiến trình trở lên (web trên Modal). Các đơn còn lại do `core/plan.py` lập.
+`plan.py` ở thư mục này nhận ba trường hợp mà nó làm tốt hơn `core/plan.py`: giới hạn chỉ cho tối đa 3 bộ trên một sơ đồ, đơn chỉ có một cỡ, và mọi đơn khi máy cho từ 24 tiến trình trở lên (web trên Modal). Các đơn còn lại do `core/plan.py` lập.
 
-1. Liệt kê các tỷ lệ cỡ (tới 5 bộ với đơn 4 cỡ, tới 24 bộ với đơn 1 cỡ), bỏ tỷ lệ vượt số bộ hoặc chiều dài bàn cắt.
+1. Liệt kê các tỷ lệ cỡ (tới 5 bộ với đơn 4 cỡ, tới 24 bộ với đơn 1 cỡ). Đơn trên 4 cỡ có quá nhiều tỷ lệ, nên lấy từ sáu phương án mà `core/plan.py` liệt kê. Bỏ tỷ lệ vượt số bộ hoặc chiều dài bàn cắt.
 2. Giác song song, mỗi sơ đồ vài chục giây. Sau mỗi lượt, cập nhật dự đoán độ dài của mọi tỷ lệ rồi chọn tỷ lệ đáng giác nhất tiếp theo. Hai lần giác cùng một sơ đồ lệch nhau tới 1%, nên bản may nhất được giữ lại.
 3. Quy hoạch nguyên (HiGHS trong SciPy) chọn tổ hợp phủ **đúng bằng** đơn hàng mà tốn ít vải nhất.
 4. 28% giờ cuối: rút ngắn tiếp các sơ đồ của phương án tốt nhất, rồi **ghép đuôi hai sơ đồ thành một** và ép chỗ nối. Sơ đồ nào cũng mất vải ở hai đầu, ghép lại thì bớt được hai đầu. Thử cả hai thứ tự và quay cả sơ đồ 180° khi chế độ cho phép. Sơ đồ ghép là một cột mới của quy hoạch nguyên, nên chỉ được dùng khi tốn ít vải hơn.
@@ -48,7 +48,13 @@ Một sơ đồ gần như không nhanh thêm khi có hơn 8 tiến trình, còn
 | `plan.py` | 32 nhân | 570 giây | 88,08% |
 | `plan.py`, thêm 80 giây ghép đuôi | 32 nhân | 650 giây | **88,28%**, cả chín ô đều tăng |
 
-Đơn 6 và 20 cỡ thì ngược lại, `core/plan.py` hơn: 90,31% so với 88,61%, và 85,79% so với 56,16%. Vì vậy `plan.py` chỉ nhận tới 4 cỡ.
+Đơn nhiều cỡ, 32 nhân, 190 giây, mỗi ô một lượt. Hai cách ngang nhau:
+
+| Đơn | `core/plan.py` | `plan.py` |
+|---|---:|---:|
+| 6 cỡ, tự do | 90,31% | 90,19% |
+| 10 cỡ, mỗi bộ 1 chiều | 86,15% | 86,56% |
+| 20 cỡ, tất cả 1 chiều | 85,79% | 85,89% |
 
 Đã thử mà không hơn: ghép nửa sơ đồ này với nửa sơ đồ kia (lai ghép), rút ngắn ngay trong lúc còn tìm tỷ lệ, nhiều lượt ngắn một nhân thay cho lượt dài bốn nhân, 500 tỷ lệ thay cho 130, đổi số hàng và số vòng của bước khung mảnh lớn.
 
