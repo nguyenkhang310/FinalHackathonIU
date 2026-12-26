@@ -29,12 +29,11 @@ Một đơn phải giác nhiều sơ đồ trong cùng thời gian, nên số n�
 |---|---|---:|---:|
 | Cách cũ | 60 giây | 33, hai lượt | 86,16% |
 | Hiện tại: thử ba phương án rồi dồn thời gian cho phương án tốt nhất | 60 giây | 33, hai lượt | **86,63%** |
-| Hiện tại | 60 giây | 24 | 86,44% |
-| Hiện tại | 300 giây | 24, một lượt | **87,11%** |
+| Hiện tại | 300 giây | 33, một lượt | **87,33%** |
 
-Hai dòng cuối dùng cùng 24 trường hợp: mười tệp ở `kit_one_way` và `free`, bốn tệp khó ở `one_way`.
+Chạy lâu hơn thì kín hơn. Mười tệp ở `kit_one_way` và `free`: 87,62% trong 60 giây, 88,36% trong 300 giây (hai lượt), 88,51% trong 600 giây (một lượt).
 
-Đã thử mà không hơn khi chạy lại: bốn phương án thay vì ba, loại dần qua nhiều vòng, ưu tiên số bộ chẵn cho quần dài, bỏ sơ đồ to với mẫu mảnh ngắn, một nhân cho mỗi sơ đồ nhưng lâu gấp bốn. Dùng 16 nhân trong 60 giây chỉ hơn 4 nhân 0,17 điểm.
+Đã thử mà không hơn khi chạy lại: bốn phương án thay vì ba, loại dần qua nhiều vòng, giác lại phương án tốt nhất từ đầu, ưu tiên số bộ chẵn cho quần dài, bỏ sơ đồ to với mẫu mảnh ngắn, một nhân cho mỗi sơ đồ nhưng lâu gấp bốn, dùng `algorithms/tv3_nghia/plan.py` cho mọi đơn. Dùng 16 nhân trong 60 giây chỉ hơn 4 nhân 0,17 điểm.
 
 ## Hàm phải viết
 
