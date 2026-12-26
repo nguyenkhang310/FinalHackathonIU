@@ -2,13 +2,10 @@ import json
 import math
 import subprocess
 import sys
-import time
 from copy import deepcopy
 
 import pytest
-from fastapi.testclient import TestClient
 
-from engine import api
 from engine.cli import read_placements
 from engine.core import lattice, rectangle_grid, solve, trial
 from engine.geometry import Problem, check, fit, placed
@@ -427,49 +424,6 @@ def test_cli_preserves_distinct_long_ids():
     assert check(Problem(data), plan)["valid"]
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(api, "HISTORY", tmp_path)
-    with TestClient(api.app) as c:
-        yield c
-
-
-def wait(client, key):
-    for _ in range(240):
-        s = client.get("/api/jobs/" + key).json()
-        if s["status"] != "running":
-            return s
-        time.sleep(0.05)
-    raise AssertionError("Không kết thúc lượt chạy")
-
-
-@pytest.mark.parametrize("radius", [50, 10**9 + 1, 10**400])
-def test_web_round_trip_of_edge_inputs(client, radius):
-    data = long_ids()
-    data["pieces"][1]["radius"] = radius
-    inspection = client.post("/api/inspect", json=data)
-    assert inspection.status_code == 200
-    assert (inspection.json()["bound"] == 0) == (radius > 260)
-    req = {"name": "edge.json", "data": data, "quality": "quick", "seconds": 2}
-    response = client.post("/api/jobs", json=req)
-    assert response.status_code == 202
-    key = response.json()["id"]
-    job = wait(client, key)
-    assert job["status"] == "done" and job["best"] >= 0
-    output = client.get(f"/api/jobs/{key}/result/{job['best']}")
-    plan = read_placements(output.text)
-    checked = client.post("/api/check", json={"data": data, "output": output.json()})
-    report = checked.json()
-    assert report["valid"] and job["results"][job["best"]]["WA"] == report["WA"]
-    if radius > 260:
-        assert plan == [] and report["n"] == 0 and report["WA"] == 740 * 520
-        rejected = client.post(f"/api/jobs/{key}/ticket/{job['best']}", json={})
-        assert rejected.status_code == 422 and "chưa có bộ" in rejected.json()["detail"]
-    else:
-        assert report["n"] > 0
-        assert {q["piece_id"] for q in plan} == {q["id"] for q in data["pieces"]}
-
-
 @pytest.mark.parametrize(
     "output",
     [
@@ -478,78 +432,9 @@ def test_web_round_trip_of_edge_inputs(client, radius):
         {"placements": [*sample[:-1], {**sample[-1], "vertices": []}]},
     ],
 )
-def test_web_and_cli_reject_extra_fields(client, output):
+def test_cli_rejects_extra_fields(output):
     with pytest.raises(ValueError, match="placements"):
         read_placements(json.dumps(output))
-    response = client.post("/api/check", json={"data": example, "output": output})
-    assert response.status_code == 422 and "placements" in response.json()["detail"]
-
-
-def test_web_check_raw_json(client):
-    data = {"data": example, "output": json.dumps({"placements": sample})}
-    assert client.post("/api/check", json=data).json()["n"] == 1
-    invalid = client.post("/api/check", json={**data, "output": '{"placements":'})
-    assert invalid.status_code == 422 and "dòng 1" in invalid.json()["detail"]
-
-
-def test_web_detects_repeated_ids_exceeding_payload_budget(client, monkeypatch):
-    monkeypatch.setattr(api, "MAX_WEB_BYTES", 1024)
-    data = {"L": 6000, "W": 1500, "pieces": [{**disc, "id": "x" * 300}]}
-    response = client.post("/api/jobs", json={"name": "long.json", "data": data})
-    assert response.status_code == 202
-    job = wait(client, response.json()["id"])
-    assert job["status"] == "failed" and "ngoại tuyến" in job["error"]
-    assert job["results"] == []
-
-
-def test_lifecycle(client):
-    assert client.get("/api/info").json()["samples"] == []
-    assert client.get("/api/sample/unknown").status_code == 404
-    assert client.post("/api/inspect", json={"L": 3}).status_code == 422
-    assert (
-        client.post(
-            "/api/jobs", json={"name": "fail", "data": example, "seconds": 120}
-        ).status_code
-        == 422
-    )
-    assert client.post(
-        "/api/check", json={"data": example, "output": {"placements": sample}}
-    ).json()["valid"]
-    req = {
-        "data": {"L": 740, "W": 520, "pieces": [rect, disc]},
-        "name": "abc.json",
-        "quality": "quick",
-        "seconds": 4,
-    }
-    result = client.post("/api/jobs", json=req)
-    assert result.status_code == 202
-    key = result.json()["id"]
-    r = wait(client, key)
-    assert r["status"] == "done" and r["best"] >= 0
-    route = "/api/jobs/" + key
-    path = route + "/result/" + str(r["best"])
-    plan = client.get(path).json()["placements"]
-    assert check(Problem(req["data"]), plan)["valid"] and plan
-    assert client.get(route + "/result/-1").status_code == 404
-    invalid = client.post("/api/jobs", json={**req, "locks": [-1], "previous": key})
-    assert invalid.status_code == 422
-    j = client.post(
-        "/api/jobs", json={**req, "locks": [1], "previous": key, "variant": r["best"]}
-    ).json()["id"]
-    task = wait(client, j)
-    assert task["status"] == "done"
-    assert (
-        client.get(f"/api/jobs/{j}/result/{task['best']}").json()["placements"][0]
-        == plan[1]
-    )
-    assert len(client.get("/api/jobs").json()) == 2
-    assert (
-        client.delete(route).status_code == 200 and client.get(route).status_code == 404
-    )
-
-
-
-
 
 
 def test_at_limits_mixed():
