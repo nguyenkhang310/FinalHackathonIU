@@ -80,7 +80,32 @@ Cả 30 ô đều cao hơn bản trước, trung bình thêm 1,09 điểm. Mẫu
 
 - **Máy có thể bị thu hồi:** máy giá thường có thể bị Modal lấy lại giữa chừng. `web.py` cất các sơ đồ tốt nhất mười giây một lần, máy sau lấy lại và chỉ dùng phần thời gian còn lại. Máy không bị thu hồi (`nonpreemptible=True`) đắt gấp ba.
 - **Chi phí:** 32 nhân khoảng 0,25 USD mỗi 10 phút, nên một mẫu với cả 3 chế độ khoảng 0,75 USD.
-- **64 nhân:** `CORES=64 modal deploy tools/modal/web.py`. Đã thử ngày 27/12/2026: chờ hơn hai phút chưa có máy, nên bản chính giữ 32.
+- **64 nhân trên một máy:** `CORES=64 modal deploy tools/modal/web.py`. Đã thử ngày 27/12/2026: chờ hơn hai phút chưa có máy, nên bản chính giữ 32.
+
+### Nhiều máy cùng tính một chế độ
+
+`MORE=64 modal deploy tools/modal/web.py` cho mỗi lượt tính thêm 8 máy phụ 8 nhân, tổng cộng 96 nhân. Máy nhỏ có ngay, khỏi chờ. Mất một máy phụ thì chỉ mất sơ đồ nó đang giác, kết quả vẫn đủ. Chế độ Tất cả 1 chiều không dùng máy phụ, vì gấp ba nhân chỉ thêm 0,02 điểm.
+
+Đo qua trang web ngày 27/12/2026, 570 giây mỗi ô, để trống giới hạn, mỗi ô một lượt. Mọi ô hợp lệ, đủ 3 phương án, lâu nhất 598 giây kể cả mở máy:
+
+| Mẫu | Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | Trung bình |
+|---|---:|---:|---:|---:|
+| 228 | 82,16 | 86,16 | 87,96 | 85,43 |
+| 232161 | 87,44* | 88,97 | 89,98 | 88,80 |
+| 282626 | 89,69* | 91,20 | 91,71 | 90,87 |
+| 44720 | 90,44* | 90,55 | 91,73 | 90,91 |
+| 54304 | 89,01 | 90,06 | 90,87 | 89,98 |
+| 9968 | 78,79 | 86,57 | 86,59 | 83,98 |
+| IN51 | 87,84* | 91,29 | 91,12 | 90,08 |
+| PPJ-QJM-002-100CT | 88,08* | 89,98 | 90,57 | 89,54 |
+| V3207-BLUE | 85,57* | 87,77 | 88,61 | 87,32 |
+| Z80252 | 91,85* | 92,67 | 92,86 | 92,46 |
+| dev3-105-pcs | 95,15** | 95,15** | 95,15** | 95,15 |
+| **11 mẫu** | **87,82** | **90,03** | **90,65** | **89,50** |
+
+\* lấy từ bảng 32 nhân ở trên, vì chế độ này không có máy phụ. \*\* lấy từ bản 8 nhân, chưa đo lại.
+
+So với 32 nhân, hai chế độ có máy phụ thêm trung bình 0,30 điểm: 14 ô tăng, 6 ô giảm, vì mỗi lượt có may rủi riêng. Cả 11 mẫu lên từ 89,32 thành 89,50. Chi phí khoảng 2,5 USD cho một mẫu với cả 3 chế độ. Chưa đo với giới hạn 80 lớp và bàn 8.000 mm.
 - **Đừng đưa bản mới lên khi có người đang tính:** lượt đang chạy sẽ hỏng.
 
 ## So hai bản mã
