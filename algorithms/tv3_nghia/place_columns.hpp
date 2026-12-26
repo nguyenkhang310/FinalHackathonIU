@@ -2,13 +2,15 @@
 // as columns: each column is a stack across the fabric, of any sizes and parts, that just fills
 // the width. This finds the fewest columns that take all of them.
 #pragma once
+#ifndef SHIFT
+#define SHIFT 100
+#endif
 #include "place_exact.hpp"
 #include <random>
 #include <vector>
 
 struct Columns {
   static constexpr double cell = 2; // mm along the fabric. Some widths fit by 2 mm only.
-  static constexpr int most = 50;   // cells a piece may stand back in its column to nest deeper
   struct Item {
     int type, half, shift = 0; // cells from the left end of the column
   };
@@ -133,7 +135,7 @@ struct Columns {
     Column x, y;
     for (int step = 0; step < steps && (polish || over > 1e-9); ++step) {
       const double heat = (polish ? 10. : 40.) * std::pow(.01, double(step) / steps);
-      const int a = pick(c.size()), b = uniform() < .3 ? a : pick(c.size());
+      const int a = pick(c.size()), b = SHIFT && uniform() < .3 ? a : pick(c.size());
       if (c[a].empty())
         continue;
       x = c[a], y = c[b];
@@ -142,8 +144,8 @@ struct Columns {
       if (a == b) {
         if (u < .4 && turns[x[i].type])
           x[i].half ^= 1;
-        else if (u < .8)
-          x[i].shift = uniform() < .3 ? 0 : std::clamp(x[i].shift + pick(21) - 10, 0, most);
+        else if (u < .8 && SHIFT)
+          x[i].shift = uniform() < .3 ? 0 : std::clamp(x[i].shift + pick(21) - 10, 0, int(SHIFT / cell));
         else
           std::swap(x[i], x[pick(x.size())]);
       } else if (u < .7 && !y.empty())
