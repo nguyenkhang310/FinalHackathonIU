@@ -127,6 +127,24 @@ struct Solver {
 #include "polish.hpp"
 #include "race.hpp"
 };
+#include "nfp.hpp" // in this order
+
+#include "apart.hpp"
+void solve(Solver &s, const vector<vector<Pose>> &starts, double limit, unsigned seed, int) {
+  for (auto &p : s.shapes)
+    if (p.count && p.h > W + .002)
+      return; // no cloth is long enough
+  s.prepare();
+  Solver::Race race(s, limit, seed);
+  for (auto &v : starts)
+    race.keep(v, false);
+  if (race.top.empty())
+    race.begin();
+  if (race.top.empty())
+    return;
+  Skeleton(race, seed).run();
+  race.run();
+}
 // Input, mm: W limit seconds seed style | K, then count turn m x1 y1 .. xm ym per type | P locked
 // pieces "type half x y" | B layouts to start from, each N and N lines like that, locked ones first.
 // A vertex v of a piece lies at (half ? -v : v) + (x, y). Every better layout leaves as "M length N"
@@ -183,6 +201,6 @@ int main() {
   for (auto &v : starts)
     if (!pieces(v))
       return 1;
-  s.solve(starts, limit, seed, style);
+  solve(s, starts, limit, seed, style);
   cout << "E" << endl;
 }
