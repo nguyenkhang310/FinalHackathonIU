@@ -63,7 +63,7 @@ export const SLIDES: Slide[] = [
   {
     id: "chia-don", group: "Kỹ thuật", kind: "plan", kicker: "Kỹ thuật 2: kế hoạch cắt", title: "Chia đơn hàng\ncho khít", ground: "mist", seconds: 22,
     steps: [{ name: "Thử nhiều tỷ lệ cỡ", text: "Mỗi chấm là một sơ đồ đã giác" }, { name: "Quy hoạch nguyên chọn", text: "Ít vải nhất, đúng bằng đơn hàng" }, { name: "Ghép đuôi", text: "Hai sơ đồ nối lại, bớt vải ở đầu và cuối" }],
-    notes: ["Tệp 44720, chế độ tự do: 125 tỷ lệ cỡ, mỗi tỷ lệ giác thử 10 giây, tốt nhất của hai lượt. Có tỷ lệ chỉ được 64%, có tỷ lệ được 90,8%.", "HiGHS trong SciPy chọn 4 sơ đồ và số lớp của từng sơ đồ, cộng lại đúng 160, 160, 125, 85 sản phẩm, đạt 89,73% cho cả đơn.", "Khi chạy thật, mô hình LightGBM của nhóm đoán tỷ lệ nào nên giác trước. Mô hình giúp chọn thứ tự thử, chạy đủ giờ thì không làm điểm cao hơn.", "Ghép đuôi đo trên chín ô: từ 88,08% lên 88,28%, cả chín ô đều tăng."],
+    notes: ["Tệp 44720, chế độ tự do: 125 tỷ lệ cỡ, mỗi tỷ lệ giác thử 10 giây, tốt nhất của hai lượt. Có tỷ lệ chỉ được 64%, có tỷ lệ được 90,8%.", "HiGHS trong SciPy chọn 4 sơ đồ và số lớp của từng sơ đồ, cộng lại đúng 160, 160, 125, 85 sản phẩm, đạt 89,73% cho cả đơn.", "Ghép đuôi đo trên chín ô: từ 88,08% lên 88,28%, cả chín ô đều tăng."],
     source: "số đo 125 tỷ lệ trên Modal ngày 26/12; algorithms/tv3_nghia/plan.py và README.md",
   },
   {

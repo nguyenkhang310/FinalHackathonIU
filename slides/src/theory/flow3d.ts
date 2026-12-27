@@ -9,6 +9,12 @@ const HEIGHT = 0.5, PIPE = 0.26, TILT = THREE.MathUtils.degToRad(58), FONT = '"B
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 
 const corners = (kind: Shape, w: number, d: number): Pt[] => kind === "gate" ? [[0, d], [w, 0], [0, -d], [-w, 0]] : kind === "data" ? [[-w + 0.3, d], [w, d], [w - 0.3, -d], [-w, -d]] : [[-w, d], [w, d], [w, -d], [-w, -d]];
+/** Thu đường viền vào trong đúng m ở mọi cạnh, để nét chỉ song song với mép khối, kể cả cạnh xiên của hình bình hành. */
+const inset = (pts: Pt[], m: number): Pt[] => {
+  const n = pts.length, area = pts.reduce((s, p, i) => s + p[0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * p[1], 0), turn = area > 0 ? 1 : -1;
+  const lines = pts.map((p, i) => { const q = pts[(i + 1) % n], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy), nx = (-dy / l) * turn, ny = (dx / l) * turn; return [p[0] + nx * m, p[1] + ny * m, dx, dy]; });
+  return pts.map((_p, i) => { const [ax, ay, adx, ady] = lines[(i + n - 1) % n], [bx, by, bdx, bdy] = lines[i], den = adx * bdy - ady * bdx, s = ((bx - ax) * bdy - (by - ay) * bdx) / den; return [ax + adx * s, ay + ady * s]; });
+};
 type Pen = { moveTo(x: number, y: number): void; lineTo(x: number, y: number): void; quadraticCurveTo(a: number, b: number, x: number, y: number): void };
 /** Đường viền bo góc, dùng cho cả khối 3D lẫn nét chỉ trên mặt. */
 function trace(pen: Pen, pts: Pt[], r: number, k = 1, ox = 0, oy = 0) {
@@ -29,7 +35,7 @@ function solid(kind: Shape) {
 function face(n: Node, stitch: string, color: string) {
   const d = n.kind === "gate" ? GATE_D : HALF_D, c = document.createElement("canvas"); c.width = HALF_W * 2 * PX; c.height = d * 2 * PX;
   const g = c.getContext("2d")!; g.strokeStyle = stitch; g.lineWidth = 6; g.lineCap = "round"; g.setLineDash([17, 13]); g.beginPath();
-  trace(g, corners(n.kind, HALF_W - (n.kind === "gate" ? 0.3 : 0.14), d - (n.kind === "gate" ? 0.2 : 0.14)), 0.09, PX, c.width / 2, c.height / 2); g.closePath(); g.stroke(); g.setLineDash([]);
+  trace(g, inset(corners(n.kind, HALF_W - 0.05, d - 0.05), n.kind === "gate" ? 0.16 : 0.1).map(([x, y]): Pt => [x, -y]), 0.09, PX, c.width / 2, c.height / 2); g.closePath(); g.stroke(); g.setLineDash([]);
   const words = n.name.split(" "), max = c.width * (n.kind === "gate" ? 0.6 : 0.8); let size = 62;
   const font = () => { g.font = `700 ${size}px ${FONT}`; }; font();
   let rows = [n.name];
@@ -64,7 +70,12 @@ export function createFlow(host: HTMLElement) {
   for (const n of NODES) {
     const group = new THREE.Group(), d = n.kind === "gate" ? GATE_D : HALF_D; group.position.set(n.x, 0, n.z);
     const body = new THREE.Mesh(solid(n.kind), new THREE.MeshPhysicalMaterial({ color: n.key ? DENIM : WHITE, roughness: 0.55, specularIntensity: 0.4, clearcoat: 0.1 })); body.castShadow = body.receiveShadow = true; body.userData.id = n.id;
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 2, d * 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: face(n, n.key ? "#ffb45e" : "#e08a3c", n.key ? "#ffffff" : "#0d1a33"), transparent: true, depthWrite: false, toneMapped: false })); label.position.y = HEIGHT + 0.008; label.renderOrder = 3;
+    const labelShape = new THREE.Shape(); trace(labelShape, corners(n.kind, HALF_W, d), 0.02); labelShape.closePath();
+    // ShapeGeometry UVs use world units; normalize them to the face texture.
+    const labelGeometry = new THREE.ShapeGeometry(labelShape), positions = labelGeometry.getAttribute("position"), uvs = labelGeometry.getAttribute("uv");
+    for (let i = 0; i < positions.count; i++) uvs.setXY(i, positions.getX(i) / (2 * HALF_W) + 0.5, positions.getY(i) / (2 * d) + 0.5);
+    labelGeometry.rotateX(-Math.PI / 2);
+    const label = new THREE.Mesh(labelGeometry, new THREE.MeshBasicMaterial({ map: face(n, n.key ? "#ffb45e" : "#e08a3c", n.key ? "#ffffff" : "#0d1a33"), transparent: true, depthWrite: false, toneMapped: false })); label.position.y = HEIGHT + 0.008; label.renderOrder = 3;
     const halo = new THREE.MeshBasicMaterial({ map: glow, color: RUN, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }), ring = new THREE.Mesh(new THREE.PlaneGeometry(HALF_W * 3.3, d * 4.4).rotateX(-Math.PI / 2), halo); ring.position.y = 0.012; ring.renderOrder = 1;
     group.add(body, label, ring); scene.add(group); blocks.set(n.id, { node: n, group, body, halo, hot: 0 });
   }
