@@ -38,5 +38,8 @@ __pycache__/
 /.claude/
 /docs/de-thi/
 THI-NGHIEM.md
-/data/
+/data/*
+!/data/assets/
+/data/assets/*
+!/data/assets/seamnest-banner.gif
 /models/

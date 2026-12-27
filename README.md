@@ -1,103 +1,250 @@
-# SeamNest | Giác sơ đồ và lập kế hoạch cắt
+<p align="center">
+  <img src="data/assets/seamnest-banner.gif" alt="SeamNest" width="1240" />
+</p>
 
-Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc tế. Từ đơn hàng và bộ rập, phần mềm lập kế hoạch cắt đúng số lượng từng cỡ và giác các sơ đồ sao cho tốn ít vải nhất.
+<h1 align="center">Giác sơ đồ và lập kế hoạch cắt</h1>
 
-> **Trạng thái:** nhánh `master` là bản chính thức. Nhóm viết bốn thuật toán song song, đo rồi chọn [TV3](algorithms/tv3_nghia/README.md). Kết quả so sánh nằm trong [algorithms/README.md](algorithms/README.md). Web và app chạy trọn luồng của đề.
+SeamNest là sản phẩm dự thi **Vòng Chung kết IT Hackathon 2026** của Trường Đại học Quốc tế. Ứng dụng nhận khổ vải, đơn hàng và bộ rập, sau đó lập kế hoạch cắt, giác các chi tiết đúng số lượng và hỗ trợ tổ cắt theo dõi tiến độ.
 
-## Điểm hiện tại: 89,50%
+<p align="center">
+  <img height="20" alt="Python 3.11-3.14" src="https://img.shields.io/badge/Python-3.11--3.14-3776AB?style=flat&amp;labelColor=555555&amp;logo=python&amp;logoColor=white" />
+  <img height="20" alt="FastAPI 0.168.1" src="https://img.shields.io/badge/FastAPI-0.168.1-009688?style=flat&amp;labelColor=555555&amp;logo=fastapi&amp;logoColor=white" />
+  <img height="20" alt="C++ 17" src="https://img.shields.io/badge/C%2B%2B-17-00599C?style=flat&amp;labelColor=555555&amp;logo=cplusplus&amp;logoColor=white" />
+  <img height="20" alt="OpenCV 4.14.0.94" src="https://img.shields.io/badge/OpenCV-4.14.0.94-5C3EE8?style=flat&amp;labelColor=555555&amp;logo=opencv&amp;logoColor=white" />
+  <img height="20" alt="Expo 58.1.4" src="https://img.shields.io/badge/Expo-58.1.4-000020?style=flat&amp;labelColor=555555&amp;logo=expo&amp;logoColor=white" />
+  <br />
+  <img height="20" alt="Node.js 22.13+" src="https://img.shields.io/badge/Node.js-22.13%2B-5FA04E?style=flat&amp;labelColor=555555&amp;logo=nodedotjs&amp;logoColor=white" />
+  <img height="20" alt="React 19.3.1" src="https://img.shields.io/badge/React-19.3.1-61DAFB?style=flat&amp;labelColor=555555&amp;logo=react&amp;logoColor=white" />
+  <img height="20" alt="TypeScript 7.0.2" src="https://img.shields.io/badge/TypeScript-7.0.2-3178C6?style=flat&amp;labelColor=555555&amp;logo=typescript&amp;logoColor=white" />
+  <img height="20" alt="Vite 8.4.4" src="https://img.shields.io/badge/Vite-8.4.4-646CFF?style=flat&amp;labelColor=555555&amp;logo=vite&amp;logoColor=white" />
+  <img height="20" alt="Three.js 0.188.0" src="https://img.shields.io/badge/Three.js-0.188.0-000000?style=flat&amp;labelColor=555555&amp;logo=threedotjs&amp;logoColor=white" />
+</p>
 
-| Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | **Chung** |
+<p align="center">
+  <a href="https://kbui80525--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest trên Modal" src="https://img.shields.io/badge/M%E1%BB%9F%20web-SeamNest-0f766e?style=flat&amp;labelColor=4b5563&amp;logo=modal&amp;logoColor=white" /></a>
+  <a href="https://seamnest-gioi-thieu.vercel.app" title="Mở slide thuyết trình"><img height="20" alt="Mở slide trên Vercel" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-Vercel-ef7d12?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
+</p>
+
+## Thành viên ShipCODE
+
+| Thành viên | MSSV |
+|---|---:|
+| **Bùi Nguyễn Nguyên Khang** | `24133902` |
+| **Nguyễn Thị Kiều Trang** | `24133064` |
+| **Lê Minh Hoàng** | `24133019` |
+| **Huỳnh Trung Nghĩa** | `24133903` |
+
+## Giao diện
+
+![Web so sánh ba chế độ quay và điện thoại hiển thị phiếu cắt của cùng đơn Z80252](docs/assets/giao-dien.png)
+
+## Thuật toán
+
+![Sơ đồ khối TV3 theo trang thuật toán: phối cỡ, vùng cấm NFP, beam search, kiểm tra hợp lệ, ép ngắn song song, chọn ba phương án và giác lại từ các mảnh đã khóa](docs/assets/algorithm-flow.gif)
+
+Sau khi [so sánh bốn thuật toán](algorithms/README.md), nhóm chọn [TV3](algorithms/tv3_nghia/README.md). [Trang nghiên cứu thuật toán tương tác](https://shipcode-giac-so-do.vercel.app/#top) mô tả 13 giai đoạn của cùng bộ giải:
+
+- đọc đơn hàng, tính vùng cấm bằng no-fit polygon và thử nhiều thứ tự đặt;
+- giữ sáu bản dở bằng beam search, xáo thứ tự bằng simulated annealing, rồi ép ngắn và gỡ chồng bằng guided local search;
+- ưu tiên mảnh lớn, lấp khe bằng mảnh nhỏ, chạy nhiều hạt giống trên CPU và dùng LightGBM để xếp hạng tỷ lệ phối cỡ;
+- tạo tối thiểu ba phương án, cho phép chỉnh tay/khóa mảnh, kiểm tra độc lập và chỉ xuất JSON hợp lệ.
+
+TV3 giữ nguyên góc 0° hoặc 180° theo chế độ, không lật rập. Mỗi phương án phải qua [bộ kiểm tra](core/check.py).
+
+| Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | Trung bình 33 lượt |
 |---:|---:|---:|---:|
 | 87,82% | 90,03% | 90,65% | **89,50%** |
 
-Hiệu suất cả đơn hàng, trung bình 11 tệp × 3 chế độ, để trống giới hạn, mỗi tệp trong 10 phút trên Modal, đo ngày 27/12/2026. Bảng từng tệp, điều kiện đo và cách tự kiểm tra ở **[docs/DIEM.md](docs/DIEM.md)**.
+Theo [bảng đo của nhóm ngày 27/12/2026](docs/DIEM.md), cả 11 tệp × 3 chế độ đều hợp lệ và đủ ba phương án. Đây là trung bình cộng trên Modal với ngân sách 10 phút mỗi tệp. Kết quả chạy nhanh trên máy cá nhân có thể khác.
 
-## Phần kế thừa và phần làm mới
+[Hai mô hình hỗ trợ](models/README.md) gồm LightGBM 4.7.0 cho phối cỡ và SAM 2.1 Hiera Tiny cho nhận diện vùng vải. Độ chính xác của SAM mới được đo trên ảnh dựng.
 
-- **Commit đầu tiên** (`4c4defe`) là mã Vòng loại của nhóm, viết trước ngày 26/12/2026: bộ giải SeamNest, API, web, kiểm thử, mô hình, và hai bộ giải khóa góc trong [baseline/](baseline/README.md). Bộ giải Vòng loại (`engine/`, `models/`) đã bỏ, xem lại ở commit đầu.
-- **Từ commit thứ hai trở đi** là phần làm trong Vòng Chung kết.
-- **Giao diện:** khung web, màu sắc và app điện thoại kế thừa từ Vòng loại. API `core/api.py`, hai màn hình lập kế hoạch, khung vẽ chỉnh tay, báo cáo và phiếu cắt theo bàn trải được viết trong Vòng Chung kết.
-- Việc dùng AI được ghi trong [AI-USAGE.md](AI-USAGE.md).
+## Chức năng chính
 
-## Chạy thử
+- Nhập `W`, `order`, `pieces`; đề xuất hoặc tuân theo giới hạn số lớp, số bộ và chiều dài bàn cắt.
+- Tạo kế hoạch đúng đơn hàng, tối thiểu ba phương án và hỗ trợ ba chế độ chiều của đề.
+- Chỉ dùng góc 0°/180°, giữ nguyên rập; kiểm tra đủ bộ, không chồng và nằm trong khổ trước khi xuất.
+- So sánh hiệu suất cùng tám chỉ tiêu; cho phép kéo, khóa, xoay, bỏ mảnh và giác lại phần còn thiếu.
+- Tạo phiếu cắt, QR và theo dõi bàn trải trên web/app; hỗ trợ căn vùng vải bằng SAM 2.1.
+- Xuất JSON đúng hợp đồng, chỉ gồm `markers` và `placements`, cùng báo cáo phục vụ vận hành.
 
-Cần Node 22 trở lên, [uv](https://docs.astral.sh/uv/) và trình biên dịch C++17. Trên Windows dùng WSL.
+## Yêu cầu môi trường
 
-```sh
-npm start                                                 # tự cài gói, biên dịch, rồi mở web ở http://127.0.0.1:8786
-npm run data                                              # tải lại dữ liệu chung kết vào data/final
-npm run bench -- tv3_nghia --cases Z80252 --seconds 10    # giác thử một tệp ở ba chế độ
-npm test                                                  # kiểm tra kiểu, Ruff và pytest
-npm run test:ui                                           # thử cả luồng trên Google Chrome
+Dùng Linux hoặc Ubuntu trong [WSL2](https://learn.microsoft.com/windows/wsl/install). Trên Windows, gõ `wsl` trong PowerShell trước khi chạy các lệnh Bash. Script dùng đường dẫn Linux `.venv/bin/python`.
+
+Cần Git, C++17, npm, [uv](https://docs.astral.sh/uv/) và Python 3.11–3.14. Dùng Node.js 22.13+ (hoặc Node.js 24.3+) để chạy web và Expo. Kiểm thử giao diện cần Google Chrome.
+
+Nếu chưa có các công cụ này, ví dụ sau cài đặt trên Ubuntu bằng uv và [nvm](https://github.com/nvm-sh/nvm).
+
+```bash
+sudo apt update
+sudo apt install -y build-essential git curl ca-certificates libgomp1
+curl -fsSL https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+uv python install 3.12
+curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+source "$HOME/.nvm/nvm.sh"
+nvm install 22
 ```
 
-| Biến môi trường | Tác dụng |
-|---|---|
-| `ALGORITHM=start npm start` | Chọn thuật toán theo tên thư mục trong `algorithms/`, mặc định `tv3_nghia`. `start` là bộ giải khởi điểm |
-| `TV3_WORKERS=4 npm start` | Số tiến trình TV3 chạy cho một sơ đồ. Web mặc định dùng cả máy, từ 4 tới 8, vì mỗi lúc chỉ giác một sơ đồ |
-| `PORT=9000 npm start` | Đổi cổng |
-| `HOST=0.0.0.0 npm start` | Cho điện thoại cùng Wi-Fi mở web bằng địa chỉ IP của máy |
+## Cài đặt
 
-## Dùng web
+```bash
+git clone https://github.com/nguyenkhang310/FinalHackathonIU.git
+cd FinalHackathonIU
 
-1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp ở ô Mẫu cắt. Thả 2 tới 10 tệp cùng lúc thì chúng vào **Hàng đợi** và được tính lần lượt theo chế độ, thời gian và giới hạn đang chọn, nên hãy chọn các ô đó trước.
-2. **Tối ưu:** chọn chế độ quay, để trống các giới hạn nếu muốn phần mềm đề xuất, rồi bấm Tối ưu. Ở ô Cần tính, chọn Một sơ đồ để giác riêng một sơ đồ với số bộ tự nhập hoặc được gợi ý.
-   Mỗi chế độ quay giữ kết quả riêng. Chọn **Cả 3 chế độ** để tính ba cách quay trên cùng đơn hàng rồi so đủ các chỉ tiêu ở trang So sánh, kèm số mét vải mà mỗi luật quay làm tốn thêm so với cách ít vải nhất. Trên Modal ba chế độ chạy cùng lúc, trên một máy thì chạy lần lượt.
-3. **Chỉnh tay:** bấm Chỉnh sửa trên một sơ đồ ở Tổng quan để mở trang Sơ đồ cắt, rồi kéo, xoay, khóa hoặc bỏ mảnh. Lỗi hiện ngay dưới sơ đồ. Giác lại phần còn lại giữ nguyên mảnh đã khóa và làm tiếp từ sơ đồ đang xem. Nút Tên mảnh hiện tên và chiều đặt trên hình.
-4. **Căn vải:** mở camera hoặc chọn ảnh bàn cắt thấy đủ bốn góc vải. Phần mềm tìm góc vải và đặt sơ đồ lên ảnh. Ảnh đầu tiên làm mốc. Khi vải dời, xoay hoặc hẹp đi, ảnh chụp từ cùng vị trí cho biết lệch bao nhiêu, và một nút giác lại theo khổ còn dùng được. `W` trong đề không đổi, phần hẹp đi được cộng vào biên trên.
-5. **Cắt 3D:** xem đơn hàng từ lúc trải vải đến thành phẩm: từng lớp vải, đường dao, chồng vải tách lớp, một bộ được lấy ra và ghép thành quần hoặc áo. Phương án và sơ đồ chọn ở đây trùng với trang Sơ đồ cắt. Cảnh là một xưởng cắt đã làm mờ phía sau, nên mắt dồn vào vải. Kéo thanh thời gian để dừng ở bất kỳ lúc nào, kéo Tách lớp để mở chồng vải. Từ cảnh Ghép trở đi, kéo Bung chi tiết để tháo sản phẩm ra: mỗi chi tiết có một sợi nối về đúng chỗ nó được cắt, rê chuột vào để xem tên, cỡ và bộ.
-6. **Tối ưu đường cắt:** so quãng đường dao chạy không cắt trước và sau khi sắp lại thứ tự mảnh, bằng số và bằng hai mô phỏng chạy chung một đồng hồ. Cắt 3D và Báo cáo dùng cùng kết quả này.
-7. **Điều chỉnh kế hoạch:** khi đơn đổi lúc đang cắt, sửa số lượng từng cỡ. Bàn đã cắt và đang cắt được giữ nguyên, phần còn thiếu được lập lại theo tối đa ba phương án để so. Áp dụng xong, phiếu cắt sang bản mới và mã QR giữ nguyên.
-8. **Cắt bù mảnh lỗi:** chạm vào mảnh bị lỗi vải, trên sơ đồ hoặc ngay trên ảnh bàn cắt, rồi chọn lớp bị lỗi. Phần mềm gom các mảnh hỏng thành một sơ đồ nhỏ, giữ đúng chiều sợi, và cho biết cần thêm bao nhiêu vải. Đơn vẫn đủ số lượng mà không phải cắt lại cả bộ. Web và app dùng chung danh sách này.
-9. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
+# Đồng bộ Python và nhóm công cụ kiểm thử
+uv sync --frozen --group qa
 
-**Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy lần lượt đủ ba chế độ trong 10 phút. Trên Modal ba chế độ chạy cùng lúc, nên chọn **Cả 3 chế độ** và **10 phút** để được sơ đồ kín nhất. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
-
-**Vải hẹp hơn đề:** ô Khổ vải nhận số nhỏ hơn hoặc bằng `W` trong tệp, ví dụ 1450 cho khổ 1500. Nhấn Enter hoặc bấm Tối ưu để giác theo khổ mới, để trống thì về khổ trong tệp. Hiệu suất chia cho khổ đang nhập. Tên mẫu và tệp xuất ra ghi thêm "khổ 1450". Đề ghi `W` cố định, nên khi nộp bài hãy để khổ trong tệp, trừ khi Ban Giám khảo yêu cầu khổ khác.
-
-## Đưa lên Modal
-
-```sh
-npm ci && npm run data && npm run app && npm run build    # cần có trước khi đưa lên
-MORE=64 modal deploy tools/modal/web.py                   # in ra địa chỉ web, mức 89,50%
-python tools/modal/do_web.py https://<địa chỉ web>        # đo 33 ô ngay trên trang đó
+# Cài các gói web
+npm ci
 ```
 
-Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 32 nhân. `MORE=64` thêm máy phụ 64 nhân cho hai chế độ Mỗi bộ 1 chiều và Tự do. Mọi máy dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
+Lệnh `npm start` cũng tự đồng bộ Python, cài lại gói web khi cần, tải dữ liệu chung kết nếu thư mục `data/final` chưa có và biên dịch bộ giải trước khi mở web.
 
-## App cho tổ cắt
+## Chạy thử nhanh
 
-`npm run app` cài gói và đóng gói app vào `mobile/dist`. Mở lại `npm start`, web sẽ có nút Giao việc dưới sơ đồ: quét mã để xem sơ đồ trên điện thoại, đánh dấu bàn trải đang cắt, đã cắt và báo lỗi. Tiến độ hiện lại trên web. App có đủ các chỉ tiêu, bảng so ba chế độ quay, cảnh báo khi kế hoạch đổi và trang Cắt bù như web.
+Khởi động bản web dùng cho trình diễn:
 
-Tab Sơ đồ có nút Căn lên vải: chụp bàn cắt, xem sơ đồ nằm trên vải thật rồi gửi khổ vải đo được về web để giác lại. Trên trình duyệt, camera chỉ mở được qua HTTPS hoặc localhost, nếu không thì chọn ảnh. Ảnh chỉ được xử lý trên máy chủ của nhóm và không được lưu.
+```bash
+npm start
+```
 
-Nút 3D trên sơ đồ mở cảnh cắt của đúng bàn trải đó.
+Mở [http://127.0.0.1:8786](http://127.0.0.1:8786). Nếu cổng bận, dùng URL in trên terminal. Nhấn `Ctrl+C` để dừng.
 
-**Độ chính xác:** đo trên ảnh dựng sẵn có góc biết trước, vải khác màu bàn lệch dưới 3 điểm ảnh. Vải gần trùng màu bàn hoặc có sọc sát mép cần kéo lại góc bằng tay. Chưa đo trên vải thật.
+**Thử đơn đầu tiên** — Chọn mẫu **Z80252**, giữ nguyên khổ vải trong tệp, chọn **Cả đơn hàng**, **Tự do** và **10 giây**. Để trống ba giới hạn rồi bấm **Tối ưu**. Khi có kết quả hợp lệ, xem sơ đồ trong **Tổng quan** và thử **Xuất JSON**.
 
-Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile start`. Bản cài riêng cần đặt `EXPO_PUBLIC_API_URL` là địa chỉ máy chủ khi đóng gói.
+Tải dữ liệu mẫu nếu thiếu hoặc kiểm tra phiên bản `988dae4` đã tải.
 
-## Cấu trúc
+```bash
+npm run data
+```
+
+Chế độ phát triển frontend, có Vite hot reload:
+
+```bash
+npm run dev
+```
+
+Chọn cổng hoặc cho điện thoại trong cùng mạng Wi-Fi truy cập:
+
+```bash
+PORT=9000 npm start
+npm run app
+HOST=0.0.0.0 npm start
+```
+
+Chạy từng lệnh riêng, dừng máy chủ cũ trước khi chạy lệnh tiếp theo. `npm run app` đóng gói ứng dụng Expo cho trình duyệt. Trên Wi-Fi tin cậy, mở web bằng địa chỉ LAN của máy chủ, chọn **Giao việc → Tạo mã QR** rồi quét bằng điện thoại. Đánh dấu một bàn đã cắt và xem tiến độ trên web. Có thể chọn **Mở phiếu** để thử trên máy tính. Với WSL2, có thể cần [cấu hình chuyển tiếp cổng](https://learn.microsoft.com/windows/wsl/networking). Camera trên trình duyệt cần HTTPS hoặc localhost. Nếu không dùng được camera, có thể chọn ảnh bàn cắt từ tệp.
+
+## Kiểm thử
+
+Chạy kiểm tra Python, Ruff và các bài kiểm thử tự động:
+
+```bash
+npm test
+```
+
+Chạy kiểm thử giao diện bằng Chrome:
+
+```bash
+npm run test:ui
+```
+
+Chạy riêng một nhóm kiểm thử Playwright:
+
+```bash
+npm run test:ui -- single one_way kit_one_way free width
+```
+
+Biên dịch frontend mà không khởi động server:
+
+```bash
+npm run build
+```
+
+Chạy benchmark cho một thuật toán và một tệp:
+
+```bash
+npm run bench -- tv3_nghia --cases Z80252 --seconds 10
+```
+
+`npm test` và `npm run test:ui` cần môi trường WSL đã cài đủ gói. Kiểm thử giao diện phụ thuộc Chrome và thư viện đồ họa của hệ điều hành.
+
+## Quy trình sử dụng web
+
+1. Mở **Nhập dữ liệu**, kéo tệp JSON vào hoặc chọn mẫu cắt. Thả 2 tới 10 tệp cùng lúc thì chúng vào **Hàng đợi** và được tính lần lượt theo chế độ, thời gian và giới hạn đang chọn.
+2. Chọn chế độ chiều. Để trống `max_layers`, `max_sets` hoặc `max_length` nếu muốn phần mềm đề xuất và hiển thị giới hạn.
+3. Nhấn **Tối ưu**. Có thể chọn một chế độ hoặc chạy cả ba chế độ để so sánh.
+4. Mở **Tổng quan** để xem hiệu suất, số bộ, chiều dài sơ đồ và tám chỉ tiêu.
+5. Chọn **Chỉnh sửa** để kéo, xoay 180°, khóa hoặc bỏ mảnh. Mọi thay đổi đều được kiểm tra trước khi lưu.
+6. Dùng **Giác lại** để giữ các mảnh đã khóa và xử lý phần còn thiếu.
+7. Dùng **Giao việc** để tạo phiếu cắt, quét mã QR trên điện thoại và cập nhật trạng thái bàn trải.
+8. Dùng **Căn lên vải**, **Cắt 3D** hoặc **Tối ưu đường cắt** khi cần hỗ trợ vận hành.
+9. Chỉ xuất JSON hoặc báo cáo PDF sau khi phương án đã qua kiểm tra hợp lệ.
+
+## Hợp đồng dữ liệu xuất
+
+Kết quả xuất giữ đúng hai trường của đề thi:
+
+```json
+{
+  "markers": [
+    {"marker_id": 1, "spreads": [1]}
+  ],
+  "placements": [
+    {
+      "marker_id": 1,
+      "set_id": 1,
+      "size": "S",
+      "piece_id": "R1",
+      "vertices": [[0.0000, 0.0000], [80.0000, 0.0000], [80.0000, 40.0000], [0.0000, 40.0000]]
+    }
+  ]
+}
+```
+
+Mỗi bộ trong cùng một sơ đồ có `set_id` riêng. Tọa độ được ghi với ít nhất bốn chữ số thập phân. Mọi kết quả đi qua `core/check.py` trước khi hiển thị hoặc xuất.
+
+## Cấu trúc thư mục
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `core/` | Đọc dữ liệu, kiểm tra hợp lệ, 8 chỉ tiêu, kế hoạch cắt, công cụ đo |
-| `algorithms/tv3_nghia/` | Thuật toán giác sơ đồ của sản phẩm: C++ xếp mảnh, Python điều phối và kiểm tra |
-| `baseline/` | Hai bộ giải chỉ dùng góc 0° và 0°/180°. `core/start.py` gọi khi TV3 chưa có sơ đồ hợp lệ |
-| `core/api.py`, `core/jobs.py` | API của web: tính ngầm, kiểm tra, chỉnh tay, xuất tệp |
-| `core/solve.py` | Ba phép tính dài của web. Chạy tại chỗ, hoặc trên máy riêng khi web ở Modal |
-| `tools/modal/` | Đo điểm trên Modal và đưa web lên Modal |
-| `core/replanning.py`, `core/tickets.py` | Lập lại kế hoạch khi đơn đổi, phiếu cắt và các phiên bản của phiếu |
-| `core/recut.py` | Sơ đồ cắt bù cho các mảnh bị lỗi vải |
-| `core/cutting_path.py` | Thứ tự cắt và quãng đường dao chạy không cắt |
-| `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |
-| `web/` | Giao diện web (React) |
-| `web/blender/` | Mã Blender dựng xưởng và máy cho cảnh 3D, xuất ra `web/src/show/hall/`. Tự dựng toàn bộ, không dùng mô hình của người khác. Cách chạy ghi ở đầu `hall.py`, `paint.py`, `machines.py` |
-| `web/src/show/` | Cảnh 3D (three.js), dùng chung cho web và app. Hình quần áo dựng từ đường bao chi tiết trong tệp, không theo tên tệp. Tệp không nhận ra dáng thì ghép thành bảng rập phẳng |
-| `mobile/` | App cho tổ cắt (Expo), chạy trên iOS, Android và trình duyệt |
-| `tests/` | Kiểm thử `core/` và API bằng pytest, cả luồng web bằng Playwright (`browser.py`) |
-| `docs/DIEM.md` | Điểm hiện tại, từng tệp, điều kiện đo |
-| `docs/PHAN-CONG.md` | Mốc thời gian, chia việc, đối chiếu yêu cầu của đề |
-| `AGENTS.md` | Luật của bài và quy ước làm việc |
+| [`core/`](core/) | Đọc dữ liệu, kiểm tra hợp lệ, chỉ tiêu, lập kế hoạch, API và các tiện ích vận hành |
+| [`algorithms/tv3_nghia/`](algorithms/tv3_nghia/) | Bộ giải giác sơ đồ chính, gồm C++ xếp mảnh và Python điều phối |
+| [`baseline/`](baseline/) | Hai bộ giải khóa góc của vòng loại, dùng làm phương án dự phòng |
+| [`web/`](web/) | Giao diện React và mô phỏng 3D |
+| [`mobile/`](mobile/) | Ứng dụng Expo cho tổ cắt |
+| [`models/`](models/) | Trọng số, giấy phép và hướng dẫn hai mô hình hỗ trợ |
+| [`tests/`](tests/) | Kiểm thử Python, API và luồng giao diện |
+| [`tools/modal/`](tools/modal/) | Công cụ benchmark và triển khai web lên Modal |
+| [`docs/DIEM.md`](docs/DIEM.md) | Điều kiện đo và bảng điểm hiện tại |
+| [`docs/PHAN-CONG.md`](docs/PHAN-CONG.md) | Đối chiếu yêu cầu đề và phân công |
+| [`AGENTS.md`](AGENTS.md) | Luật kỹ thuật và quy ước làm việc của repo |
 
-Giấy phép [MIT](LICENSE). Dữ liệu và đề thi thuộc Ban Tổ chức, không được chép vào repo này.
+## Benchmark và triển khai Modal
+
+Đo benchmark cục bộ trước khi thay đổi thuật toán. Khi có quyền truy cập Modal và đã cấu hình CLI:
+
+```bash
+npm ci
+npm run data
+npm run app
+npm run build
+MORE=64 modal deploy tools/modal/web.py
+read -rp "URL Modal vừa triển khai: " WEB_URL
+python tools/modal/do_web.py "$WEB_URL"
+```
+
+Không đưa khóa dịch vụ hoặc thông tin cá nhân vào repo. Đọc [`tools/modal/README.md`](tools/modal/README.md) trước khi triển khai. Điểm benchmark phụ thuộc dữ liệu, số nhân, thời gian và cấu hình máy, nên cần ghi lại điều kiện đo cùng kết quả.
+
+## Slide
+
+Slide thuyết trình: [seamnest-gioi-thieu.vercel.app](https://seamnest-gioi-thieu.vercel.app), 12 trang, tự chạy khoảng 4 phút 40 giây rồi dừng ở trang cuối. Thêm `?tay` vào địa chỉ để tự bấm, `N` mở ghi chú, `O` mở tổng quan. Bốn video demo trong slide quay từ web và app thật. Mã nguồn slide nằm ở thư mục `slides/` của nhánh [`slide`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/slide/slides). Theo thể lệ, slide tối đa 12 trang, video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md) và [`models/README.md`](models/README.md).
+
+## Tài liệu và giấy phép
+
+Nhóm kế thừa khung giao diện và bộ giải dự phòng từ [vòng loại](https://github.com/nguyenkhang310/FinalHackathonIU/commit/4c4defe). TV3, API lập kế hoạch, chỉnh sửa sơ đồ, báo cáo và phiếu cắt được phát triển trong vòng chung kết.
+
+- Luật và phạm vi kỹ thuật của bài được ghi trong [`AGENTS.md`](AGENTS.md).
+- Khai báo công cụ AI và tài nguyên bên thứ ba nằm trong [`AI-USAGE.md`](AI-USAGE.md).
+- Mã nguồn phát hành theo [MIT License](LICENSE). Dữ liệu và đề thi của Ban Tổ chức thuộc phạm vi sử dụng của cuộc thi, không sao chép thêm vào repo công khai.
