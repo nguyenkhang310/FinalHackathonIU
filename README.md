@@ -46,7 +46,7 @@ Sau khi [so sánh bốn thuật toán](algorithms/README.md), nhóm chọn [TV3]
 
 - đọc đơn hàng, tính vùng cấm bằng no-fit polygon và thử nhiều thứ tự đặt;
 - giữ sáu bản dở bằng beam search, xáo thứ tự bằng simulated annealing, rồi ép ngắn và gỡ chồng bằng guided local search;
-- ưu tiên mảnh lớn, lấp khe bằng mảnh nhỏ, chạy nhiều hạt giống trên CPU và dùng LightGBM để xếp hạng tỷ lệ phối cỡ;
+- ưu tiên mảnh lớn, lấp khe bằng mảnh nhỏ, chạy nhiều hạt giống trên CPU, rồi dùng quy hoạch nguyên chọn tỷ lệ phối cỡ;
 - tạo tối thiểu ba phương án, cho phép chỉnh tay/khóa mảnh, kiểm tra độc lập và chỉ xuất JSON hợp lệ.
 
 TV3 giữ nguyên góc 0° hoặc 180° theo chế độ, không lật rập. Mỗi phương án phải qua [bộ kiểm tra](core/check.py).
@@ -57,7 +57,7 @@ TV3 giữ nguyên góc 0° hoặc 180° theo chế độ, không lật rập. M�
 
 Theo [bảng đo của nhóm ngày 27/12/2026](docs/DIEM.md), cả 11 tệp × 3 chế độ đều hợp lệ và đủ ba phương án. Đây là trung bình cộng trên Modal với ngân sách 10 phút mỗi tệp. Kết quả chạy nhanh trên máy cá nhân có thể khác.
 
-[Hai mô hình hỗ trợ](models/README.md) gồm LightGBM 4.7.0 cho phối cỡ và SAM 2.1 Hiera Tiny cho nhận diện vùng vải. Độ chính xác của SAM mới được đo trên ảnh dựng.
+[Mô hình SAM 2.1 Hiera Tiny](models/README.md) giúp tìm vùng vải trong ảnh chụp bàn cắt. Mô hình không giác sơ đồ và không làm tăng hiệu suất. Độ chính xác của SAM mới được đo trên ảnh dựng, chưa đo trên vải thật.
 
 ## Chức năng chính
 
@@ -214,7 +214,7 @@ Mỗi bộ trong cùng một sơ đồ có `set_id` riêng. Tọa độ được
 | [`baseline/`](baseline/) | Hai bộ giải khóa góc của vòng loại, dùng làm phương án dự phòng |
 | [`web/`](web/) | Giao diện React và mô phỏng 3D |
 | [`mobile/`](mobile/) | Ứng dụng Expo cho tổ cắt |
-| [`models/`](models/) | Trọng số, giấy phép và hướng dẫn hai mô hình hỗ trợ |
+| [`models/`](models/) | Trọng số, giấy phép và số đo của mô hình SAM 2.1 |
 | [`tests/`](tests/) | Kiểm thử Python, API và luồng giao diện |
 | [`tools/modal/`](tools/modal/) | Công cụ benchmark và triển khai web lên Modal |
 | [`docs/DIEM.md`](docs/DIEM.md) | Điều kiện đo và bảng điểm hiện tại |
