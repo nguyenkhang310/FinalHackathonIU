@@ -15,7 +15,7 @@ import {
   line,
 } from "@/components/ui";
 import { useField } from "@/lib/context";
-import { look, TicketError } from "@/lib/client";
+import { look, outlineOf, TicketError } from "@/lib/client";
 import {
   inOrder,
   layOn,
@@ -49,7 +49,9 @@ export default function Fit() {
     [drag, setDrag] = useState<XY[] | null>(null),
     // Taps on the picture mark flaws of the cloth.
     [marking, setMarking] = useState(false),
-    [missed, setMissed] = useState(false);
+    [missed, setMissed] = useState(false),
+    [rim, setRim] = useState<XY[] | null>(null),
+    [finding, setFinding] = useState(false);
   const turn = useRef(0);
 
   async function measure(shot: Picture, from: Base | null, corners?: XY[]) {
@@ -92,6 +94,7 @@ export default function Fit() {
     setSeen(null);
     setCamera(false);
     setMarking(false);
+    setRim(null);
     void measure(shot, base);
   }
   function restart() {
@@ -161,8 +164,17 @@ export default function Fit() {
     [drawn, view, spoilt.join()],
   );
   async function tapped(x: number, y: number) {
-    if (!seen || !wide || !high) return;
-    const { hit, at } = under(view, seen, [x / wide, y / high]);
+    if (!seen || !picture || !wide || !high || finding) return;
+    const mine = turn.current,
+      place: XY = [x / wide, y / high];
+    setRim(null);
+    setFinding(true);
+    // Without the model or the network the tapped point still counts.
+    const found = await outlineOf(picture.base64, place).catch(() => null);
+    setFinding(false);
+    if (mine !== turn.current) return;
+    setRim(found?.outline ?? null);
+    const { hit, at } = under(view, seen, place, found?.outline);
     setMissed(!hit.length);
     const fresh = hit.filter((i) => !spoilt.includes(i));
     if (fresh.length)
@@ -273,6 +285,17 @@ export default function Fit() {
                         strokeDasharray="12 8"
                       />
                     )}
+                    {!drag && marking && rim && (
+                      <Polygon
+                        points={rim
+                          .map(([x, y]) => [x * seen.size[0], y * seen.size[1]])
+                          .join(" ")}
+                        fill="#ffd60a"
+                        fillOpacity={0.45}
+                        stroke="#ffd60a"
+                        strokeWidth={5}
+                      />
+                    )}
                     <Polygon
                       points={corners
                         .map(([x, y]) => [x * seen.size[0], y * seen.size[1]])
@@ -303,7 +326,7 @@ export default function Fit() {
                       }
                     />
                   ))}
-                {busy && !drag && (
+                {(busy || finding) && !drag && (
                   <ActivityIndicator color="#fff" size="large" />
                 )}
               </View>
@@ -322,7 +345,9 @@ export default function Fit() {
             )}
             {marking && (
               <Txt size={15} tone={missed ? c.red : c.muted}>
-                {missed
+                {finding
+                  ? "AI đang khoanh vết lỗi."
+                  : missed
                   ? "Chỗ này không có mảnh nào, không cần cắt bù."
                   : "Bấm vào chỗ rách, ố hoặc lỗi sợi trên ảnh."}
               </Txt>
@@ -361,6 +386,12 @@ export default function Fit() {
               {state || "Sơ đồ nằm trọn trên vải."}
             </Txt>
           </View>
+          {seen.ai && (
+            <Txt tone={c.muted} size={14}>
+              AI (SAM 2.1) đã giúp tìm góc vải. Hãy nhìn lại bốn chấm trước khi
+              cắt.
+            </Txt>
+          )}
           <View style={{ gap: 9 }}>
             {facts.map(([name, value]) => (
               <View key={name} style={apart}>

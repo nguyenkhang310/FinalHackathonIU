@@ -66,7 +66,7 @@ if modal.is_local():
         solver = solver.add_local_dir(ROOT / top, f"/app/{top}", copy=True, ignore=skip)
     solver = solver.run_commands(
         *(
-            f"mkdir -p {Path(out).parent} && g++ {OWN.get(out, FLAGS)} {src} -o {out}"
+            f"mkdir -p {Path(out).parent.as_posix()} && g++ {OWN.get(out, FLAGS)} {src} -o {out}"
             for out, src in made.items()
         ),
         # Thiếu một chương trình thì bộ giải vẫn chạy nhưng kém hơn, nên dừng ngay ở đây.
@@ -74,12 +74,20 @@ if modal.is_local():
         'assert len(a.programs()) == len(a.sources()) == 2 and a.start_is_built()"',
     )
     site = (
-        solver.pip_install("fastapi==0.168.1", "opencv-python-headless==4.14.0.94")
+        solver.pip_install(
+            "fastapi==0.168.1",
+            "opencv-python-headless==4.14.0.94",
+            "onnxruntime==1.32.0",  # chạy SAM 2.1 trên ảnh bàn cắt
+        )
         .env({"SHIPCODE_JOBS": "/store/jobs", "SHIPCODE_TICKETS": "/store/tickets"})
         .add_local_dir(ROOT / "dist", "/app/dist")
         .add_local_dir(ROOT / "mobile/dist", "/app/mobile/dist")
         .add_local_dir(ROOT / "data/final", "/app/data/final", ignore=["**/.git/**"])
     )
+    if (ROOT / "models/sam2.1-tiny").exists():
+        site = site.add_local_dir(ROOT / "models/sam2.1-tiny", "/app/models/sam2.1-tiny")
+    else:
+        print("Không có models/sam2.1-tiny: web chạy không có AI đọc ảnh vải.")
 
 
 def packed(news):
@@ -275,7 +283,7 @@ def far(kind, args, tell, cancel):
 @app.function(
     image=site,
     cpu=(0.5, 4),
-    memory=1024,
+    memory=2048,  # SAM 2.1 cần khoảng 1,8 GB khi đọc ảnh
     nonpreemptible=True,
     volumes={"/store": store},
     # Lượt tính và phiếu cắt nằm trong bộ nhớ của một máy, nên chỉ có một máy và luôn mở.
