@@ -1107,12 +1107,15 @@ def queue(browser, url):
         valid(page)
         assert rate(page) in told, (rate(page), told)
 
-        # More than five: the rest is named. Stopping stops the file and the queue.
-        feed(page, *[(f"tep-{i}.json", DATA) for i in range(1, 8)])
-        expect(rows).to_have_count(5)
+        # More than ten: the rest is named. Stopping stops the file and the queue.
+        feed(page, *[(f"tep-{i}.json", DATA) for i in range(1, 13)])
+        expect(rows).to_have_count(10)
         expect(page.locator("main > .hint.alert")).to_contain_text(
-            "Chưa nhận: tep-6.json, tep-7.json"
+            "Chưa nhận: tep-11.json, tep-12.json"
         )
+        fits(page)
+        for i in range(6, 11):
+            page.get_by_label(f"Bỏ tep-{i}", exact=True).click()
         expect(line("tep-1.json")).to_contain_text("Đang tính")
         expect(page.locator(".progress")).to_be_visible()
         page.wait_for_timeout(1500)

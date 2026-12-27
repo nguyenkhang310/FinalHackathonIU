@@ -8,7 +8,7 @@ import {
   type Settings,
 } from "./domain";
 
-export const MOST = 5;
+export const MOST = 10;
 const MEGABYTE = 1024 * 1024,
   PLACE = "sn-queue";
 
@@ -43,7 +43,7 @@ export function savedQueue(): Saved | null {
   }
 }
 
-/** Up to five orders, calculated one after another with the settings of the strip. Every
+/** Up to ten orders, calculated one after another with the settings of the strip. Every
  * file goes the way of a single one: it is opened, checked and calculated on the desk. */
 export function useQueue(p: {
   saved: Saved | null;
@@ -100,7 +100,7 @@ export function useQueue(p: {
     }
   }, [list, on, kept.seconds, kept.all, kept.settings]);
 
-  // Five files take most of an hour. A computer that falls asleep would not start the next.
+  // Ten files take more than an hour and a half. A computer that falls asleep would not start the next.
   useEffect(() => {
     if (!on || !navigator.wakeLock) return;
     let lock: WakeLockSentinel | undefined,

@@ -71,7 +71,7 @@ Lấy lượt tốt nhất của từng ô trong mọi lượt đã chạy trên
 
 1. Đưa web lên bằng `MORE=64 modal deploy tools/modal/web.py`. Thiếu `MORE=64` thì chỉ được mức 32 nhân.
 2. Trên web, chọn **Cả 3 chế độ** và **10 phút**. Mặc định là 190 giây.
-3. Muốn chạy nhiều tệp, thả tối đa 5 tệp cùng lúc. Hàng đợi tính lần lượt, mỗi tệp đủ 10 phút. Giữ thẻ trình duyệt mở tới khi xong.
+3. Muốn chạy nhiều tệp, thả tối đa 10 tệp cùng lúc. Hàng đợi tính lần lượt, mỗi tệp đủ 10 phút. Giữ thẻ trình duyệt mở tới khi xong.
 4. Máy tính hoặc máy chủ tắt giữa chừng thì web giữ kế hoạch trọn đơn tốt nhất tới lúc đó, đã qua `core/check.py`. Đừng tải lại trang, hãy bấm Xuất JSON.
 
 ## Tự kiểm tra
