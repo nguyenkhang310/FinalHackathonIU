@@ -218,7 +218,7 @@ Mỗi bộ trong cùng một sơ đồ có `set_id` riêng. Tọa độ được
 | [`web/`](web/) | Giao diện React và mô phỏng 3D |
 | [`mobile/`](mobile/) | Ứng dụng Expo cho tổ cắt |
 | [`models/`](models/) | Trọng số, giấy phép và số đo của SAM 2.1 |
-| Nhánh [`slide`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/slide/slides) | Mã nguồn bài trình bày 12 trang, xem `slides/README.md` trên nhánh đó |
+| [`slides/`](slides/) | Bài trình bày 12 trang chạy trên trình duyệt, xem [slides/README.md](slides/README.md) |
 | [`tests/`](tests/) | Kiểm thử Python, API và luồng giao diện |
 | [`tools/modal/`](tools/modal/) | Công cụ benchmark và triển khai web lên Modal |
 | [`docs/DIEM.md`](docs/DIEM.md) | Điều kiện đo và bảng điểm hiện tại |
