@@ -2011,6 +2011,7 @@ main > .queue {
   white-space: normal;
   color: var(--danger);
 }
+.queue [data-state="done"] small,
 .queue [data-state="stopped"] small {
   color: var(--sub);
 }

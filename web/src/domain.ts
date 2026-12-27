@@ -144,6 +144,8 @@ export type Job = {
     efficiency: number;
     placements: Omit<Placement, "marker_id">[];
   } | null;
+  /** How often better whole plans were put aside while it runs. */
+  aside?: number;
   result: {
     // A plan job.
     plans?: { result: Result; metrics: Metrics; suggested: Suggested }[];
@@ -289,6 +291,12 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+/** No answer, or that of a server that is away. Unlike an answer that says no. */
+export const away = (e: unknown) =>
+  e instanceof TypeError ||
+  (e instanceof DOMException && e.name === "TimeoutError") ||
+  (e instanceof ApiError &&
+    (e.status >= 500 || [402, 403, 404, 429].includes(e.status)));
 /** A whole plan is packed before it is sent: the way up is the slow one. */
 async function pack(text: string): Promise<[BodyInit, Record<string, string>]> {
   if (text.length < 20_000 || !("CompressionStream" in window))
@@ -416,6 +424,16 @@ export const toResult = (markers: Marker[]): Result => ({
     })),
   ),
 });
+/** The result file as core/jobs.export writes it, for a layout that has been checked while
+ * the server is away. */
+export function resultText({ markers, placements }: Result) {
+  const mm = (n: number) => (Math.abs(n) < 5e-7 ? 0 : n).toFixed(6);
+  const rows = placements.map(({ vertices, ...p }) => {
+    const path = vertices.map(([x, y]) => `[${mm(x)}, ${mm(y)}]`).join(", ");
+    return `${JSON.stringify(p).slice(0, -1)}, "vertices": [${path}]}`;
+  });
+  return `{"markers": ${JSON.stringify(markers)},\n "placements": [\n  ${rows.join(",\n  ")}\n]}\n`;
+}
 export const toPlaced = (items: Item[]) =>
   items.map(({ set_id, size, piece_id, vertices }) => ({
     set_id,

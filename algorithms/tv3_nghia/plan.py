@@ -24,7 +24,7 @@ from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from core.check import TOL, marker_length, validate
 from core.data import kit_areas, sets_of
 from core.metrics import metrics
-from core.nest import run
+from core.nest import run, shifted
 from core.plan import candidates, level, split
 
 from . import algorithm
@@ -511,6 +511,27 @@ def make_plans(
         for plan, which in choose(pool, count)
     ]
     return sorted(out, key=lambda p: (bool(p["errors"]), p["metrics"]["fabric"]))
+
+def compose(data, known, limits=None, mode="free", angles=None, margin=None, count=3):
+    """The best plans out of `known`, valid markers by the key_of their ratio, without
+    nesting anything. None are left when they do not cover the order."""
+    begin = time.monotonic()
+    limits = {k: v for k, v in (limits or {}).items() if v}
+    margin = {"bottom": 0, "top": 0, **(margin or {})}
+    pool = Pool(data, limits, margin)
+    for key, items in known.items():
+        items = shifted(items, margin["bottom"])
+        length = marker_length(items)
+        if length <= pool.table + TOL:
+            row = pool.row([dict(key).get(s, 0) for s in pool.order])
+            pool.done[row] = [dict(ok=True, length=length, placements=items)]
+    if not pool.done:
+        return []
+    out = [
+        finish(data, pool, plan, which, mode, angles, limits, margin, begin)
+        for plan, which in choose(pool, count)
+    ]
+    return sorted((p for p in out if not p["errors"]), key=lambda p: p["metrics"]["fabric"])
 
 def choose(pool, count):
     """[(plan, {ratio: which of its markers})] for the user to choose from, best first."""

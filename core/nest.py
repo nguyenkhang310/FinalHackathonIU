@@ -38,6 +38,15 @@ def planner(name, data, limits, margin=None):
     return own.make_plans if own.takes(data, limits, margin) else None
 
 
+def composer(name):
+    """What puts whole plans together from markers that are there, None without it."""
+    try:
+        plan = importlib.import_module(f"algorithms.{name}.plan")
+    except ModuleNotFoundError:
+        return None
+    return getattr(plan, "compose", None)
+
+
 def reach(name, data, limits, margin=None):
     """The most kits that the planner of this order puts on a marker by itself, None when
     that is core.plan."""

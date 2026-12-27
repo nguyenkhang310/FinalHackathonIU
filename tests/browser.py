@@ -1171,6 +1171,98 @@ def queue(browser, url):
         expect(box).to_have_count(0)
 
 
+def gone(route):
+    """What Modal answers for a web that is no longer there."""
+    text = "modal-http: invalid function call"
+    route.fulfill(status=404, content_type="text/plain", body=text)
+
+
+def spare(count):
+    """The answer with the best whole plans of a job that still runs."""
+
+    def check(r):
+        return r.url.endswith("/kept") and r.ok and len(r.json()["plans"]) >= count
+
+    return check
+
+
+def lost(browser, url):
+    """The machines go away in the middle, as they do when the credit of the cloud is used
+    up. The best plans so far are the result, without a word of an error."""
+    with visit(browser, url) as page:
+        run = page.get_by_role("button", name="Tối ưu", exact=True)
+        put(page, DATA)
+        page.get_by_label("Thời gian", exact=True).select_option("30")
+        rotation(page, "free")
+        with page.expect_response(spare(3), timeout=SOLVE):
+            run.click()
+        page.wait_for_timeout(500)
+        page.route("**/api/**", gone)
+        expect(run).to_be_visible(timeout=20_000)
+        valid(page)
+        expect(page.get_by_text("Đang hiện kết quả tốt nhất")).to_be_visible()
+        expect(page.get_by_role("alert")).to_have_count(0)
+        expect(page.locator(".toast")).to_have_count(0)
+        assert float(rate(page).replace(",", ".")) > 50
+        assert page.get_by_label("Phương án đang xem").locator("option").count() == 3
+        shot(page, "mat-may-chu")
+        assert saved(page, DATA, "free", True)["placements"]
+        for name in "Sơ đồ cắt", "So sánh", "Kiểm tra", "Báo cáo", "Tổng quan":
+            menu(page, name)
+            page.wait_for_timeout(300)
+            assert page.locator(".hint.alert").all_inner_texts() == [], name
+        page.unroute("**/api/**")
+
+        # No network here, and nobody wants to wait for it.
+        with page.expect_response(spare(1), timeout=SOLVE):
+            run.click()
+        page.wait_for_timeout(500)
+        page.route("**/api/**", lambda r: r.abort())
+        page.get_by_role("button", name="Dừng xếp").click()
+        expect(run).to_be_visible(timeout=10_000)
+        valid(page)
+        expect(page.locator(".hint.alert")).to_have_count(0)
+
+
+def lost_queue(browser, url):
+    """A queue whose server goes away: the file at work keeps its result, the next one
+    keeps its place, and both can be used."""
+    files = [
+        dict(name=n, mimeType="application/json", buffer=json.dumps(DATA).encode())
+        for n in ("mot.json", "hai.json")
+    ]
+    with visit(browser, url) as page:
+        box = page.get_by_label("Hàng đợi", exact=True)
+        line = lambda name: box.locator("tbody tr").filter(has_text=name)  # noqa: E731
+        page.get_by_label("Thời gian", exact=True).select_option("30")
+        rotation(page, "free")
+        with page.expect_response(spare(1), timeout=SOLVE):
+            page.get_by_label("Nhập mẫu cắt").set_input_files(files)
+        page.wait_for_timeout(500)
+        page.route("**/api/**", gone)
+        expect(line("mot.json")).to_contain_text("Xong", timeout=20_000)
+        expect(line("mot.json").locator("small")).to_contain_text("Dừng sớm")
+        again = box.get_by_role("button", name="Chạy tiếp 1 tệp")
+        expect(again).to_be_visible(timeout=100_000)
+        expect(line("hai.json")).to_contain_text("Đang chờ")
+        expect(box.locator(".danger")).to_have_count(0)
+        expect(page.locator(".hint.alert")).to_have_count(0)
+        shot(page, "mat-may-chu-hang-doi")
+        with page.expect_download() as wait:
+            page.get_by_label("Tải kết quả mot").click()
+        out = json.loads(Path(wait.value.path()).read_text())
+        assert not validate(load(DATA), out, "free")
+        box.get_by_role("button", name="mot.json").click()
+        valid(page)
+        assert rate(page) in line("mot.json").inner_text()
+        saved(page, DATA, "free", True)
+        page.unroute("**/api/**")
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        again.click()
+        expect(line("hai.json")).to_contain_text("Xong", timeout=2 * SOLVE)
+        valid(page)
+
+
 def recut(browser, url):
     """Pieces on a flaw of the cloth are cut again from a small marker of their own."""
     with visit(browser, url) as page:
@@ -1724,6 +1816,8 @@ PARTS = {
     "modes": modes,
     "trio": trio,
     "queue": queue,
+    "lost": lost,
+    "lost_queue": lost_queue,
     "advice": advice,
     "recut": recut,
     "overview": overview,

@@ -57,6 +57,9 @@ class Job:
     elapsed: float = 0
     steps: list = field(default_factory=list)
     live: dict | None = None
+    # Whole plans from before the end, and how often there were better ones.
+    kept: dict | None = None
+    aside: int = 0
     result: dict | None = None
     error: str = ""
     rev: int = 0
@@ -383,10 +386,19 @@ def compute(job, settings, locks, start, stop, begin):
         with mutex:
             for k, v in news.items():
                 setattr(job, k, v)
+            job.aside += "kept" in news
             job.rev += 1
 
     def cancel():
         return stop.is_set()
+
+    def broken(text):
+        """Without its machine a job ends with the best plans that were put aside."""
+        if job.kept:
+            for p in job.kept["plans"]:
+                p["metrics"]["minutes"] = (time.monotonic() - begin) / 60
+            return tell(result=job.kept, status="stopped")
+        tell(error=text, status="stopped" if cancel() else "failed")
 
     try:
         if cancel():
@@ -406,13 +418,13 @@ def compute(job, settings, locks, start, stop, begin):
             out["report"]["metrics"]["minutes"] = (time.monotonic() - begin) / 60
         tell(result=out, status="stopped" if cancel() else "done")
     except DataError as e:
-        tell(error=str(e), status="stopped" if cancel() else "failed")
+        broken(str(e))
     except Exception:
         logging.exception("Lỗi khi tính")
-        tell(error="Lỗi khi tính. Hãy thử lại hoặc đổi thiết lập.", status="failed")
+        broken("Lỗi khi tính. Hãy thử lại hoặc đổi thiết lập.")
     finally:
         with mutex:
-            job.live = None
+            job.live = job.kept = None
             job.elapsed = time.monotonic() - begin
             job.rev += 1
             live.pop(job.id, None)
@@ -573,12 +585,22 @@ def one(key: str, request: Request, rev: int = -1):
             elapsed = max(0, time.time() - job.started)
         if rev == job.rev:
             return dict(id=key, rev=rev, status=job.status, elapsed=elapsed)
-        out = {k: v for k, v in vars(job).items() if k != "owner"}
+        out = {k: v for k, v in vars(job).items() if k not in ("owner", "kept")}
         # The browser already has the input while it follows a job.
         if rev >= 0:
             del out["data"], out["settings"]
         text = json.dumps({**out, "elapsed": elapsed}, ensure_ascii=False)
     return Response(text, media_type="application/json")
+
+
+@app.get("/api/jobs/{key}/kept")
+def kept(key: str, request: Request):
+    """The whole plans so far. The page asks when `aside` has gone up, so that it has a
+    result of its own when this server goes away."""
+    with mutex:
+        found = own(key, request).kept
+    need(found, "Chưa có kế hoạch trọn đơn.")
+    return found
 
 
 @app.post("/api/jobs/{key}/stop")

@@ -207,6 +207,10 @@ def calculate(key, kind, args):
                 news.clear()
             try:
                 blob = packed(fresh) if fresh else None
+                if blob and len(blob) >= 1_000_000 and "kept" in fresh:
+                    # Kế hoạch tạm quá lớn thì chỉ gửi phương án đầu.
+                    fresh["kept"]["plans"] = fresh["kept"]["plans"][:1]
+                    blob = packed(fresh)
                 if blob and len(blob) < 1_000_000:  # một mục của hàng đợi tối đa 1 MiB
                     line.put(blob, partition=key, partition_ttl=3600)
                 if line.get(block=False, partition=key + "-stop"):
@@ -242,13 +246,20 @@ def far(kind, args, tell, cancel):
 
     key, asked = uuid.uuid4().hex, False
     call = calculate.spawn(key, kind, args)
+    # Máy tắt hẳn mà Modal không báo thì cũng không chờ mãi: core/api.py lấy kế hoạch tạm.
+    begun, long = None, args[2] if kind == "plan" else 900
     while True:
+        if begun and time.monotonic() - begun > long + 150:
+            with contextlib.suppress(Exception):
+                call.cancel()
+            raise RuntimeError("Máy tính không trả lời.")
         if not asked and cancel():
             asked = True
             line.put(True, partition=key + "-stop", partition_ttl=3600)
         try:
             for blob in line.get_many(20, timeout=0.5, partition=key):
                 tell(**json.loads(gzip.decompress(blob)))
+                begun = begun or time.monotonic()
         except queue.Empty:
             pass
         try:

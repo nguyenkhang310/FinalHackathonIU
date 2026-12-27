@@ -398,7 +398,10 @@ def solve(state, stored, change, seconds, tell, cancel):
     def told(**news):
         if "steps" in news:
             news["steps"] = past + news["steps"]
-        tell(**news)
+        # Whole plans put aside there cover a part of this order only.
+        news.pop("kept", None)
+        if news:
+            tell(**news)
 
     for i, (kind, kept, extra, rest, share) in enumerate(tasks):
         if cancel():

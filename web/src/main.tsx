@@ -24,6 +24,7 @@ import {
 import {
   api,
   apiText,
+  away,
   bare,
   type Marker,
   defaults,
@@ -33,6 +34,7 @@ import {
   MODES,
   modes,
   ratioText,
+  resultText,
   toResult,
   type Head,
   type Info,
@@ -74,7 +76,7 @@ import {
 } from "./Panels";
 import { Report } from "./Report";
 import { useAdvice } from "./useAdvice";
-import { effective, useDesk, type Desk } from "./useDesk";
+import { effective, useDesk, type Desk, type Kept } from "./useDesk";
 import { inspect, MOST, savedQueue, useQueue, type Entry } from "./useQueue";
 import { QueuePanel } from "./Queue";
 import { Backdrop } from "./Backdrop";
@@ -226,7 +228,7 @@ function App() {
           ),
         );
         setProposed(false);
-        notify(errorText(e));
+        if (!away(e)) notify(errorText(e));
       }
     },
     [notify],
@@ -320,6 +322,9 @@ function App() {
     );
   });
   const ran = MODES.filter((m) => plan.jobs[m]);
+  const results = useRef(
+    new Map<string, { source: Source; settings: Settings; results: Kept }>(),
+  );
   const queue = useQueue({
     saved,
     kept: { seconds: seconds.plan, all, settings },
@@ -327,14 +332,18 @@ function App() {
     open: lay,
     run: () => (all ? runAll() : plan.launch(seconds.plan)),
     jobs: ran.flatMap((m) => plan.jobs[m]!.id || []),
-    harvest: () => {
+    harvest: (key) => {
       const got = ran.filter((m) => plan.reached[m]);
+      // Kept here too: the server may be away when somebody wants to see it again.
+      if (source && got.length)
+        results.current.set(key, { source, settings, results: plan.results });
       const numbers = (m: Mode) => plan.reached[m]!.metrics,
         took = ran.map((m) => plan.jobs[m]!.elapsed);
       const of = <T,>(what: (m: Mode) => T) =>
         Object.fromEntries(got.map((m) => [m, what(m)]));
       return {
         whole: ran.every((m) => plan.jobs[m]!.status === "done"),
+        full: got.length > 0 && got.length === ran.length,
         fault: ran.map((m) => plan.faults[m]).find(Boolean) ?? "",
         got: got.length
           ? {
@@ -359,6 +368,10 @@ function App() {
           : "Hàng đợi không có tệp nào tính được.",
       );
     },
+    lost: () =>
+      notify(
+        "Chưa nối được máy chủ, hàng đợi tạm dừng. Các tệp đã tính vẫn mở và tải được.",
+      ),
   });
   /** Something is calculated, or is about to be. */
   const busy = running || queue.busy;
@@ -394,7 +407,19 @@ function App() {
   }
   /** Put a file of the queue back on the desk, as it was calculated. */
   async function review(e: Entry) {
-    const { best, jobs } = e.got!;
+    const { best, jobs, rates } = e.got!,
+      kept = results.current.get(e.key);
+    if (kept) {
+      single.clear();
+      setOnSlip(false);
+      setSource(kept.source);
+      setSettings({ ...kept.settings, mode: best });
+      setKind("plan");
+      setAll(Object.keys(rates).length > 1);
+      plan.restore(kept.results);
+      go(0);
+      return void suggest(kept.source.data, kept.settings);
+    }
     try {
       await reopen(jobs[best]!, await api<Row[]>("jobs"));
     } catch (e) {
@@ -403,7 +428,8 @@ function App() {
   }
   /** The result of one file of the queue, without opening it. */
   async function fetchResult(e: Entry) {
-    const { best, jobs } = e.got!;
+    const { best, jobs } = e.got!,
+      name = bare(e.name) + "-ket-qua.json";
     try {
       const job = await api<Job>("jobs/" + jobs[best]);
       const text = await apiText("export", {
@@ -412,10 +438,13 @@ function App() {
         result: job.result!.plans![0].result,
         whole: true,
       });
-      download(bare(e.name) + "-ket-qua.json", text);
+      download(name, text);
       notify("Tệp đã được đọc lại, kiểm tra và tải về.");
-    } catch (e) {
-      notify(errorText(e));
+    } catch (fault) {
+      const layout = results.current.get(e.key)?.results[best].docs[0];
+      if (!layout || !away(fault)) return notify(errorText(fault));
+      download(name, resultText(toResult(layout.markers)));
+      notify("Tệp đã được tải về.");
     }
   }
   async function pick(name: string) {
@@ -689,6 +718,8 @@ function App() {
 
   async function save() {
     if (!source || !desk.doc) return;
+    const name =
+      bare(source.name) + (desk.kind === "plan" ? "-ket-qua" : "-so-do");
     try {
       const text = await apiText("export", {
         data: source.data,
@@ -696,11 +727,15 @@ function App() {
         result: toResult(desk.doc.markers),
         whole: desk.kind === "plan",
       });
-      const tail = desk.kind === "plan" ? "-ket-qua" : "-so-do";
-      download(bare(source.name) + tail + ".json", text);
+      download(name + ".json", text);
       notify("Tệp đã được đọc lại, kiểm tra và tải về.");
     } catch (e) {
-      notify(errorText(e));
+      // The layout on the screen has been checked. Nobody has to wait for the server.
+      if (!away(e) || !ready) return notify(errorText(e));
+      const markers = toResult(desk.doc.markers);
+      if (desk.kind === "marker") markers.markers[0].spreads = [1];
+      download(name + ".json", resultText(markers));
+      notify("Tệp đã được tải về.");
     }
   }
 
@@ -1249,6 +1284,7 @@ function App() {
               settings={settings}
               markers={desk.doc && !desk.busy ? desk.doc.markers : null}
               whole={desk.kind === "plan"}
+              known={ready ? desk.report : null}
             />
           )}
           {page === 5 && source && plan.doc?.suggested && plan.metrics && (

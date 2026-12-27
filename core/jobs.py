@@ -2,8 +2,10 @@
 background jobs. No rule lives here, check.py decides what is valid."""
 
 import json
+import logging
 import math
 import os
+import threading
 import time
 from collections import Counter, defaultdict
 
@@ -15,7 +17,7 @@ from .bench import ratio_for
 from .check import TOL, check_marker, marker_length, overlaps, validate
 from .data import MODES, DataError, in_order, key_of, kit_areas, load, need
 from .metrics import metrics
-from .nest import algorithm, build, goes_on, planner, reach, run
+from .nest import algorithm, build, composer, goes_on, planner, reach, run
 from .plan import MAX_LAYERS, MAX_SETS, ROUND, advise, candidates, make_plans, reckon
 
 # The one place that names the solver behind the web. Set ALGORITHM to a folder of
@@ -26,6 +28,9 @@ ALGORITHM = os.environ.get("ALGORITHM", "tv3_nghia")
 os.environ.setdefault("TV3_WORKERS", str(min(8, max(4, os.cpu_count() or 4))))
 PLANS = 3
 KITS = 8  # proposed kits when the user only wants one marker
+# Seconds until the first whole plan is put aside, and between two of them. A machine may be
+# taken away or run out of credit at any moment, and that plan is the result then.
+FIRST, AGAIN = 6, 15
 
 
 class Strict(BaseModel):
@@ -377,15 +382,73 @@ def solve_marker(data, settings, ratio, locks, seconds, tell, cancel, start=None
     return dict(result=result, report=report)
 
 
+def so_far(data, settings, known):
+    """The best whole plans out of the markers that are there, without nesting anything.
+    Every plan has gone through check.py. Empty while the order cannot be covered yet."""
+    make = composer(ALGORITHM)
+    if not make or not known:
+        return []
+    plans = make(data, known, settings.given(), count=PLANS, **settings.rules())
+    for p in plans:
+        for row in p["result"]["placements"]:
+            row["vertices"] = [[round(x, 6), round(y, 6)] for x, y in row["vertices"]]
+    return plans
+
+
+def polished(plans, limits, seconds):
+    """What the web shows of each plan next to its markers."""
+    for p in plans:
+        p["metrics"]["minutes"] = seconds / 60
+        kits = [sum(m["ratio"].values()) for m in p["metrics"]["markers"]]
+        p["suggested"]["max_sets"] = limits.get("max_sets") or max(kits)
+        del p["errors"]
+    return plans
+
+
 def solve_plan(data, settings, seconds, tell, cancel, known=None):
+    """The plans of `planned`. Meanwhile the best whole plans so far are told now and then,
+    as `kept`: they are the result when this machine does not come to its end."""
+    begin, over = time.monotonic(), threading.Event()
+    done = {} if known is None else known
+
+    def put_aside():
+        best, many, seen, wait = math.inf, 0, {}, FIRST
+        while not over.wait(wait):
+            wait, fresh = AGAIN, dict(done)
+            if fresh.keys() == seen.keys() and all(fresh[k] is seen[k] for k in fresh):
+                continue
+            seen = fresh
+            try:
+                plans = so_far(data, settings, fresh)
+            except Exception:  # the calculation itself must go on
+                logging.exception("Chưa ghép được kế hoạch tạm")
+                continue
+            fabric = plans[0]["metrics"]["fabric"] if plans else math.inf
+            if fabric < best - 1e-9 or (fabric <= best + 1e-9 and len(plans) > many):
+                best, many = fabric, len(plans)
+                gone = time.monotonic() - begin
+                wait = max(AGAIN, seconds / 20)  # each of them is a megabyte or two
+                if not over.is_set():
+                    plans = polished(plans, settings.given(), gone)
+                    tell(kept=dict(plans=plans, note=""))
+
+    aside = threading.Thread(target=put_aside, daemon=True)
+    aside.start()
+    try:
+        return planned(data, settings, seconds, tell, cancel, done)
+    finally:
+        over.set()
+        aside.join(5)
+
+
+def planned(data, settings, seconds, tell, cancel, done):
     """At least three plans when the limits allow, best first, and a note if fewer.
 
-    `known` collects the best marker of every ratio. When the machine is taken away in
+    `done` collects the best marker of every ratio. When the machine is taken away in
     the middle, the next one gets it back and goes on from there."""
     begin, limits, rules = time.monotonic(), settings.given(), settings.rules()
     own = planner(ALGORITHM, data, limits, rules["margin"])
     nest, steps = algorithm(ALGORITHM) if own else solver(), []
-    done = {} if known is None else known
 
     def step(ratio):
         for s in steps:
@@ -492,12 +555,7 @@ def solve_plan(data, settings, seconds, tell, cancel, known=None):
             "Chưa có phương án nào xếp được với giới hạn đang nhập. "
             "Tăng chiều dài bàn cắt hoặc thời gian tính."
         )
-    minutes = (time.monotonic() - begin) / 60
-    for p in plans:
-        p["metrics"]["minutes"] = minutes
-        kits = [sum(m["ratio"].values()) for m in p["metrics"]["markers"]]
-        p["suggested"]["max_sets"] = limits.get("max_sets") or max(kits)
-        del p["errors"]
+    plans = polished(plans, limits, time.monotonic() - begin)
     return dict(plans=plans, note=shortage(data, plans, limits, steps, cancel()))
 
 

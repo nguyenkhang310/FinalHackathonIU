@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText, type Mode, type Settings } from "./domain";
+import {
+  api,
+  ApiError,
+  away,
+  errorText,
+  type Mode,
+  type Settings,
+} from "./domain";
 
 export const MOST = 5;
 const MEGABYTE = 1024 * 1024,
@@ -18,7 +25,7 @@ export type Entry = {
   name: string;
   text: string;
   state: "wait" | "run" | "done" | "stopped" | "failed";
-  /** Why there is no result. */
+  /** Why there is no result, or why it came early. */
   fault: string;
   /** The jobs of this file on the server, to find them again after a reload. */
   jobs: string[];
@@ -36,11 +43,6 @@ export function savedQueue(): Saved | null {
   }
 }
 
-/** No answer at all, unlike an answer that says no. */
-const cut = (e: unknown) =>
-  e instanceof TypeError ||
-  (e instanceof DOMException && e.name === "TimeoutError");
-
 /** Up to five orders, calculated one after another with the settings of the strip. Every
  * file goes the way of a single one: it is opened, checked and calculated on the desk. */
 export function useQueue(p: {
@@ -55,8 +57,16 @@ export function useQueue(p: {
   /** The jobs on the server of the file on the desk. */
   jobs: string[];
   /** What the desk holds now that the calculation is over. */
-  harvest: () => { got: Got | null; whole: boolean; fault: string };
+  harvest: (key: string) => {
+    got: Got | null;
+    /** Every mode came to its end, or has a result at least. */
+    whole: boolean;
+    full: boolean;
+    fault: string;
+  };
   finished: (list: Entry[]) => void;
+  /** The server is away and files are left. */
+  lost: () => void;
 }) {
   const [list, setList] = useState<Entry[]>(p.saved?.list ?? []),
     [on, setOn] = useState(!!p.saved?.on);
@@ -128,16 +138,20 @@ export function useQueue(p: {
         mark(next.key, { fault: "" });
         setPhase("ready");
       } catch (e) {
-        const again = cut(e) && left > 0;
-        mark(next.key, {
-          fault: errorText(e),
-          ...(again ? {} : { state: "failed" }),
-        });
-        if (!again) return setPhase("");
-        // A poor connection must not cost the rest of the queue: a few minutes.
-        await new Promise((go) => setTimeout(go, 3000));
-        if (order.current) return void lay(left - 1);
+        if (!away(e)) {
+          mark(next.key, { state: "failed", fault: errorText(e) });
+          return setPhase("");
+        }
+        // A poor connection must not cost the rest of the queue. It waits a few minutes,
+        // a shorter time for a server that is gone, and then stands still with every file
+        // in its place.
+        mark(next.key, { fault: errorText(e) });
+        const rest = left - (e instanceof ApiError ? 3 : 1);
+        if (rest > 0) await new Promise((go) => setTimeout(go, 3000));
+        if (rest > 0 && order.current) return void lay(rest);
         mark(next.key, { state: "wait", fault: "" });
+        if (order.current) latest.current.lost();
+        go(false);
         setPhase("");
       }
     };
@@ -168,13 +182,23 @@ export function useQueue(p: {
     const timer = setTimeout(
       () => {
         if (phase === "rest") return setPhase("");
-        const { got, whole, fault } = latest.current.harvest();
-        if (current)
+        if (current) {
+          const { got, whole, full, fault } = latest.current.harvest(
+            current.key,
+          );
+          // Machines that went away early leave the best plans they had.
+          const early = !whole && full && order.current;
           mark(current.key, {
-            state: got && whole ? "done" : order.current ? "failed" : "stopped",
+            state:
+              got && (whole || early)
+                ? "done"
+                : order.current
+                  ? "failed"
+                  : "stopped",
             got,
-            fault,
+            fault: early ? "Dừng sớm, giữ kết quả tốt nhất đã có." : fault,
           });
+        }
         setPhase("rest");
       },
       phase === "end" ? 80 : on ? 1500 : 0,
@@ -199,7 +223,7 @@ export function useQueue(p: {
           await inspect(entry.text);
           return entry;
         } catch (e) {
-          if (cut(e)) return entry; // it is read again when its turn comes
+          if (away(e)) return entry; // it is read again when its turn comes
           return { ...entry, state: "failed", fault: errorText(e) };
         }
       }),

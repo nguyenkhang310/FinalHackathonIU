@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
+  away,
   errorText,
   keepLocks,
   level,
@@ -109,6 +110,22 @@ const covered = (d: Doc | undefined, source: Source | undefined) => {
   const share = ((d.told.efficiency / 100) * W) / (W - top - bottom);
   return share >= 0.2 && share <= 1 ? share : null;
 };
+/** What the server said of a layout that nobody has touched since. It went through the
+ * same check before it was sent, so it holds while the server is away. */
+const vouched = (d: Doc, key: string): Report | null =>
+  d.told &&
+  !d.past.length &&
+  JSON.stringify(d.rules) === key &&
+  d.told.markers.length === d.markers.length
+    ? {
+        errors: [],
+        metrics: d.told,
+        markers: d.told.markers.map((m) => ({
+          ...{ marker_id: m.marker_id, ratio: m.ratio, length: m.length },
+          ...{ efficiency: m.efficiency, bad: [], missing: [], errors: [] },
+        })),
+      }
+    : null;
 const metricsOf = (d: Doc | undefined) =>
   d ? (d.checked ? (d.report?.metrics ?? null) : d.told) : null;
 const bestOf = (docs: Doc[]) =>
@@ -164,6 +181,7 @@ type Shelf = {
   job: Job | null;
   error: string;
 };
+export type Kept = Record<Mode, Shelf>;
 const bare: Shelf = {
   ...{ docs: [], index: 0, at: 0, note: "", job: null, error: "" },
 };
@@ -262,7 +280,8 @@ export function useDesk(
   useEffect(() => {
     if (!waiting || !source) return;
     let gone = false;
-    const { id, markers } = waiting;
+    const { id, markers } = waiting,
+      known = vouched(waiting, key);
     const run = async () => {
       try {
         const report = await api<Report>("check", {
@@ -277,6 +296,11 @@ export function useDesk(
         if (!gone) change(id, { report, checked: { markers, settings: key } });
       } catch (e) {
         if (gone) return;
+        if (known && away(e))
+          return change(id, {
+            report: known,
+            checked: { markers, settings: key },
+          });
         notify(errorText(e));
         await sleep(3000);
         if (!gone)
@@ -365,6 +389,7 @@ export function useDesk(
     [change, edit, put],
   );
 
+  const quit = useRef(false);
   /** Follow a job until it ends. A newer job of the same mode makes this one silent. */
   const follow = useCallback(
     async (
@@ -377,11 +402,36 @@ export function useDesk(
       const mine = turn.current[to];
       let rev = 0,
         fails = 0;
+      // The best whole plans so far. The machines may go away at any moment, when their
+      // credit is used up for one, and these are the result then.
+      let spare: Job["result"] = null,
+        have = 0,
+        asking = false,
+        heard = 0,
+        since = 0,
+        spent = 0,
+        long = 0;
+      const keep = async (aside: number) => {
+        if (asking || aside <= have) return;
+        asking = true;
+        try {
+          spare = await api<Job["result"]>(`jobs/${id}/kept`);
+          have = aside;
+        } catch {
+          // The next better plan is asked for again.
+        }
+        asking = false;
+      };
       while (mine === turn.current[to]) {
         try {
           const next = await api<Partial<Job>>(`jobs/${id}?rev=${rev}`);
           if (mine !== turn.current[to]) return null;
           fails = 0;
+          heard = Date.now();
+          spent = next.elapsed ?? spent;
+          long = next.seconds ?? long;
+          if (next.status === "running") void keep(next.aside ?? have);
+          if (quit.current) void api(`jobs/${id}/stop`, {}).catch(() => {});
           rev = next.rev ?? rev;
           put(({ job }) => ({ job: { ...(job ?? ({} as Job)), ...next } }), to);
           if (next.status !== "queued" && next.status !== "running") {
@@ -399,7 +449,24 @@ export function useDesk(
           }
         } catch (e) {
           if (mine !== turn.current[to]) return null;
-          if (e instanceof ApiError && e.status === 404) {
+          if (!fails) since = Date.now();
+          const said = e instanceof ApiError,
+            down = (Date.now() - since) / 1000,
+            lost = said && e.status === 404 && down > 6;
+          // The network of this computer may be the one that is down. Then the job still
+          // runs, and its own end is worth waiting for.
+          const ended = (Date.now() - heard) / 1000 > long - spent + 30,
+            over = quit.current || (down > 15 && (said || ended));
+          if (spare && (lost || over)) {
+            const last: Job = {
+              ...{ ...asked("plan", input.name, long), id },
+              ...{ status: "stopped", elapsed: spent, result: spare },
+            };
+            put(({ job }) => ({ job: { ...job, ...last }, error: "" }), to);
+            finish(last, input, wish, from, to);
+            return last;
+          }
+          if (lost) {
             const error =
               "Máy chủ vừa khởi động lại nên lượt tính đã mất. Hãy tính lại.";
             put(
@@ -411,7 +478,7 @@ export function useDesk(
             );
             return null;
           }
-          if (++fails === 3)
+          if (++fails === 3 && !(spare && said))
             put({ error: errorText(e) + " Đang thử kết nối lại…" }, to);
         }
         await sleep(fails ? 1500 : 350);
@@ -426,7 +493,9 @@ export function useDesk(
   }, [kind, working.length, shelves]);
   // Nobody waits for a job to stop once none is left.
   useEffect(() => {
-    if (!working.length) setStopping(false);
+    if (working.length) return;
+    setStopping(false);
+    quit.current = false;
   }, [working.length]);
 
   const launch = useCallback(
@@ -549,6 +618,8 @@ export function useDesk(
     try {
       await Promise.all(list.map((id) => api(`jobs/${id}/stop`, {})));
     } catch (e) {
+      // `follow` stops them as soon as there is an answer, or takes what is there.
+      if (away(e)) return void (quit.current = true);
       notify(errorText(e));
       setStopping(false);
     }
@@ -579,6 +650,12 @@ export function useDesk(
     },
     [finish, follow, put],
   );
+
+  /** All results as they are, to show them again without the server. */
+  const restore = useCallback((all: Kept) => {
+    for (const m of MODES) turn.current[m]++;
+    setShelves(all);
+  }, []);
 
   const marker = doc?.markers[Math.min(at, doc.markers.length - 1)];
   // While a job runs, show the best layout found so far.
@@ -643,6 +720,8 @@ export function useDesk(
     stop,
     clear,
     open,
+    results: shelves as Kept,
+    restore,
   };
 }
 export type Desk = ReturnType<typeof useDesk>;

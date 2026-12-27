@@ -502,3 +502,39 @@ def test_the_three_modes_of_a_group_wait_for_each_other(web):
     alone = ask("free").json()["id"]
     assert {wait(web[0], k)["status"] for k in (other, again)} == {"stopped"}
     assert wait(web[0], alone)["status"] == "done"
+
+
+def test_plans_are_put_aside_and_outlive_the_machine(web, monkeypatch):
+    """A machine that goes away in the middle leaves its best plans, not an error."""
+    a, b = web
+    real = jobs.planned
+
+    def dies(data, settings, seconds, tell, cancel, done):
+        real(data, settings, seconds, tell, cancel, done)
+        time.sleep(1)
+        raise RuntimeError("hết tín dụng")
+
+    monkeypatch.setattr(jobs, "planned", dies)
+    monkeypatch.setattr(jobs, "FIRST", 2)
+    monkeypatch.setattr(jobs, "AGAIN", 0.5)
+    body = dict(kind="plan", name="don.json", data=DATA, seconds=4)
+    key = a.post("/api/jobs", json=body).json()["id"]
+    end, kept = time.time() + 30, None
+    while time.time() < end and not kept:
+        job = a.get(f"/api/jobs/{key}?rev=0").json()
+        assert "kept" not in job  # large, so it is only sent when asked for
+        if job.get("aside"):
+            kept = a.get(f"/api/jobs/{key}/kept").json()
+            assert b.get(f"/api/jobs/{key}/kept").status_code == 404
+        time.sleep(0.05)
+    job = wait(a, key)
+    assert (job["status"], job["error"]) == ("stopped", "")
+    for p in [*kept["plans"], *job["result"]["plans"]]:
+        assert not validate(load(DATA), p["result"], "free")
+        assert p["metrics"]["fabric"] > 0 and p["suggested"]["max_sets"]
+    assert a.get(f"/api/jobs/{key}/kept").status_code in (404, 422)
+
+    # Nothing was put aside yet: then it is said that there is no result.
+    monkeypatch.setattr(jobs, "FIRST", 60)
+    job = wait(a, a.post("/api/jobs", json=body).json()["id"])
+    assert job["status"] == "failed" and job["error"] and not job["result"]

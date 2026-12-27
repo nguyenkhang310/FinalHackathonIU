@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  away,
   area,
   AUTO,
   bare,
@@ -935,11 +936,14 @@ export function Verify({
   settings,
   markers,
   whole,
+  known,
 }: {
   source: Source;
   settings: Settings;
   markers: Marker[] | null;
   whole: boolean;
+  /** What the check said of these markers when they were laid. */
+  known: Report | null;
 }) {
   const [file, setFile] = useState<{ name: string; text: string }>(),
     [report, setReport] = useState<Report>(),
@@ -966,7 +970,9 @@ export function Verify({
       });
       if (mine === turn.current) setReport(next);
     } catch (e) {
-      if (mine === turn.current) setMessage(errorText(e));
+      if (mine !== turn.current) return;
+      if (!open && known && away(e)) setReport(known);
+      else setMessage(errorText(e));
     } finally {
       if (mine === turn.current) setBusy(false);
     }
