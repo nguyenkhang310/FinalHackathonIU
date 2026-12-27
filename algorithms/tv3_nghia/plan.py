@@ -397,12 +397,9 @@ def make_plans(
     end = begin + seconds - last
     work, close = (1 - GO_ON) * (seconds - last) * lanes, end - GO_ON * seconds
     each = max(SHORT, LONG * math.sqrt(work / ALL))  # core seconds for a hundred pieces
-    # With many sizes the ratios belong to whole plans of core.plan. Guesses that differ
-    # pull those apart, and three whole plans take too long.
-    if len(data["order"]) <= SIZES:
-        points = ratio_model.guess(data, pool.kits, mode, each)
-        if points is not None:
-            pool.hint(points)
+    points = ratio_model.guess(data, pool.kits, mode, each)
+    if points is not None:
+        pool.hint(points)
 
     def nest(i, budget, workers=1, start=None, ready=None, elsewhere=False):
         with lock:
