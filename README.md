@@ -4,6 +4,14 @@ Bài dự thi Vòng Chung kết IT Hackathon 2026, Trường Đại học Quốc
 
 > **Trạng thái:** nhánh `master` là bản chính thức. Nhóm viết bốn thuật toán song song, đo rồi chọn [TV3](algorithms/tv3_nghia/README.md). Kết quả so sánh nằm trong [algorithms/README.md](algorithms/README.md). Web và app chạy trọn luồng của đề.
 
+## Điểm hiện tại: 89,50%
+
+| Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | **Chung** |
+|---:|---:|---:|---:|
+| 87,82% | 90,03% | 90,65% | **89,50%** |
+
+Hiệu suất cả đơn hàng, trung bình 11 tệp × 3 chế độ, để trống giới hạn, mỗi tệp trong 10 phút trên Modal, đo ngày 27/12/2026. Bảng từng tệp, điều kiện đo và cách tự kiểm tra ở **[docs/DIEM.md](docs/DIEM.md)**.
+
 ## Phần kế thừa và phần làm mới
 
 - **Commit đầu tiên** (`4c4defe`) là mã Vòng loại của nhóm, viết trước ngày 26/12/2026: bộ giải SeamNest, API, web, kiểm thử, mô hình, và hai bộ giải khóa góc trong [baseline/](baseline/README.md). Bộ giải Vòng loại (`engine/`, `models/`) đã bỏ, xem lại ở commit đầu.
@@ -51,11 +59,11 @@ npm run test:ui                                           # thử cả luồng t
 
 ```sh
 npm ci && npm run data && npm run app && npm run build    # cần có trước khi đưa lên
-modal deploy tools/modal/web.py                           # in ra địa chỉ web
+MORE=64 modal deploy tools/modal/web.py                   # in ra địa chỉ web, mức 89,50%
 python tools/modal/do_web.py https://<địa chỉ web>        # đo 33 ô ngay trên trang đó
 ```
 
-Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 32 nhân, dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
+Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 32 nhân. `MORE=64` thêm máy phụ 64 nhân cho hai chế độ Mỗi bộ 1 chiều và Tự do. Mọi máy dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
 
 ## App cho tổ cắt
 
@@ -90,6 +98,7 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `web/src/show/` | Cảnh 3D (three.js), dùng chung cho web và app. Hình quần áo dựng từ đường bao chi tiết trong tệp, không theo tên tệp. Tệp không nhận ra dáng thì ghép thành bảng rập phẳng |
 | `mobile/` | App cho tổ cắt (Expo), chạy trên iOS, Android và trình duyệt |
 | `tests/` | Kiểm thử `core/` và API bằng pytest, cả luồng web bằng Playwright (`browser.py`) |
+| `docs/DIEM.md` | Điểm hiện tại, từng tệp, điều kiện đo |
 | `docs/PHAN-CONG.md` | Mốc thời gian, chia việc, đối chiếu yêu cầu của đề |
 | `AGENTS.md` | Luật của bài và quy ước làm việc |
 

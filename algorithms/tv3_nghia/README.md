@@ -38,6 +38,8 @@ Khóa ngẫu nhiên một phần sơ đồ rồi giác lại 8 giây, 1 nhân, 1
 
 ### Khi máy có nhiều nhân
 
+Đủ 33 ô, bản hiện tại đạt **89,50%**, xem [docs/DIEM.md](../../docs/DIEM.md). Bảng dưới là phép so trên chín ô lúc chọn cách làm.
+
 Một sơ đồ gần như không nhanh thêm khi có hơn 8 tiến trình, còn nhiều sơ đồ giác cạnh nhau thì dùng hết 32 nhân. Chín trong 33 ô, đo trên Modal, để trống giới hạn, mọi phương án hợp lệ:
 
 | Cách lập kế hoạch | Máy | Thời gian | Chín ô |
