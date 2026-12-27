@@ -560,7 +560,9 @@ def cloth(browser, url):
         menu(page, "Căn vải")
         photo(page, flat)
         # The AI model reads the picture too, which takes seconds on a busy machine.
-        expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible(timeout=SOLVE)
+        expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible(
+            timeout=SOLVE
+        )
         # One for each size on the marker, one for wrong pieces, one for spoilt pieces
         # and one for the frame.
         assert page.locator(".laid path").count() in (4, 5)
@@ -584,7 +586,9 @@ def cloth(browser, url):
         menu(page, "Căn vải")
         photo(page, flat)
         # The AI model reads the picture too, which takes seconds on a busy machine.
-        expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible(timeout=SOLVE)
+        expect(page.get_by_text("Sơ đồ nằm trọn trên vải.")).to_be_visible(
+            timeout=SOLVE
+        )
         photo(page, moved)
         expect(page.get_by_text("Góc xoay")).to_be_visible(timeout=SOLVE)
         again = page.get_by_role("button", name=re.compile("Giác lại trên khổ"))
