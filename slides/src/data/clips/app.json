@@ -1,0 +1,21 @@
+{
+ "width": 640,
+ "height": 1300,
+ "duration": 28.13,
+ "cut": 3.7,
+ "sound": false,
+ "marks": [
+  {
+   "at": 0,
+   "look": []
+  },
+  {
+   "at": 6.0,
+   "look": []
+  },
+  {
+   "at": 20.25,
+   "look": []
+  }
+ ]
+}

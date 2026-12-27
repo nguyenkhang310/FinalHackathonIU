@@ -1,0 +1,9 @@
+node_modules
+dist
+.check
+__pycache__
+.vercel
+# Tọa độ rập của Ban Tổ chức, không đưa vào repo công khai.
+/src/data/vai.json
+/src/data/tach.json
+/src/data/vungcam.json
