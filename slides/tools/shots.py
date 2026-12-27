@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import os
 import re
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -16,7 +17,7 @@ from playwright.async_api import async_playwright
 HERE = Path(__file__).resolve().parent.parent
 URL = os.environ.get("SLIDES", "http://localhost:5180")
 IDS = re.findall(r'^    id: "([^"]+)", group', (HERE / "src/content.ts").read_text("utf-8"), re.M)
-GPU = ["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"]
+GPU = ["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", f"--use-angle={'metal' if sys.platform == 'darwin' else 'd3d11'}", "--ignore-gpu-blocklist"]
 # Lúc hình của trang trông đầy đủ nhất, tính bằng giây sau khi mở.
 MOMENT = {"bia": 7, "co-so-ly-thuyet": 14, "hanh-trinh": 19, "ba-con-so": 7, "tach-chong": 12, "chia-don": 10, "nhieu-nhan": 9, "demo-thuat-toan": 9, "demo-3d": 14, "demo-chuc-nang": 9, "demo-app": 11, "ket": 6}
 

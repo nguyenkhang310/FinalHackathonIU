@@ -1,6 +1,7 @@
 /** Cơ sở lý thuyết: sơ đồ khối 3D tự chạy bên trái, tấm vải 3D bên phải làm đúng việc của khối đang sáng. */
 import { enterSide } from "../kit.ts";
 import { arrive, lines } from "../motion.ts";
+import { pace } from "../pace.ts";
 import { FRAMES, createCloth, type State } from "../theory/cloth3d.ts";
 import { createFlow, type Beat } from "../theory/flow3d.ts";
 import { NODES, TOUR } from "../theory/nodes.ts";
@@ -35,7 +36,7 @@ export const theory: Build = (s) => {
     <div class="th-flow" data-hold></div><div class="th-cloth" data-hold></div>
     <div class="th-now"><p class="th-no"></p><h2></h2><p class="th-hint"></p></div>
     <dl class="th-num"><div><dt>Hiệu suất</dt><dd class="eff">0</dd></div><div><dt>Dài</dt><dd class="len">0</dd></div></dl>
-    <p class="th-cap">Tệp Z80252, 8 bộ, 1 nhân. Các bản sơ đồ lấy từ một lượt chạy thật 49 giây.</p>
+    <p class="th-cap">Tệp Z80252, 8 bộ, 1 nhân, ghi từ một lượt chạy thật.</p>
     <button class="th-play" aria-label="Dừng sơ đồ" title="Dừng hoặc chạy (K)">${icon("pause", 26)}</button></section>`);
   const left = $(node, ".th-flow"), right = $(node, ".th-cloth"), name = $(node, "h2"), no = $(node, ".th-no"), hint = $(node, ".th-hint"), eff = $(node, ".eff"), len = $(node, ".len"), play = $<HTMLButtonElement>(node, ".th-play");
   const flow = createFlow(left), cloth = createCloth(right);
@@ -49,9 +50,10 @@ export const theory: Build = (s) => {
   const fit = () => { const k = node.getBoundingClientRect().width / 1920 || 1; flow?.resize(left.clientWidth, left.clientHeight, k); cloth?.resize(right.clientWidth, right.clientHeight, k); };
   const sign = () => { play.innerHTML = icon(flow?.playing ? "pause" : "play", 26); play.setAttribute("aria-label", flow?.playing ? "Dừng sơ đồ" : "Chạy sơ đồ"); };
   const toggle = () => { if (flow) { flow.playing = !flow.playing; sign(); } }; play.onclick = toggle;
-  let ready = false;
+  let ready = false; pace.on(() => { if (node.classList.contains("on")) fit(); });
   return {
     el: node,
+    async warm() { fit(); await flow?.warm(); await cloth?.warm(); },
     enter(tl, { done }) {
       enterSide(tl, node); arrive(tl, [left, right], 0.05, { y: 40 }); arrive(tl, node.querySelectorAll(".th-now, .th-num, .th-cap, .th-play"), 0.3, { y: 30 });
       if (!ready) { ready = true; addEventListener("resize", () => { if (node.classList.contains("on")) fit(); }); } fit();

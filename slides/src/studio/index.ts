@@ -7,6 +7,7 @@
 import gsap from "gsap";
 import { DirectionalLight, Group, PerspectiveCamera, PMREMGenerator, Scene, SRGBColorSpace, ACESFilmicToneMapping, WebGLRenderer } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { pace } from "../pace.ts";
 import { STAGE, clamp, still } from "../ui.ts";
 import { createLaptop } from "./laptop.ts";
 import { createPhone } from "./phone.ts";
@@ -34,15 +35,21 @@ function build(host: HTMLElement) {
   const key = new DirectionalLight("#ffffff", 2.4); key.position.set(-5, 9, 12); scene.add(key);
   const warm = new DirectionalLight("#ffcf8a", 1.3); warm.position.set(9, 3, 7); scene.add(warm);
 
-  const laptop = createLaptop(), phone = createPhone(), spools = createSpools();
+  const laptop = createLaptop(), phone = createPhone(renderer), spools = createSpools();
   const groups: Record<PropName, Group> = { laptop: laptop.group, phone: phone.group, spools: spools.group };
   const pose = {} as Record<PropName, Pose>, seen = {} as Record<PropName, boolean>, since = {} as Record<PropName, number>;
   for (const k of Object.keys(groups) as PropName[]) { pose[k] = { ...REST, ...HIDE[k] }; seen[k] = false; since[k] = -1; const g = groups[k]; g.rotation.order = "YXZ"; scene.add(g); }
   renderer.autoClear = false; renderer.debug.checkShaderErrors = false;
   // Dịch chương trình đồ họa ở nền để chữ của trang đầu không bị đứng. Vật nào được gọi trước lúc xong thì xếp hàng chờ.
   let hot = false; const queue: (() => void)[] = [];
-  const start = () => { if (hot) return; hot = true; for (const f of queue.splice(0)) f(); };
-  renderer.compileAsync(scene, camera).then(start, start);
+  const start = () => {
+    if (hot) return;
+    // Vẽ thử từng vật một lần để hình khối và ảnh dán lên card đồ họa ngay lúc này, không phải lúc vật đang lượn vào.
+    for (const n of LAYERS) groups[n].visible = false;
+    for (const n of LAYERS) { groups[n].visible = true; renderer!.render(scene, camera); groups[n].visible = false; }
+    renderer!.clear(); hot = true; for (const f of queue.splice(0)) f();
+  };
+  const ready = renderer.compileAsync(scene, camera).then(start, start);
 
   const hand = { x: 0, y: 0, tx: 0, ty: 0 }, live = { t: 0 };
   let dirty = true, before = 0, mark = "", clear = 0;
@@ -74,8 +81,8 @@ function build(host: HTMLElement) {
   gsap.ticker.add(tick);
 
   const api = {
-    canvas, laptop, phone, spools, live, pose,
-    resize(k: number) { renderer!.setPixelRatio(1); const z = clamp(k * devicePixelRatio, 0.5, 1.34); renderer!.setSize(Math.round(STAGE.w * z), Math.round(STAGE.h * z), false); dirty = true; },
+    canvas, laptop, phone, spools, live, pose, ready,
+    resize(k: number) { renderer!.setPixelRatio(1); const z = clamp(k * devicePixelRatio, 0.5, 1.34) * pace.k; renderer!.setSize(Math.round(STAGE.w * z), Math.round(STAGE.h * z), false); dirty = true; },
     /** Đưa một vật tới tư thế mới. Số nào không nhắc tới thì về mặc định. */
     to(name: PropName, to: Partial<Pose>, duration = 1.5, ease = "expo.inOut"): void {
       if (!hot) return void queue.push(() => api.to(name, to, duration, ease));
@@ -97,7 +104,7 @@ function build(host: HTMLElement) {
     show(screen: Screen, pic: Pic, box?: Box, duration = 0.6) { if (screen.show(pic, box)) gsap.fromTo(screen.u.k, { value: 0 }, { value: 1, duration: still() ? 0.01 : duration, ease: "power1.inOut", overwrite: true }); else if (box) screen.look(box); dirty = true; },
     point(x: number, y: number) { hand.tx = clamp(x / STAGE.w) - 0.5; hand.ty = clamp(y / STAGE.h) - 0.5; },
     draw() { dirty = true; },
-    dispose() { gsap.ticker.remove(tick); for (const p of Object.values(pose)) gsap.killTweensOf(p); for (const s of screens) { gsap.killTweensOf(s.u.k); s.forget(); } renderer!.dispose(); renderer!.forceContextLoss(); canvas.remove(); },
+    dispose() { gsap.ticker.remove(tick); for (const p of Object.values(pose)) gsap.killTweensOf(p); for (const s of screens) { gsap.killTweensOf(s.u.k); s.forget(); } phone.dispose(); renderer!.dispose(); renderer!.forceContextLoss(); canvas.remove(); },
   };
   return api;
 }

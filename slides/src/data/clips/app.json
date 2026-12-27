@@ -1,8 +1,7 @@
 {
- "width": 640,
+ "width": 600,
  "height": 1300,
- "duration": 28.13,
- "cut": 3.7,
+ "duration": 26.4,
  "sound": false,
  "marks": [
   {
@@ -10,11 +9,15 @@
    "look": []
   },
   {
-   "at": 6.0,
+   "at": 3.2,
    "look": []
   },
   {
-   "at": 20.25,
+   "at": 7.9,
+   "look": []
+  },
+  {
+   "at": 16.9,
    "look": []
   }
  ]

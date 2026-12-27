@@ -39,3 +39,5 @@ const ICON: Record<string, string> = {
 };
 export const icon = (name: keyof typeof ICON | string, size = 24) =>
   `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[name] ?? ""}"/></svg>`;
+/** Cất màn chờ của lúc mở bài (nằm sẵn trong index.html để hiện ngay khi trang vừa tải). */
+export const closeBoot = () => { const b = document.getElementById("boot"); if (!b) return; b.classList.add("off"); setTimeout(() => b.remove(), 450); };

@@ -3,7 +3,8 @@ import gsap from "gsap";
 import { DECK, GROUPS, SLIDES, flat, numberOf } from "./content.ts";
 import { openNotes, share } from "./notes.ts";
 import { BUILD } from "./slides/index.ts";
-import { $, $$, STAGE, clamp, esc, icon, still, url } from "./ui.ts";
+import { $, $$, STAGE, clamp, closeBoot, esc, icon, still, url } from "./ui.ts";
+import { pace } from "./pace.ts";
 import type { View } from "./view.ts";
 import { createBackdrop } from "./backdrop.ts";
 import { mountStudio } from "./studio/index.ts";
@@ -101,7 +102,7 @@ export function createStage(app: HTMLElement, toRead: () => void) {
     }
     const first = now === 0; now = n;
     // Cất vật 3D của trang trước rồi mới cho trang này vào, để hai trang không chồng lên nhau.
-    const wait = studio?.only(view.uses ?? []) ?? 0; turn?.kill(); ended = false; watch();
+    const wait = studio?.only(view.uses ?? []) ?? 0; pace.hold(); turn?.kill(); ended = false; watch();
     const node = view.el;
     node.inert = false; node.classList.add("on"); node.style.visibility = "visible"; gsap.killTweensOf(node);
     app.dataset.ground = stage.dataset.ground = s.ground; stage.dataset.kind = s.kind; gsap.delayedCall(quick ? 0 : wait, () => { if (now === n) stage.dataset.room = s.kind; }); stage.classList.toggle("dark", s.ground === "night" || s.ground === "denim"); stage.classList.toggle("calm", first); stage.classList.remove("wide"); backdrop.show(n);
@@ -115,15 +116,23 @@ export function createStage(app: HTMLElement, toRead: () => void) {
     $$(overview, "li a").forEach((a) => (a.getAttribute("href") === `#slides/${n}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     if (!first) main.focus({ preventScroll: true });
     share(n);
-    // Dựng sẵn trang kế bên khi máy rảnh.
+    // Dựng sẵn trang kế bên khi máy rảnh, rồi tải trước video của trang sau.
     const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
     setTimeout(() => idle(() => { if (now === n) { build(n + 1); build(n - 1); } }), 900);
+    setTimeout(() => { if (now === n) views.get(n + 1)?.prime?.(); }, 2600);
+  };
+  /** Màn chờ lúc mở bài: dựng mọi trang và vẽ thử mọi lớp 3D một lần. Máy yếu thì chờ tối đa 8 giây rồi vẫn mở. */
+  const warm = async () => {
+    await studio?.ready;
+    for (let n = 1; n <= TOTAL && !off.signal.aborted; n++) { await build(n)?.warm?.(); await new Promise((r) => setTimeout(r)); }
   };
 
   /* ---------- địa chỉ ---------- */
   const read = () => { const m = /^#slides\/(-?\d+)$/.exec(location.hash); return m ? clamp(Number(m[1]), 1, TOTAL) : 1; };
   const go = (n: number) => { const to = clamp(n, 1, TOTAL); if (to !== now) location.hash = `slides/${to}`; };
+  let open = false;
   const sync = () => {
+    if (!open) return;
     const n = read();
     if (location.hash !== `#slides/${n}`) history.replaceState(null, "", `#slides/${n}`);
     if (overview.open) overview.close();
@@ -194,7 +203,8 @@ export function createStage(app: HTMLElement, toRead: () => void) {
   document.addEventListener("fullscreenchange", onFull, o); app.addEventListener("click", onClick, o); black.addEventListener("click", () => setBlack(false), o);
   document.addEventListener("visibilitychange", () => (document.hidden ? gsap.globalTimeline.pause() : gsap.globalTimeline.resume()), o);
   overview.addEventListener("close", () => main.focus({ preventScroll: true }), o);
-  fit(); sync(); setAuto(auto, false); wake(); addEventListener("load", fit, o);
-  return { go, dispose: () => { off.abort(); timeline?.kill(); turn?.kill(); guard?.kill(); views.get(now)?.leave?.(); studio?.dispose(); app.innerHTML = ""; }, numberOf };
+  fit(); setAuto(auto, false); addEventListener("load", fit, o); const unpace = pace.on(fit);
+  Promise.race([warm(), new Promise((r) => setTimeout(r, 8000))]).catch(() => {}).then(() => { if (off.signal.aborted) return; open = true; closeBoot(); sync(); watch(); wake(); });
+  return { go, dispose: () => { off.abort(); unpace(); timeline?.kill(); turn?.kill(); guard?.kill(); views.get(now)?.leave?.(); studio?.dispose(); app.innerHTML = ""; }, numberOf };
 }
 export type StageApi = ReturnType<typeof createStage>;

@@ -8,8 +8,8 @@ import type { Box } from "../studio/screen.ts";
 import { $, clamp, el, esc, icon, still, url } from "../ui.ts";
 import type { Build, View } from "../view.ts";
 
-/** Video chiếu nhanh hơn thật một chút để cả bài gọn trong 5 phút thuyết trình. */
-export const SPEED = 1.25;
+/** Phim quay 60 hình mỗi giây nên phải chiếu đúng tốc độ: chiếu nhanh 1,25 lần thì màn hình 60 Hz bỏ khung không đều, nhìn giật. */
+export const SPEED = 1;
 export type Clip = { width: number; height: number; duration: number; sound: boolean; marks: { at: number; look: { at: number; box: number[] }[] }[] };
 const FILES = import.meta.glob<Clip>("../data/clips/*.json", { eager: true, import: "default" });
 export const clipOf = (name: string) => FILES[`../data/clips/${name}.json`];
@@ -84,6 +84,7 @@ export function film(s: Slide): View {
       if (!quick) tl.call(start, [], 0.35);
     },
     leave() { on = false; video.pause(); setTimeout(() => { if (!on) { video.preload = "none"; video.load(); } }, 400); if (!video.muted) mute(); gsap.ticker.remove(tick); stage()?.classList.remove("wide"); wide = false; },
+    prime: () => { if (!still()) fetchIt(); },
     held: () => wide || (!still() && ready && video.paused),
     key(k: string) {
       if (k === "k") toggle(); else if (k === "z") grow(); else if (k === "m" && sound) mute(); else if (k === "Escape" && wide) grow(false); else return run.key(k);

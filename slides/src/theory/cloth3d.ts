@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import raw from "../data/vai.json";
 import { SIZE, denim } from "../cloth.ts";
+import { pace } from "../pace.ts";
 import { clamp, still } from "../ui.ts";
 
 type Raw = { W: number; types: { id: string; size: string; v: number[][] }[]; frames: { t: number; len: number; eff: number; p: number[][] }[] };
@@ -80,9 +81,12 @@ export function createCloth(host: HTMLElement) {
   };
   const tick = () => { if (!on) return; frame = requestAnimationFrame(tick); if (goal.distanceTo(sway) > 0.002) { sway.lerp(goal, 0.06); dirty = true; } if (dirty) draw(); };
   host.addEventListener("pointermove", (e) => { if (still() || e.pointerType === "touch") return; const r = host.getBoundingClientRect(); goal.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); }); host.addEventListener("pointerleave", () => goal.set(0, 0));
+  let sized = "";
   return {
+    /** Dịch chương trình đồ họa và vẽ thử một lần lúc mở bài, để khi sang trang không bị đứng hình. */
+    async warm() { await gl.compileAsync(scene, camera).catch(() => {}); draw(); },
     set(s: Partial<State>) { state = { ...CALM, ...s }; dirty = true; }, get length() { return lengthNow(); },
-    resize(w: number, h: number, k: number) { gl.setPixelRatio(Math.min(2, Math.max(0.6, k * devicePixelRatio))); gl.setSize(w, h, false); aspect = camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); },
+    resize(w: number, h: number, k: number) { const z = Math.min(2, Math.max(0.6, k * devicePixelRatio)) * pace.k, now = `${w},${h},${z}`; if (now === sized) return; sized = now; gl.setPixelRatio(z); gl.setSize(w, h, false); aspect = camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); },
     start() { on = true; dirty = true; cancelAnimationFrame(frame); frame = requestAnimationFrame(tick); }, stop() { on = false; cancelAnimationFrame(frame); },
   };
 }

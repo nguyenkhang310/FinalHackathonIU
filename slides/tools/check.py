@@ -512,7 +512,7 @@ async def main():
     start = time.time()
     jobs = [f for k in (sys.argv[1:] or PARTS) for f in PARTS[k]]
     async with async_playwright() as pw:
-        b = await pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"])
+        b = await pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", f"--use-angle={'metal' if sys.platform == 'darwin' else 'd3d11'}", "--ignore-gpu-blocklist"])
         gate = asyncio.Semaphore(int(os.environ.get("CUNG_LUC", "3")))  # mở nhiều cửa sổ 3D cùng lúc thì hình chạy chậm, kết quả sai
 
         async def run(f):

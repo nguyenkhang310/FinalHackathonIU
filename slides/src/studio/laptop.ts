@@ -17,7 +17,7 @@ const ROWS: [string, number][][] = [
 ];
 
 export function createLaptop() {
-  const group = new Group(), alu = new MeshStandardMaterial({ color: "#d9dbe0", metalness: 0.92, roughness: 0.34 }), dark = new MeshStandardMaterial({ color: "#0c0d11", metalness: 0.3, roughness: 0.55 });
+  const group = new Group(), alu = new MeshStandardMaterial({ color: "#d9dbe0", metalness: 0.92, roughness: 0.34 }), dark = new MeshStandardMaterial({ color: "#0c0d11", metalness: 0.3, roughness: 0.55, envMapIntensity: 0.3 });
   const add = (mesh: Mesh, host: Group = group) => { host.add(mesh); return mesh; };
 
   const base = add(new Mesh(slab(W, D, 0.5, 0.24, 0.05), alu)); base.rotation.x = -Math.PI / 2;
@@ -47,7 +47,7 @@ export function createLaptop() {
   /* nắp máy */
   const lid = new Group(); lid.position.set(0, 0.02, -D / 2 + 0.05); lid.rotation.x = -(OPEN - Math.PI / 2); group.add(lid);
   const shell = add(new Mesh(slab(W, LID, 0.42, 0.13, 0.04), alu), lid); shell.position.set(0, LID / 2 + 0.05, 0);
-  const glass = add(new Mesh(plate(W - 0.09, LID - 0.09, 0.38), dark), lid); glass.position.set(0, LID / 2 + 0.05, 0.003);
+  const glass = add(new Mesh(plate(W - 0.09, LID - 0.09, 0.38), new MeshBasicMaterial({ color: "#0b0c10", toneMapped: false })), lid); glass.position.set(0, LID / 2 + 0.05, 0.003);
   const eye = add(new Mesh(plate(0.09, 0.09, 0.045), new MeshBasicMaterial({ color: "#23262f" })), lid); eye.position.set(0, LID - 0.1, 0.006);
   const screen = createScreen(plate(9.56, 5.975, 0.12)); screen.mesh.position.set(0, LID / 2 + 0.17, 0.008); lid.add(screen.mesh);
   const hinge = add(new Mesh(new CylinderGeometry(0.1, 0.1, 8.4, 20), dark)); hinge.rotation.z = Math.PI / 2; hinge.position.set(0, 0.0, -D / 2 + 0.06);

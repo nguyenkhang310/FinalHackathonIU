@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import io
 import os
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -16,7 +17,7 @@ from playwright.async_api import async_playwright
 
 HERE = Path(__file__).resolve().parent.parent
 URL = os.environ.get("SLIDES", "http://localhost:5180")
-GPU = ["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"]
+GPU = ["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-gpu", f"--use-angle={'metal' if sys.platform == 'darwin' else 'd3d11'}", "--ignore-gpu-blocklist"]
 
 async def main():
     ap = argparse.ArgumentParser()

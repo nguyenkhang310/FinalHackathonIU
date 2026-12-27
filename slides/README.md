@@ -4,7 +4,13 @@
 
 ## Chạy
 
-> Ba tệp `src/data/vai.json`, `tach.json` và `vungcam.json` không có trong repo vì chứa tọa độ rập của Ban Tổ chức. Thiếu chúng thì chưa dựng được, hỏi Nghĩa để lấy và chép vào `src/data/`.
+Ba tệp `src/data/vai.json`, `tach.json` và `vungcam.json` không có trong repo vì chứa tọa độ rập của Ban Tổ chức. Tạo chúng trên máy mình một lần, mất hơn một phút, chạy ở thư mục gốc của repo sau `npm run data`:
+
+```bash
+.venv/bin/python slides/tools/data.py data/final/Z80252.json
+```
+
+Rồi trong thư mục `slides/`:
 
 ```bash
 npm ci
@@ -13,7 +19,9 @@ npm run build     # kiểm tra kiểu rồi dựng vào dist/
 npm run preview   # http://localhost:4180, mở bản dist/
 ```
 
-Mở ra là bài tự chạy hết các trang trong khoảng 4 phút 45 giây rồi dừng ở trang cuối, vừa với giới hạn 5 phút thuyết trình. Thêm `?tay` vào địa chỉ để tự bấm: `/?tay#slides/1`. Vào thẳng một trang bằng `#slides/N`. Điện thoại cầm dọc sẽ mở chế độ đọc.
+Mở ra là bài tự chạy hết các trang trong khoảng 4 phút 50 giây rồi dừng ở trang cuối, vừa với giới hạn 5 phút thuyết trình. Thêm `?tay` vào địa chỉ để tự bấm: `/?tay#slides/1`. Vào thẳng một trang bằng `#slides/N`. Điện thoại cầm dọc sẽ mở chế độ đọc.
+
+Lúc mở, bài vẽ thử mọi cảnh 3D một lần sau màn chờ ngắn để khi sang trang không bị khựng. Máy yếu thì độ phân giải của cảnh 3D tự hạ (`src/pace.ts`), chữ không đổi. Trước giờ thuyết trình nên mở sẵn bài và bật toàn màn hình (F).
 
 ## Phím tắt
 
@@ -21,7 +29,7 @@ Mở ra là bài tự chạy hết các trang trong khoảng 4 phút 45 giây r�
 |---|---|
 | → ← Space PageDown PageUp, hoặc vuốt | Sang trang, lùi trang |
 | Home, End | Trang đầu, trang cuối |
-| 1 2 3 | Tới bước đó của trang |
+| 1 2 3 4 | Tới bước đó của trang |
 | K | Dừng hoặc chạy video, sơ đồ khối |
 | Z | Phóng to máy đang chiếu video |
 | P | Chạy lại hình của trang |
@@ -45,19 +53,15 @@ Chữ và số của mọi trang nằm ở `src/content.ts`. Mỗi trang có tr�
 
 Tệp trong `src/data/`:
 
-- `vai.json`, `tach.json`: vết ghi lại từ một lượt chạy thật của bộ giải với tệp Z80252, một nhân. Vị trí mảnh ở từng bản là số thật. Chuyển động giữa hai bản là vẽ minh họa.
+- `vai.json`, `tach.json`: vết ghi lại từ một lượt chạy thật của bộ giải với tệp Z80252, một nhân (`tools/data.py`). Lời ghi chú của trang 2 và trang 5 đọc số từ đây. Vị trí mảnh ở từng bản là số thật. Chuyển động giữa hai bản là vẽ minh họa.
 - `vungcam.json`: vùng cấm thật của hai mảnh trong tệp đó.
 - `tyle.json`: 125 tỷ lệ cỡ của tệp 44720, chế độ tự do, và bốn sơ đồ mà quy hoạch nguyên đã chọn.
 
-## Quay lại demo
+## Video demo
 
-Video trong `public/media/` cắt từ các đoạn quay sản phẩm thật bằng Playwright ngày 27/12/2026.
+Video trong `public/media/` cắt từ các đoạn quay sản phẩm thật ngày 27/12/2026: web quay bằng Playwright, app quay trên iPhone qua Expo Go. Phim 60 hình mỗi giây và chiếu đúng tốc độ (`SPEED` trong `src/slides/film.ts`), chiếu nhanh hơn thì màn hình 60 Hz bỏ khung không đều nên nhìn giật.
 
-1. Mở web SeamNest, quay các thao tác thành tệp `.webm` cỡ 1440×900. App quay ở cỡ màn hình điện thoại.
-2. Đặt tên tệp quay như trong `tools/films.json`, sửa đoạn cắt và mốc nếu thao tác dài ngắn khác đi.
-3. Chạy `python tools/cut.py <thư mục chứa .webm> [tên phim]`. Lệnh này cần ffmpeg. Nó ghi video, ảnh chờ và mốc thời gian.
-
-Đoạn máy đang giác được tua nhanh 60 lần. Khi chiếu, mọi video chạy nhanh 1,25 lần (`SPEED` trong `src/slides/film.ts`).
+Mỗi phim gồm `<tên>.mp4` cỡ 1728×1080 (app 600×1300), ảnh `<tên>.webp`, khung đầu `<tên>-dau.webp`, và mốc từng bước ở `src/data/clips/<tên>.json`. Quay lại bằng `python tools/cut.py <thư mục chứa .webm> [tên phim]` theo danh sách `tools/films.json` thì phải sửa đoạn cắt trong tệp đó trước, vì các phim hiện tại không cắt từ danh sách này. Đoạn máy đang giác được tua nhanh 30 lần, trên trang có ghi.
 
 ## Kiểm tra
 

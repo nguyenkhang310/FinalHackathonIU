@@ -38,11 +38,11 @@ export const EDGES: Edge[] = [
   down("data", "ratio"), down("ratio", "open"), down("open", "big"), down("big", "small"),
   { from: "data", to: "nfp", pts: [left("data"), [COLS[0], at("data").z], top("nfp")] }, { from: "nfp", to: "big", pts: [right("nfp"), left("big")] },
   { from: "small", to: "valid", pts: [right("small"), left("valid")] },
-  { ...down("valid", "keep"), label: { text: "Có", at: [COLS[2] + 0.42, at("valid").z - 1.08] } }, down("keep", "time"),
+  { ...down("valid", "keep"), label: { text: "Có", at: [COLS[2] + 0.86, at("valid").z - 0.74] } }, down("keep", "time"),
   { from: "time", to: "fork", pts: [right("time"), left("fork")], label: { text: "Còn", at: [(COLS[2] + COLS[3]) / 2, at("time").z - 0.3] } },
   down("fork", "shrink"), down("shrink", "lift"), down("lift", "weigh"),
   { from: "weigh", to: "valid", pts: [left("weigh"), [COLS[2], at("weigh").z], bottom("valid")] },
-  { ...down("time", "ilp"), label: { text: "Hết", at: [COLS[2] + 0.48, at("time").z - 1.08] } },
+  { ...down("time", "ilp"), label: { text: "Hết", at: [COLS[2] + 0.9, at("time").z - 0.74] } },
   { from: "ilp", to: "tail", pts: [right("ilp"), left("tail")] }, down("tail", "plans"), { from: "plans", to: "out", pts: [left("plans"), right("out")] },
 ];
 /** Khối nào sáng, giữ bao nhiêu giây. Số sau cùng là bản sơ đồ trên tấm vải khi khối xong việc. */

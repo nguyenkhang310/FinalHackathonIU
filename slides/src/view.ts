@@ -12,6 +12,10 @@ export type View = {
   /** Thêm chuyển động vào dòng thời gian, khung bài sẽ hủy nó nếu người xem bỏ đi giữa chừng. */
   enter: (tl: gsap.core.Timeline, how: How) => void;
   leave?: () => void;
+  /** Vẽ thử các lớp 3D của trang lúc mở bài, để lần đầu vào trang không bị khựng. */
+  warm?: () => Promise<void>;
+  /** Trang kế tiếp tải trước video của mình, để sang trang là chạy ngay. */
+  prime?: () => void;
   /** Phím riêng của trang. Trả về true khi đã dùng phím đó. */
   key?: (key: string) => boolean;
   /** Người xem đang giữ trang này lại, ví dụ đã dừng video. Khi đó bài không tự sang trang. */

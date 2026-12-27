@@ -1,6 +1,7 @@
 /** Sơ đồ khối 3D tự chạy. Mỗi khối như một miếng vải dày có đường chỉ may; chỉ cam chạy từ khối này sang khối kia. */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { pace } from "../pace.ts";
 import { still } from "../ui.ts";
 import { EDGES, GATE_D, HALF_D, HALF_W, MATE, NODES, ROW, TOUR, type Edge, type Node, type Pt, type Shape } from "./nodes.ts";
 
@@ -9,6 +10,12 @@ const HEIGHT = 0.5, PIPE = 0.26, TILT = THREE.MathUtils.degToRad(58), FONT = '"B
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 
 const corners = (kind: Shape, w: number, d: number): Pt[] => kind === "gate" ? [[0, d], [w, 0], [0, -d], [-w, 0]] : kind === "data" ? [[-w + 0.3, d], [w, d], [w - 0.3, -d], [-w, -d]] : [[-w, d], [w, d], [w, -d], [-w, -d]];
+/** Đường viền lùi vào trong đều một khoảng m ở mọi cạnh, để chỉ may luôn song song với mép khối. */
+function inset(kind: Shape, w: number, d: number, m: number): Pt[] {
+  const pts = corners(kind, w, d), n = pts.length, line = pts.map((p, i) => { const q = pts[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = (q[1] - p[1]) / l, ny = -(q[0] - p[0]) / l; return [nx, ny, nx * p[0] + ny * p[1] + m]; });
+  // Các đỉnh đi theo chiều kim đồng hồ nên pháp tuyến ở trên hướng vào trong; giao của hai cạnh kề là đỉnh mới.
+  return pts.map((_, i) => { const [a, b, c] = line[(i + n - 1) % n], [e, f, g] = line[i], k = a * f - e * b; return [(c * f - g * b) / k, (a * g - e * c) / k]; });
+}
 type Pen = { moveTo(x: number, y: number): void; lineTo(x: number, y: number): void; quadraticCurveTo(a: number, b: number, x: number, y: number): void };
 /** Đường viền bo góc, dùng cho cả khối 3D lẫn nét chỉ trên mặt. */
 function trace(pen: Pen, pts: Pt[], r: number, k = 1, ox = 0, oy = 0) {
@@ -29,8 +36,9 @@ function solid(kind: Shape) {
 function face(n: Node, stitch: string, color: string) {
   const d = n.kind === "gate" ? GATE_D : HALF_D, c = document.createElement("canvas"); c.width = HALF_W * 2 * PX; c.height = d * 2 * PX;
   const g = c.getContext("2d")!; g.strokeStyle = stitch; g.lineWidth = 6; g.lineCap = "round"; g.setLineDash([17, 13]); g.beginPath();
-  trace(g, corners(n.kind, HALF_W - (n.kind === "gate" ? 0.3 : 0.14), d - (n.kind === "gate" ? 0.2 : 0.14)), 0.09, PX, c.width / 2, c.height / 2); g.closePath(); g.stroke(); g.setLineDash([]);
-  const words = n.name.split(" "), max = c.width * (n.kind === "gate" ? 0.6 : 0.8); let size = 62;
+  // Trục dọc của ảnh đi xuống còn của khối đi lên, nên lật lại; không lật thì chỉ của khối nghiêng sẽ nghiêng ngược.
+  trace(g, inset(n.kind, HALF_W, d, 0.13).map(([x, y]): Pt => [x, -y]), n.kind === "block" ? 0.1 : 0.07, PX, c.width / 2, c.height / 2); g.closePath(); g.stroke(); g.setLineDash([]);
+  const words = n.name.split(" "), max = c.width * (n.kind === "gate" ? 0.56 : n.kind === "data" ? 0.66 : 0.78); let size = 62;
   const font = () => { g.font = `700 ${size}px ${FONT}`; }; font();
   let rows = [n.name];
   if (g.measureText(n.name).width > max) { let least = Infinity; for (let i = 1; i < words.length; i++) { const r = [words.slice(0, i).join(" "), words.slice(i).join(" ")], w = Math.max(...r.map((x) => g.measureText(x).width)); if (w < least) { least = w; rows = r; } } }
@@ -54,7 +62,7 @@ export type Beat = { id: string; index: number; t: number };
 export function createFlow(host: HTMLElement) {
   if (!document.createElement("canvas").getContext("webgl2")) return null;
   let gl: THREE.WebGLRenderer; try { gl = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { return null; }
-  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.VSMShadowMap; gl.toneMapping = THREE.NoToneMapping; host.append(gl.domElement); gl.domElement.setAttribute("aria-hidden", "true");
+  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.VSMShadowMap; gl.shadowMap.autoUpdate = false; gl.shadowMap.needsUpdate = true; gl.toneMapping = THREE.NoToneMapping; host.append(gl.domElement); gl.domElement.setAttribute("aria-hidden", "true");
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(13, 1, 1, 300), pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.5; pm.dispose();
   const sun = new THREE.DirectionalLight("#ffffff", 2); sun.position.set(-9, 17, -3); sun.target.position.set(0, 0, 4.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 7; sun.shadow.blurSamples = 16; sun.shadow.bias = -0.0006; Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 4, far: 34 }); scene.add(sun, sun.target);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.22 })); floor.receiveShadow = true; scene.add(floor);
@@ -100,7 +108,7 @@ export function createFlow(host: HTMLElement) {
     if (!on) return; frame = requestAnimationFrame(tick); const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
     if (playing) advance(dt);
     const live = moving ? "" : TOUR[index][0];
-    for (const b of blocks.values()) { const want = b.node.id === live || MATE[live] === b.node.id ? 1 : 0; b.hot += (want - b.hot) * Math.min(1, dt * 7); b.group.position.y = b.hot * 0.26; b.halo.opacity = b.hot * 0.9; }
+    for (const b of blocks.values()) { const want = b.node.id === live || MATE[live] === b.node.id ? 1 : 0; if (Math.abs(want - b.hot) > 0.002) gl.shadowMap.needsUpdate = true; b.hot += (want - b.hot) * Math.min(1, dt * 7); b.group.position.y = b.hot * 0.26; b.halo.opacity = b.hot * 0.9; }
     for (const l of lines) { l.ink.visible = l.inked > 0; l.ink.geometry.setDrawRange(0, Math.round(l.rings * l.inked) * 60); l.tip.material.color.copy(l.inked >= 1 ? RUN : GRAY); l.tip.material.emissive.copy(RUN).multiplyScalar(l.inked >= 1 ? 0.45 : 0); }
     sway.lerp(goal, Math.min(1, dt * 3)); place(); gl.render(scene, camera);
   };
@@ -111,10 +119,13 @@ export function createFlow(host: HTMLElement) {
   const jump = (i: number) => { index = clamp01(i); clock = 0; moving = false; rest = 0; clear(); for (let k = 0; k < index; k++) { const l = lineOf(TOUR[k][0], TOUR[k + 1][0]); if (l) l.inked = 1; const m = MATE[TOUR[k + 1][0]]; if (m) lineOf(m, TOUR[k + 1][0])!.inked = 1; } };
   const clamp01 = (i: number) => Math.min(TOUR.length - 1, Math.max(0, i));
   gl.domElement.addEventListener("click", (e) => { const id = pick(aim(e)); if (id) { const i = TOUR.findIndex(([x]) => x === id || MATE[x] === id); if (i >= 0) jump(i); } });
+  let sized = "";
   return {
+    /** Dịch chương trình đồ họa và vẽ thử một lần lúc mở bài, để khi sang trang không bị đứng hình. */
+    async warm() { await gl.compileAsync(scene, camera).catch(() => {}); for (const l of lines) l.ink.visible = true; gl.shadowMap.needsUpdate = true; place(); gl.render(scene, camera); gl.shadowMap.needsUpdate = true; },
     set onBeat(f: (b: Beat) => void) { onBeat = f; }, set onEnd(f: () => void) { onEnd = f; },
     get playing() { return playing; }, set playing(v: boolean) { playing = v; }, get index() { return index; }, jump,
-    resize(w: number, h: number, k: number) { gl.setPixelRatio(Math.min(2, Math.max(0.6, k * devicePixelRatio))); gl.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); place(); gl.render(scene, camera); },
+    resize(w: number, h: number, k: number) { const z = Math.min(2, Math.max(0.6, k * devicePixelRatio)) * pace.k, now = `${w},${h},${z}`; if (now === sized) return; sized = now; gl.shadowMap.needsUpdate = true; gl.setPixelRatio(z); gl.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); place(); gl.render(scene, camera); },
     start() { on = true; index = 0; clock = 0; moving = false; rest = 0.6; laps = 0; playing = true; clear(); last = performance.now(); cancelAnimationFrame(frame); frame = requestAnimationFrame(tick); },
     stop() { on = false; cancelAnimationFrame(frame); },
   };

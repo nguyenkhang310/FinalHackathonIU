@@ -7,9 +7,19 @@
     <meta name="description" content="Bài trình bày SeamNest của đội ShipCODE: giác sơ đồ và lập kế hoạch cắt, hiệu suất trung bình 89,50%." />
     <title>SeamNest</title>
     <link rel="icon" href="./img/icon.png" />
+    <style>
+      #boot { position: fixed; inset: 0; z-index: 99; display: grid; place-content: center; justify-items: center; gap: 34px; background: #16294d; transition: opacity 0.4s; }
+      #boot.off { opacity: 0; pointer-events: none; }
+      #boot img { width: min(300px, 46vw); height: auto; }
+      #boot i { width: 220px; height: 4px; overflow: hidden; }
+      #boot i::before { content: ""; display: block; width: 264px; height: 4px; background: repeating-linear-gradient(90deg, #ef7d12 0 13px, transparent 13px 22px); animation: khau 0.7s linear infinite; }
+      @keyframes khau { from { transform: translateX(-22px); } }
+      @media (prefers-reduced-motion: reduce) { #boot i::before { animation: none; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="boot" role="status" aria-label="Đang mở bài trình bày"><img src="./img/logo.webp" alt="ShipCODE" width="760" height="584" /><i></i></div>
     <noscript>Trang trình bày cần JavaScript để chạy.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

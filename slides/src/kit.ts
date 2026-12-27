@@ -14,7 +14,8 @@ export const side = (s: Slide, more = "") =>
 /** Cột trái vào trước, hình bên phải tự lo phần của mình. */
 export function enterSide(tl: gsap.core.Timeline, node: ParentNode, at = 0) {
   reveal(tl, node, at + 0.06);
-  arrive(tl, $$(node, ".side > :not(.title)"), at + (still() ? 0 : 0.18));
+  const more = $$(node, ".side > :not(.title)");
+  if (more.length) arrive(tl, more, at + (still() ? 0 : 0.18));
 }
 
 type Slider = { id: string; label: string; from: string; to: string; min: number; max: number; step: number; value: number; mark?: { at: number; text: string } };

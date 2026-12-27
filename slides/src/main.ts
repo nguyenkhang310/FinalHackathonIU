@@ -10,6 +10,7 @@ import "./styles/read.css";
 import { createNotes } from "./notes.ts";
 import { createRead } from "./read.ts";
 import { createStage } from "./stage.ts";
+import { closeBoot } from "./ui.ts";
 
 const app = document.getElementById("app")!;
 const narrow = matchMedia("(max-width: 820px) and (orientation: portrait)");
@@ -19,11 +20,11 @@ let view: { dispose: () => void } | null = null, mode = "", forced = "";
 function open() {
   const want = forced || (narrow.matches ? "read" : "stage");
   if (want === mode) return;
-  view?.dispose(); mode = want;
+  view?.dispose(); mode = want; if (want === "read") closeBoot();
   view = want === "read" ? createRead(app, () => { forced = "stage"; open(); }) : createStage(app, () => { forced = "read"; open(); });
 }
 
-if (new URLSearchParams(location.search).has("ghi-chu")) createNotes(app);
+if (new URLSearchParams(location.search).has("ghi-chu")) { closeBoot(); createNotes(app); }
 else {
   // Chờ phông tối đa 2 giây để tiêu đề không đổi dáng giữa lúc đang trồi lên.
   const said = "SeamNest. Sơ đồ này tốn bao nhiêu vải ệ";
