@@ -9,6 +9,8 @@ import math
 import random
 import time
 
+import numpy as np
+
 from .check import validate
 from .data import kit_areas
 from .metrics import metrics
@@ -221,6 +223,24 @@ def large_markers(order, area, most):
     return ranked + [one_size(order, k) for k in range(most, 0, -1)]
 
 
+def free_width(data, margin):
+    """The cloth between the two margins, which hold no piece."""
+    margin = margin or {}
+    return data["W"] - margin.get("bottom", 0) - margin.get("top", 0)
+
+
+def laid(data, margin):
+    """The cloth that one kit of each size covers, with its share of the gaps."""
+    area, gap = kit_areas(data), (margin or {}).get("gap", 0)
+    if gap:
+        for p in data["pieces"]:
+            if p["size"] in area:
+                ring = np.array([*p["vertices"], p["vertices"][0]], float)
+                around = np.hypot(*np.diff(ring, axis=0).T).sum()
+                area[p["size"]] += p["quantity"] * around * gap / 2
+    return area
+
+
 def candidates(data, limits, count=3, margin=None):
     """The most promising plans. One of them has large markers when they are allowed:
     small pieces nest better on those."""
@@ -229,9 +249,8 @@ def candidates(data, limits, count=3, margin=None):
     fit = math.inf
     if limits.get("max_length"):
         # 0.75 is a cautious efficiency for a marker that must fit on the table.
-        free = data["W"] - sum((margin or {}).values())  # the margins hold no piece
-        room = 0.75 * limits["max_length"] * free
-        fit = max(1, int(room / max(area.values())))
+        room = 0.75 * limits["max_length"] * free_width(data, margin)
+        fit = max(1, int(room / max(laid(data, margin).values())))
     few, most = min(limit or SMALL, SMALL, fit), min(limit or MAX_SETS, fit)
     if len(order) > FEW:
         small = many_sizes(order, area, few, count)
@@ -262,8 +281,10 @@ def level(layers, most=MAX_LAYERS):
 
 def reckon(data, ratio, mode, margin=None, rate=None):
     """Length to expect for a marker of these kits, which may be fractions."""
-    width = data["W"] - sum((margin or {}).values())
-    ratio, area = {s: k for s, k in ratio.items() if k}, kit_areas(data)
+    width = free_width(data, margin)
+    # What an earlier plan reached has the gaps in it already.
+    area = kit_areas(data) if rate else laid(data, margin)
+    ratio = {s: k for s, k in ratio.items() if k}
     cloth = sum(area[s] * k for s, k in ratio.items()) / width / (rate or RATE[mode])
     xs = ([x for x, _ in p["vertices"]] for p in data["pieces"] if p["size"] in ratio)
     return max(cloth, max(max(x) - min(x) for x in xs))

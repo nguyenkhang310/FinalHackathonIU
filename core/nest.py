@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .check import TOL, check_marker, marker_length
 from .data import kit_areas, sets_of
+from .spacing import spaced
 
 # Every folder of algorithms/ with an algorithm.py. A branch may bring its own.
 FOLDER = Path(__file__).resolve().parents[1] / "algorithms"
@@ -18,9 +19,9 @@ MEMBERS = tuple(sorted(f.parent.name for f in FOLDER.glob("*/algorithm.py")))
 
 
 def algorithm(name):
-    if name == "start":
-        return importlib.import_module("core.start").nest_marker
-    return importlib.import_module(f"algorithms.{name}.algorithm").nest_marker
+    """nest_marker of an algorithm. It also keeps the gap that `run` puts in the data."""
+    module = "core.start" if name == "start" else f"algorithms.{name}.algorithm"
+    return spaced(importlib.import_module(module).nest_marker)
 
 
 def build(name):
@@ -82,11 +83,14 @@ def run(
 ):
     """Keep the shortest valid marker among those reported and returned.
 
-    The algorithm sees only the cloth between the two margins. The efficiency still
-    uses the full W, as the exam defines it."""
-    margin = {"bottom": 0, "top": 0, **(margin or {})}
+    The algorithm sees only the cloth between the two margins, and `gap` when there has
+    to be some cloth between the pieces. The efficiency still uses the full W, as the
+    exam defines it."""
+    margin = {"bottom": 0, "top": 0, "gap": 0, **(margin or {})}
     low = margin["bottom"]
     inner = {**data, "W": data["W"] - low - margin["top"]}
+    if margin["gap"]:
+        inner["gap"] = margin["gap"]
     ratio = {s: n for s, n in ratio.items() if n}
     begin, best, errors = time.monotonic(), None, []
 

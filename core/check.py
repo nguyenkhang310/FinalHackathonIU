@@ -22,12 +22,17 @@ def pose(original, placed):
     return None
 
 
-def overlaps(polygons):
-    """Pairs that go more than TOL into each other."""
+def overlaps(polygons, gap=0):
+    """Pairs that go more than TOL into each other, or that lie more than TOL closer
+    than `gap`."""
     if len(polygons) < 2:
         return []
-    core = sh.buffer(np.array(polygons), -TOL / 2, join_style="mitre")
-    a, b = sh.STRtree(core).query(core, predicate="intersects")
+    if gap and gap > TOL:
+        every = np.array(polygons)
+        a, b = sh.STRtree(every).query(every, "dwithin", distance=gap - TOL)
+    else:
+        core = sh.buffer(np.array(polygons), -TOL / 2, join_style="mitre")
+        a, b = sh.STRtree(core).query(core, predicate="intersects")
     return [(int(i), int(j)) for i, j in zip(a, b, strict=True) if i < j]
 
 
@@ -40,6 +45,7 @@ def check_marker(data, items, mode, angles=None, margin=None, name="Sơ đồ"):
     errors, polys, labels = [], [], []
     low = (margin or {}).get("bottom", 0)
     high = data["W"] - (margin or {}).get("top", 0)
+    gap = (margin or {}).get("gap", 0)
     patterns = {(p["id"], p["size"]): p for p in data["pieces"]}
     kits, turned, sizes = defaultdict(Counter), defaultdict(set), defaultdict(set)
     for p in items:
@@ -73,8 +79,11 @@ def check_marker(data, items, mode, angles=None, margin=None, name="Sơ đồ"):
             errors.append(f"{name}: {label} nằm ngoài vải hoặc lấn vào biên.")
         polys.append(sh.Polygon(v))
         labels.append(label)
-    for i, j in overlaps(polys):
+    crossed = overlaps(polys)
+    for i, j in crossed:
         errors.append(f"{name}: {labels[i]} chồng lên {labels[j]}.")
+    for i, j in sorted({*overlaps(polys, gap)} - {*crossed}) if gap else ():
+        errors.append(f"{name}: {labels[i]} cách {labels[j]} chưa đủ {gap:g} mm.")
     count = Counter()
     for sid, have in kits.items():
         if len(sizes[sid]) != 1:
@@ -87,9 +96,9 @@ def check_marker(data, items, mode, angles=None, margin=None, name="Sơ đồ"):
         for key, p in patterns.items():
             if key[1] == size and have[key] != p["quantity"]:
                 word = "thiếu" if have[key] < p["quantity"] else "thừa"
-                gap = abs(have[key] - p["quantity"])
+                many = abs(have[key] - p["quantity"])
                 errors.append(
-                    f"{name}: bộ {sid} cỡ {size} {word} {gap} chi tiết {key[0]}."
+                    f"{name}: bộ {sid} cỡ {size} {word} {many} chi tiết {key[0]}."
                 )
     return errors, dict(count)
 

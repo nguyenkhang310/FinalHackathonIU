@@ -35,7 +35,8 @@ MODES = {
 }
 SOLVE = 40_000
 SOLID = ".cut[data-name=A]"  # its centre is always inside the piece
-LIMITS, MARGIN = {"max_layers": 4}, {"top": 12, "bottom": 0}
+LIMITS, MARGIN = {"max_layers": 4}, {"gap": 3}
+APART = "Khoảng cách giữa các mảnh"
 
 
 @contextmanager
@@ -142,7 +143,7 @@ def flow(browser, url, mode):
     with visit(browser, url) as page:
         put(page, DATA)
         rotation(page, mode)
-        page.get_by_label("Biên trên").fill("12")
+        page.get_by_label(APART).fill("3")
         page.get_by_label("Số lớp tối đa").fill("4")
         page.get_by_label("Thời gian", exact=True).select_option("10")
         page.get_by_role("button", name="Tối ưu", exact=True).click()
@@ -175,9 +176,9 @@ def flow(browser, url, mode):
         alert = page.locator(".issues")
         expect(alert).to_contain_text(re.compile(rf"bộ {kit}\b.*{name}"))
         expect(page.get_by_role("button", name="Xuất JSON")).to_be_disabled()
-        # It stays on top when a new margin makes many other pieces wrong.
+        # It stays on top when a wider gap makes many other pieces wrong.
         menu(page, "Tổng quan")
-        page.get_by_label("Biên dưới").fill("60")
+        page.get_by_label(APART).fill("40")
         warning = page.locator(".layouts .hint.alert")
         expect(warning).to_contain_text(re.compile(r"Còn \d+ lỗi khác"))
         expect(warning).to_contain_text(f"thiếu 1 chi tiết {name}")
@@ -187,7 +188,7 @@ def flow(browser, url, mode):
             f"thiếu 1 chi tiết {name}"
         )
         menu(page, "Tổng quan")
-        page.get_by_label("Biên dưới").fill("0")
+        page.get_by_label(APART).fill("3")
         menu(page, "Sơ đồ cắt")
         page.get_by_role("button", name="Hoàn tác").click()
         valid(page)
@@ -609,9 +610,8 @@ def cloth(browser, url):
         )
         menu(page, "Tổng quan")
         valid(page)
-        top = float(page.get_by_label("Biên trên").input_value())
-        assert top == 380, top
-        saved(page, DATA, "free", True, {"max_length": 1500}, {"top": top, "bottom": 0})
+        # The strip that this cloth lacks stays empty.
+        saved(page, DATA, "free", True, {"max_length": 1500}, {"top": 380})
         fits(page)
 
     # The same page with a camera that Chrome plays from a file.
@@ -866,11 +866,11 @@ def modes(browser, url):
         expect(card("kit_one_way")).to_contain_text("Chưa tính")
         # Another setting makes the kept numbers old, and says so.
         menu(page, "Tổng quan")
-        page.get_by_label("Biên trên").fill("5")
+        page.get_by_label(APART).fill("5")
         menu(page, "So sánh")
         expect(card("free")).to_contain_text("trước khi đổi thiết lập")
         menu(page, "Tổng quan")
-        page.get_by_label("Biên trên").fill("0")
+        page.get_by_label(APART).fill("0")
         menu(page, "So sánh")
         expect(card("free")).not_to_contain_text("trước khi đổi thiết lập")
         # A mode without a result keeps the table on the page.
@@ -955,10 +955,10 @@ def advice(browser, url):
         settle(lambda n: n[2] < table)
         page.get_by_label(names[1]).fill("")
         settle(lambda n: n == first)
-        # A margin and a stricter mode lengthen the same kits.
-        page.get_by_label("Biên trên").fill("150")
+        # A gap and a stricter mode lengthen the same kits.
+        page.get_by_label(APART).fill("40")
         settle(lambda n: n[2] > table)
-        page.get_by_label("Biên trên").fill("")
+        page.get_by_label(APART).fill("")
         settle(lambda n: n == first)
         page.get_by_role("radio", name="Tất cả 1 chiều").click()
         settle(lambda n: n[2] > table)

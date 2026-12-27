@@ -44,8 +44,12 @@ class Limits(Strict):
 
 
 class Margin(Strict):
+    """Cloth that stays empty: along the two edges, and between any two pieces. The exam
+    lets pieces touch each other and the edges, so all of it is 0 by default."""
+
     bottom: float = Field(0, ge=0, le=1e5)
     top: float = Field(0, ge=0, le=1e5)
+    gap: float = Field(0, ge=0, le=200)
 
 
 class Settings(Strict):
@@ -167,7 +171,7 @@ def faults(data, items, rules):
         if any("thiếu" not in e for e in found):
             bad.add(i)
         polygons.append(sh.Polygon(p["vertices"]))
-    for pair in overlaps(polygons):
+    for pair in overlaps(polygons, rules["margin"]["gap"]):
         bad.update(pair)
     return sorted(bad)
 
@@ -261,7 +265,10 @@ def nudge(data, items, index, settings, slide=False):
     x0, y0, x1, y1 = piece.bounds
     low, high = settings.margin.bottom, data["W"] - settings.margin.top
     end = settings.limits.max_length or math.inf
+    gap = settings.margin.gap
     core = sh.buffer(piece, -TOL / 5, join_style="mitre")
+    if gap:  # everything nearer than the gap is in the way
+        core = sh.buffer(piece, gap - TOL / 5, quad_segs=32)
     others = [sh.Polygon(p["vertices"]) for i, p in enumerate(items) if i != index]
     tree = sh.STRtree(others)
 
@@ -329,7 +336,7 @@ def solver():
     """The chosen algorithm. Where it finds no valid marker in its time, the starting
     solver lays one, so that a single hard marker does not cost a whole plan."""
     main, spare = algorithm(ALGORITHM), algorithm("start")
-    if main is spare:
+    if ALGORITHM == "start":
         return main
 
     def nest(data, ratio, mode, *, seconds, cancel=None, start=None, **more):

@@ -35,7 +35,8 @@ Phần dùng chung đã có trong `core/`, không ai phải viết lại:
 | `data.py` | Đọc và kiểm tra tệp đề, bỏ cỡ không có trong `order` |
 | `check.py` | Kiểm tra độc lập mọi điều kiện ở mục 4, 5, 6 của đề |
 | `metrics.py` | 8 chỉ tiêu |
-| `nest.py` | Gọi thuật toán, trừ biên vải, chỉ giữ sơ đồ hợp lệ ngắn nhất |
+| `nest.py` | Gọi thuật toán, chỉ giữ sơ đồ hợp lệ ngắn nhất |
+| `spacing.py` | Khoảng cách giữa các mảnh cho mọi thuật toán: nới viền mảnh, xếp, rồi trả lại viền gốc |
 | `plan.py` | Kế hoạch cắt mẫu: 3 phương án, đúng đơn, theo ba giới hạn |
 | `bench.py` | Đo và xếp hạng |
 
@@ -72,12 +73,12 @@ Cột "Phần" là phần của giai đoạn 2 chịu trách nhiệm: **L** lõi
 | 7 | Hiệu suất chung trên nhiều bộ dữ liệu, bằng nhau thì xét thời gian | L, K | `bench.py --plan` |
 | Lưu ý | Link web chạy được, họ tên và mã số từng người | D | |
 | **Bổ sung 1** | Tự quét và tự căn lại khi vải trên bàn cắt bị điều chỉnh | W, D | |
-| **Bổ sung 3** | Biên vải, điều chỉnh được | W | `margin` trong `nest.py`, `check.py` |
+| **Bổ sung 3** | Khoảng cách giữa biên các mảnh, điều chỉnh được | W | `margin.gap` trong `spacing.py`, `check.py` |
 
 ### Cách hiểu các yêu cầu bổ sung
 
-- **Biên vải** là dải dọc hai mép khổ vải như slide 4 vẽ. Người dùng nhập biên trên và biên dưới (mm), mặc định 0 vì đề cho mảnh chạm mép. Mảnh nằm ngoài biên bị báo lỗi. Hiệu suất vẫn chia cho cả khổ `W`, nên tăng biên thì hiệu suất giảm. Để 0 khi Ban Giám khảo không yêu cầu.
-- **Tự căn lại** làm theo hai mức. Mức 1, bắt buộc: đổi biên, giới hạn, chế độ quay, số bộ hoặc kéo một mảnh thì sơ đồ được kiểm tra ngay và giác lại, mảnh khóa đứng yên. Mức 2, làm khi mức 1 đã xong: camera tìm bốn góc tấm vải, tính vải lệch bao nhiêu độ và khổ dùng được, xoay và dời hình sơ đồ theo vải; vải hẹp hơn thì đề nghị tăng biên rồi giác lại. `W` không bao giờ bị sửa.
+- **Khoảng cách giữa các mảnh** là khe vải nhỏ nhất giữa biên của hai mảnh. Mục 6 của đề ghi mảnh "được chạm biên nhau", nên mặc định là 0. Người dùng nhập số khác thì mọi sơ đồ, kéo tay, cắt bù và lập lại kế hoạch đều giữ khe đó, và `check.py` tự đo lại. Mảnh vẫn được sát mép vải. Hiệu suất chia cho cả khổ `W`, nên tăng khe thì hiệu suất giảm. Để 0 khi Ban Giám khảo không yêu cầu. Khổ vải đã có ô riêng, nên web không còn ô biên trên và biên dưới; vải đo hẹp hơn thì phần mềm tự bỏ trống dải thiếu.
+- **Tự căn lại** làm theo hai mức. Mức 1, bắt buộc: đổi khoảng cách mảnh, giới hạn, chế độ quay, số bộ hoặc kéo một mảnh thì sơ đồ được kiểm tra ngay và giác lại, mảnh khóa đứng yên. Mức 2, làm khi mức 1 đã xong: camera tìm bốn góc tấm vải, tính vải lệch bao nhiêu độ và khổ dùng được, xoay và dời hình sơ đồ theo vải; vải hẹp hơn thì đề nghị tăng biên rồi giác lại. `W` không bao giờ bị sửa.
 
 ## 5. Giai đoạn 2: hoàn thiện quanh lõi
 
@@ -96,7 +97,7 @@ Người có thuật toán được chọn giữ phần **L**. Dự kiến: Khan
 4. Xong khi: `bench --plan` không lỗi với 0, 1, 2 và 3 giới hạn được nhập.
 
 **W – Web**
-1. Luồng chính: kéo tệp JSON vào, chọn chế độ, ba giới hạn, hai biên, bấm tính, xem 3 phương án.
+1. Luồng chính: kéo tệp JSON vào, chọn chế độ, ba giới hạn, khoảng cách mảnh, bấm tính, xem 3 phương án.
 2. Màn hình một sơ đồ (mục 1.3): bốn ô số bộ và nút gợi ý. **Làm trước**, vì đề nói làm được tới đây đã có điểm.
 3. Kéo, xoay 180°, khóa, bỏ mảnh; lỗi hiện ngay; nút giác lại.
 4. Bảng 8 chỉ tiêu, bảng kế hoạch, xuất JSON và báo cáo in được.

@@ -641,9 +641,11 @@ export function Cloth({
             {fmt(flaws.open.length)} mảnh cần cắt bù
           </button>
         )}
-        <p className="note">
-          Biên trên đang dùng {fmt(settings.margin.top)} mm
-        </p>
+        {settings.margin.top > 0 && (
+          <p className="note">
+            Khổ đang dùng {fmt(W - settings.margin.top)} mm
+          </p>
+        )}
       </section>
     </div>
   );

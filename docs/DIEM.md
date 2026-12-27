@@ -55,7 +55,7 @@ Lấy lượt tốt nhất của từng ô trong mọi lượt đã chạy trên
 | Nơi chạy | Trang web trên Modal, gửi lượt tính như người dùng bấm Tối ưu |
 | Thời gian | 570 giây mỗi chế độ, ba chế độ chạy cùng lúc. Ô lâu nhất 598 giây kể cả mở máy, nên một tệp xong trong 10 phút |
 | Giới hạn | Để trống số lớp, số bộ và chiều dài bàn. Riêng ba ô ᵇ đo với 80 lớp, bàn 8.000 mm |
-| Khổ vải, biên | Khổ của tệp, biên 0 |
+| Khổ vải, khoảng cách giữa các mảnh | Khổ của tệp, 0 mm (mảnh được chạm nhau) |
 | Số lượt | Mỗi ô một lượt |
 | Kiểm tra | Tải tệp JSON xuất ra rồi kiểm tra lại bằng `core/check.py` trên máy khác |
 

@@ -40,6 +40,7 @@ export function NumberField({
   onBad,
   whole,
   empty,
+  most = Infinity,
   chosen,
   beat = 0,
   placeholder = "Tự đề xuất",
@@ -53,6 +54,7 @@ export function NumberField({
   whole?: boolean;
   /** Value of an empty field. Without it an empty field means "propose". */
   empty?: number;
+  most?: number;
   /** What the software picked for an empty field, and how often it has done so. */
   chosen?: number;
   beat?: number;
@@ -71,6 +73,7 @@ export function NumberField({
     if (!Number.isFinite(n)) return "Nhập một con số";
     if (whole && !Number.isInteger(n)) return "Nhập số nguyên";
     if (empty === undefined ? n <= 0 : n < 0) return "Cần lớn hơn 0";
+    if (n > most) return "Lớn nhất " + fmt(most);
     return "";
   };
   const wrong = check(text);
@@ -252,8 +255,6 @@ export function Config(p: Props) {
   const fold = expanded ? "" : " hide-mobile";
   const limit = (next: Partial<Settings["limits"]>) =>
     p.setSettings({ ...settings, limits: { ...limits, ...next } });
-  const edge = (next: Partial<Settings["margin"]>) =>
-    p.setSettings({ ...settings, margin: { ...margin, ...next } });
   return (
     <section className="glass config" aria-label="Thiết lập">
       <button
@@ -462,24 +463,21 @@ export function Config(p: Props) {
           title="Chiều dài bàn cắt, cũng là chiều dài lớn nhất của một sơ đồ"
         />
         <NumberField
-          label="Biên trên (mm)"
-          name="Biên trên"
-          value={margin.top}
+          label="Khoảng cách mảnh (mm)"
+          name="Khoảng cách giữa các mảnh"
+          value={margin.gap ?? 0}
           empty={0}
+          most={200}
           placeholder="0"
-          onChange={(n) => edge({ top: n ?? 0 })}
+          onChange={(gap) => {
+            const { bottom, top } = margin;
+            p.setSettings({
+              ...settings,
+              margin: { bottom, top, ...(gap ? { gap } : {}) },
+            });
+          }}
           onBad={p.onBad}
-          title="Dải vải bỏ trống dọc mép trên. Hiệu suất vẫn chia cho cả khổ vải."
-        />
-        <NumberField
-          label="Biên dưới (mm)"
-          name="Biên dưới"
-          value={margin.bottom}
-          empty={0}
-          placeholder="0"
-          onChange={(n) => edge({ bottom: n ?? 0 })}
-          onBad={p.onBad}
-          title="Dải vải bỏ trống dọc mép dưới. Hiệu suất vẫn chia cho cả khổ vải."
+          title="Khe vải nhỏ nhất giữa biên của hai mảnh. Để 0 thì các mảnh được chạm nhau như đề cho phép. Mảnh vẫn được sát mép vải."
         />
       </div>
       <button

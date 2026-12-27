@@ -72,6 +72,7 @@ class Pool:
         area, width = kit_areas(data), data["W"] - margin["bottom"] - margin["top"]
         self.area = np.array([area[s] for s in self.order]) / width
         self.low, self.high = margin["bottom"], data["W"] - margin["top"]
+        self.gap = margin.get("gap", 0)  # between two pieces
         count, reach = ({s: 0 for s in self.order} for _ in range(2))
         for p in data["pieces"]:
             if (s := p["size"]) in count:
@@ -164,7 +165,7 @@ class Pool:
         parts = [self.done[k][0]["placements"] for k in (a, b)]
         row = self.row(self.kits[a] + self.kits[b])
         turned = [self.turned(p) if t else p for p, t in zip(parts, way, strict=True)]
-        return row, end_to_end(self.named(row), turned)
+        return row, end_to_end(self.named(row), turned, self.gap)
 
     def turned(self, items):
         """The whole marker turned by 180 degrees."""
@@ -328,7 +329,7 @@ class Pool:
             rules.append(LinearConstraint(row, -np.inf, len(plan) - 1))
         return out
 
-def end_to_end(ratio, parts):
+def end_to_end(ratio, parts, gap=0):
     """One marker of these kits out of two, the second one behind the first."""
     ids, out, start = {}, [], 0.0
     for k, s in sets_of(ratio).items():
@@ -340,7 +341,7 @@ def end_to_end(ratio, parts):
                 mine[p["set_id"]] = ids[p["size"]].pop(0)
             moved = [[x + start, y] for x, y in p["vertices"]]
             out.append({**p, "set_id": mine[p["set_id"]], "vertices": moved})
-        start += marker_length(items) + 2 * TOL
+        start += marker_length(items) + gap + 2 * TOL
     return out
 
 def takes(data, limits, margin=None):
@@ -349,7 +350,7 @@ def takes(data, limits, margin=None):
     yes on a machine with many cores: more than eight of them do little for one marker."""
     if worker_count() >= CROWD:
         return True
-    width = data["W"] - sum((margin or {}).values())
+    width = data["W"] - sum((margin or {}).get(k, 0) for k in ("bottom", "top"))
     kit = max(kit_areas(data)[s] for s in data["order"]) / width / CAUTIOUS
     fit = (limits.get("max_length") or math.inf) / kit
     return len(data["order"]) == 1 or min(limits.get("max_sets") or fit, fit) < ROOM

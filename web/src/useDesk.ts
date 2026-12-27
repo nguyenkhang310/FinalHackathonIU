@@ -64,6 +64,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What the solver sees. Angles count in free rotation only. */
 export const effective = (s: Settings, kind: "plan" | "marker"): Settings => ({
   ...s,
+  // No gap and a gap of 0 are the same rules.
+  margin: {
+    ...{ bottom: s.margin.bottom, top: s.margin.top },
+    ...(s.margin.gap ? { gap: s.margin.gap } : {}),
+  },
   angles: s.mode === "free" ? s.angles : {},
   limits:
     kind === "plan"

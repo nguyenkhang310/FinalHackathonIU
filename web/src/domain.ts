@@ -43,6 +43,9 @@ export type Source = {
   file?: { name: string; W: number };
 };
 export type Mode = "one_way" | "kit_one_way" | "free";
+/** Cloth that stays empty: along both edges, and between two pieces. The exam lets
+ * pieces touch, so there is no `gap` until somebody types one. */
+export type Margin = { bottom: number; top: number; gap?: number };
 export type Settings = {
   mode: Mode;
   angles: Record<string, number>;
@@ -51,7 +54,7 @@ export type Settings = {
     max_sets: number | null;
     max_length: number | null;
   };
-  margin: { bottom: number; top: number };
+  margin: Margin;
 };
 export const defaults: Settings = {
   mode: "free",

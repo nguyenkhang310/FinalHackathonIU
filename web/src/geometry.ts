@@ -1,4 +1,4 @@
-import type { XY } from "./domain";
+import type { Margin, XY } from "./domain";
 
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 const boxes = new WeakMap<XY[], Box>();
@@ -61,8 +61,9 @@ export function gap(v: XY[], [x, y]: XY) {
 const side = (a: XY, b: XY, c: XY) =>
   (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 /** A quick look while a piece is being dragged. The server decides after the
- * drop, with core/check.py. Shrinking a little keeps touching pieces calm. */
-export function clashes(v: XY[], others: XY[][]) {
+ * drop, with core/check.py. Shrinking a little keeps touching pieces calm. `apart` is
+ * the cloth that has to stay between two pieces. */
+export function clashes(v: XY[], others: XY[][], apart = 0) {
   const b = box(v),
     cx = (b.x0 + b.x1) / 2,
     cy = (b.y0 + b.y1) / 2;
@@ -71,14 +72,23 @@ export function clashes(v: XY[], others: XY[][]) {
   const out: number[] = [];
   others.forEach((q, k) => {
     const c = box(q);
-    if (c.x0 >= b.x1 || c.x1 <= b.x0 || c.y0 >= b.y1 || c.y1 <= b.y0) return;
+    if (
+      c.x0 >= b.x1 + apart ||
+      c.x1 <= b.x0 - apart ||
+      c.y0 >= b.y1 + apart ||
+      c.y1 <= b.y0 - apart
+    )
+      return;
     let hit = inside(q, ...p[0]) || inside(p, ...q[0]);
     for (let i = 0, a = p.length - 1; i < p.length && !hit; a = i++)
       for (let j = 0, d = q.length - 1; j < q.length && !hit; d = j++)
         hit =
           side(p[a], p[i], q[d]) * side(p[a], p[i], q[j]) < 0 &&
           side(q[d], q[j], p[a]) * side(q[d], q[j], p[i]) < 0;
-    if (hit) out.push(k);
+    // Two outlines that do not cross come closest at a corner of one of them.
+    const near = (from: XY[], to: XY[]) =>
+      from.some((xy) => gap(to, xy) < apart - 0.2);
+    if (hit || (apart > 0 && (near(p, q) || near(q, p)))) out.push(k);
   });
   return out;
 }
@@ -89,7 +99,7 @@ export function conflicts(
   key: number,
   by: XY,
   W: number,
-  margin: { bottom: number; top: number },
+  margin: Margin,
   table: number | null,
 ) {
   const mine = shift(items.find((p) => p.key === key)!.vertices, ...by),
@@ -98,6 +108,7 @@ export function conflicts(
   const hit = clashes(
     mine,
     rest.map((p) => p.vertices),
+    margin.gap,
   ).map((i) => rest[i].key);
   const out =
     b.x0 < -0.01 ||

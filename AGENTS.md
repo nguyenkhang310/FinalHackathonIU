@@ -38,6 +38,6 @@ Không thêm trường nào khác. Hai bộ khác nhau trong một sơ đồ có
 - Không cài sẵn kết quả, không nhận diện tệp theo tên. Phải chạy được với rập và đơn hàng khác cùng cấu trúc.
 - Mọi kết quả qua `core/check.py` trước khi hiển thị hoặc xuất. Không nới sai số để qua.
 - Chỉ giữ thay đổi thuật toán khi `npm run bench` trên cả 11 tệp thấy tốt hơn và chạy lại vẫn hơn. Kết quả hai lần chạy cùng mã vẫn lệch nhau.
-- Biên vải mặc định 0. Hiệu suất luôn chia cho cả khổ `W` đang dùng.
+- Khoảng cách giữa các mảnh mặc định 0, vì đề cho mảnh chạm biên nhau. Người dùng nhập được số lớn hơn (`margin.gap`, `core/spacing.py`), khi đó mảnh vẫn được sát mép vải. Hiệu suất luôn chia cho cả khổ `W` đang dùng.
 - Chạy `npm test` trước khi gộp vào `master`. Ghi công cụ AI đã dùng vào [AI-USAGE.md](AI-USAGE.md).
 - Không đưa số điện thoại, email, mã số sinh viên, khóa dịch vụ vào repo. Repo này công khai.

@@ -198,6 +198,7 @@ def malformed(request, e):
         "max_length": "Chiều dài bàn cắt",
         "bottom": "Biên dưới",
         "top": "Biên trên",
+        "gap": "Khoảng cách giữa các mảnh",
         "seconds": "Thời gian tính",
         "ratio": "Số bộ từng cỡ",
         "mode": "Chế độ quay",

@@ -88,9 +88,11 @@ export function Report({
             </dd>
           </div>
           <div>
-            <dt>Biên vải</dt>
+            <dt>Khoảng cách giữa các mảnh</dt>
             <dd>
-              Trên {fmt(margin.top)} mm · dưới {fmt(margin.bottom)} mm
+              {margin.gap
+                ? `Từ ${fmt(margin.gap, margin.gap % 1 ? 1 : 0)} mm`
+                : "0 mm, được chạm nhau"}
             </dd>
           </div>
         </dl>
