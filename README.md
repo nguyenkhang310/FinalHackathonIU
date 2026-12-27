@@ -26,7 +26,7 @@ SeamNest là sản phẩm dự thi **Vòng Chung kết IT Hackathon 2026** của
 
 <p align="center">
   <a href="https://kbui80525--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest trên Modal" src="https://img.shields.io/badge/M%E1%BB%9F%20web-SeamNest-0f766e?style=flat&amp;labelColor=4b5563&amp;logo=modal&amp;logoColor=white" /></a>
-  <a href="https://seamnest-gioi-thieu.vercel.app/" title="Mở slide giới thiệu SeamNest"><img height="20" alt="Mở slide SeamNest trên Vercel" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-SeamNest-111827?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
+  <a href="https://seamnest-shipcode.vercel.app/" title="Mở slide giới thiệu SeamNest"><img height="20" alt="Mở slide SeamNest trên Vercel" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-SeamNest-111827?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
 </p>
 
 ## Thành viên ShipCODE
@@ -243,7 +243,7 @@ Mục Đội ShipCODE trên thanh bên của web lấy mã số sinh viên từ 
 
 ## Slide
 
-Mở [slide thuyết trình SeamNest](https://seamnest-gioi-thieu.vercel.app/). Theo thể lệ, slide tối đa 12 trang; video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md) và [`models/README.md`](models/README.md).
+Mở [slide thuyết trình SeamNest](https://seamnest-shipcode.vercel.app/). Theo thể lệ, slide tối đa 12 trang; video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md) và [`models/README.md`](models/README.md).
 
 ## Tài liệu và giấy phép
 
