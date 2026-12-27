@@ -1,0 +1,76 @@
+/* ---------- cột chữ bên trái ---------- */
+.side { position: absolute; left: 90px; top: 172px; width: 640px; transition: opacity .4s, transform .7s var(--glide); }
+.wide .side { opacity: 0; transform: translateX(-60px); pointer-events: none; }
+.kicker { font-size: 26px; font-weight: 700; color: var(--kick); margin-bottom: 18px; }
+.title { font: italic 800 96px/1.08 var(--head); font-stretch: 116%; letter-spacing: -.035em; margin: 0 0 22px -4px; white-space: nowrap; }
+.title .ln { display: block; width: max-content; overflow: hidden; padding: .15em .12em .17em .05em; margin: -.12em -.12em -.19em -.05em; } .title .ln > span { display: inline-block; transform-origin: 0 100%; } .title em { color: var(--accent); }
+.say { font-size: 28px; line-height: 1.42; color: var(--soft); max-width: 540px; text-wrap: pretty; }
+
+.steps { margin-top: 34px; width: 540px; }
+.steps li { position: relative; border-top: 2px solid var(--line); } .steps li > i { position: absolute; left: 0; right: 0; top: -2px; height: 4px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
+.steps button { display: flex; align-items: baseline; gap: 26px; width: 100%; padding: 17px 0 19px; opacity: .42; transition: opacity .5s; } .steps .on button, .steps button:hover { opacity: 1; }
+.steps b { flex: none; width: 48px; font: italic 800 30px/1 var(--head); font-stretch: 116%; color: var(--accent); }
+.steps strong { display: block; font-size: 31px; line-height: 1.25; font-weight: 700; letter-spacing: -.015em; } .steps small { display: block; font-size: 23px; line-height: 1.4; color: var(--soft); }
+
+
+/* ---------- bìa ---------- */
+.is-cover .side { top: 196px; width: 900px; } .is-cover .title { font-size: 208px; line-height: .98; letter-spacing: -.045em; margin-left: -10px; margin-bottom: 40px; }
+.is-cover .say { font-size: 44px; line-height: 1.3; font-weight: 700; color: var(--ink); max-width: none; white-space: pre-line; letter-spacing: -.02em; }
+.credit { margin-top: 40px; font-size: 25px; line-height: 1.55; color: var(--soft); } .credit b { display: block; color: var(--ink); font-size: 28px; }
+
+.loop { position: absolute; left: 0; top: 0; width: 4px; height: 4px; opacity: .01; pointer-events: none; }
+
+/* ---------- video trong máy ---------- */
+.ctl { display: flex; gap: 14px; margin-top: 26px; } .ctl button { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--card); box-shadow: var(--lift); transition: transform .5s var(--glide), background-color .3s, color .3s; } .ctl button:hover { transform: translateY(-3px); background: var(--red); color: #fff; } .dark .ctl button { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); }
+.ctl button[aria-pressed=true] { background: var(--accent); color: #fff; } .dark .ctl button[aria-pressed=true] { color: #0d1a33; }
+.hit { position: absolute; left: 800px; top: 150px; width: 1060px; height: 800px; border-radius: 30px; cursor: zoom-in; } .is-phone .hit { left: 1090px; top: 60px; width: 520px; height: 960px; } .wide .hit { left: 160px; width: 1600px; top: 20px; height: 1020px; cursor: zoom-out; } .hit:focus-visible { outline-offset: -8px; }
+.flat { position: absolute; left: 800px; top: 214px; width: 1040px; border-radius: 22px; overflow: hidden; border: 14px solid #0c0d11; box-shadow: var(--lift); background: #0c0d11; } .flat video { width: 100%; height: auto; } .is-phone .flat { left: 1180px; top: 96px; width: 440px; border-radius: 56px; }
+.wide .flat { left: 240px; top: 70px; width: 1440px; } .wide .is-phone .flat { left: 730px; top: 50px; width: 460px; } .has-3d .flat { left: 0; top: 0; width: 4px; height: 4px; border: 0; opacity: .01; pointer-events: none; box-shadow: none; }
+
+
+/* ---------- cơ sở lý thuyết ---------- */
+.is-theory .title { position: absolute; left: 90px; top: 160px; font-size: 76px; margin: 0 0 0 -4px; }
+.th-flow { position: absolute; left: 60px; top: 250px; width: 1090px; height: 748px; } .th-cloth { position: absolute; left: 1140px; top: 176px; width: 760px; height: 420px; } :is(.th-flow, .th-cloth) canvas { width: 100%; height: 100%; }
+.th-now { position: absolute; left: 1200px; top: 580px; width: 556px; } .th-no { font-size: 22px; font-weight: 600; color: var(--soft); } .th-now h2 { font: italic 800 58px/1.15 var(--head); font-stretch: 114%; letter-spacing: -.03em; color: var(--accent); margin: 2px 0 8px -2px; white-space: nowrap; } .th-hint { font-size: 28px; line-height: 1.4; min-height: 78px; text-wrap: balance; }
+.th-num { position: absolute; left: 1200px; top: 806px; display: flex; gap: 70px; } .th-num dt { font-size: 22px; color: var(--soft); } .th-num dd { font: italic 800 74px/1.05 var(--head); font-stretch: 116%; letter-spacing: -.04em; font-variant-numeric: tabular-nums; min-width: 250px; }
+.th-cap { position: absolute; left: 1200px; top: 924px; width: 640px; font-size: 20px; line-height: 1.4; color: var(--soft); }
+.th-play { position: absolute; left: 1770px; top: 580px; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: #fff; box-shadow: var(--lift); } .th-play:hover { background: var(--red); color: #fff; }
+.th-plain { columns: 2; padding: 40px; font-size: 30px; font-weight: 600; } .th-plain li { padding: 14px 0; border-bottom: 2px dashed var(--red); } .th-plain .key { color: var(--accent); }
+
+/* ---------- hành trình ---------- */
+.is-road .side { width: 700px; } .is-road .title { font-size: 104px; } .rd-map { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; }
+.rd-map .fold { fill: none; stroke: rgba(4, 12, 34, .38); stroke-width: 2; translate: 0 13px; } .rd-map .thread { fill: none; stroke: #ef7d12; stroke-width: 6.5; stroke-linecap: round; stroke-dasharray: 20 13; filter: drop-shadow(0 2px 1px rgba(3, 8, 24, .6)); }
+.rd-map text { font-family: var(--face); text-anchor: middle; } .rd-map .v { font: italic 800 46px var(--head); font-stretch: 114%; letter-spacing: -.03em; fill: var(--ink); } .rd-map .v.top { font-size: 82px; fill: var(--accent); text-anchor: end; letter-spacing: -.05em; }
+.rd-map .n { font-size: 22px; font-weight: 600; fill: #fff; } .rd-map .how { font-size: 21px; fill: rgba(255, 255, 255, .82); } .rd-map .rivet { fill: #c98a50; stroke: #7d4a1e; stroke-width: 2.5; } .rd-map .pin { fill: #f0c08c; } .rd-map .cut { font-size: 21px; font-weight: 600; fill: var(--soft);  } .rd-map .cutline { stroke: var(--soft); stroke-width: 2; stroke-dasharray: 3 10; stroke-linecap: round; }
+.rd-map .needle path { fill: #dfe5ee; stroke: #5a6780; stroke-width: 1.6; } .rd-map .needle .eye { fill: #26365a; }
+
+/* ---------- ba con số ---------- */
+.is-score .title { font-size: 104px; } .nums { width: 600px; margin-top: 14px; } .nums button { display: block; padding: 16px 0 20px; opacity: .38; } .nums b { display: block; width: auto; font-size: 124px; line-height: 1.02; letter-spacing: -.055em; font-variant-numeric: tabular-nums; color: var(--ink); transition: color .5s; } .nums sup { font-size: .42em; vertical-align: .85em; margin-left: .06em; letter-spacing: 0; } .nums .on b { color: var(--accent); } .nums span { font-size: 26px; font-weight: 600; }
+.sc { position: absolute; left: 800px; top: 172px; width: 1030px; } .sc-row { display: grid; grid-template-columns: 206px repeat(3, 1fr) 150px; align-items: center; gap: 0 6px; height: 61px; transition: opacity .5s; } .sc-row.head { height: 44px; font-size: 20px; font-weight: 600; color: var(--soft); } .sc-row.head span { text-align: center; } .sc-row.head span:first-child { text-align: left; }
+.sc-row > span[role=rowheader] { font-size: 24px; font-weight: 700; } .sc-row em { text-align: center; font: italic 800 30px/1 var(--head); font-stretch: 112%; letter-spacing: -.02em; }
+.patch { position: relative; display: grid; place-items: center; height: 55px; border-radius: 5px; background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .09) 0 2px, transparent 2px 5px), var(--c); font: 700 25px/1 var(--face); font-variant-numeric: tabular-nums; box-shadow: 0 2px 5px rgba(13, 26, 51, .25); } .patch::after { content: ""; position: absolute; inset: 5px; border: 1.8px dashed rgba(200, 95, 12, .8); border-radius: 3px; } .patch.deep { color: #fff; } .patch.deep::after { border-color: #ffb55f; }
+.sc-row[data-r]:not(.lit) { opacity: .2; } .sc-row.solo { scale: 1.025; } .sc-row { transition: opacity .5s, scale .6s var(--glide); } .sc-row.solo em { color: var(--accent); }
+.sc-cap { position: absolute; left: 800px; top: 902px; width: 1030px; font-size: 21px; line-height: 1.45; color: var(--soft); }
+
+/* ---------- cho chồng rồi tách ---------- */
+.is-apart canvas { position: absolute; left: 780px; top: 170px; width: 1070px; height: 800px; } .ap-read { position: absolute; left: 804px; top: 850px; width: 1002px; display: flex; gap: 70px; transition: opacity .5s; } .ap-read.off { opacity: 0 !important; } .ap-read span { display: block; font-size: 21px; color: var(--soft); } .ap-read b { font: italic 800 50px/1.1 var(--head); font-stretch: 114%; letter-spacing: -.035em; font-variant-numeric: tabular-nums; } .ap-read .sum { color: #d5400c; }
+.ap-gain { position: absolute; left: 90px; top: 838px; width: 660px; display: flex; gap: 0; } .ap-gain li { position: relative; flex: 1; border-top: 5px dashed #ef7d12; padding-top: 12px; } .ap-gain b { display: block; font: italic 800 31px/1.1 var(--head); font-stretch: 112%; letter-spacing: -.02em; } .ap-gain span { font-size: 19px; color: var(--soft); white-space: nowrap; } .ap-gain li:last-child b { color: var(--accent); font-size: 40px; margin-top: -6px; }
+.is-apart .steps { margin-top: 24px; } .is-apart .steps button { padding: 13px 0 15px; } .is-apart .steps small { font-size: 21px; } .is-apart .side { width: 660px; } .is-apart .steps { width: 610px; }
+
+/* ---------- chia đơn hàng ---------- */
+.pl-dots { position: absolute; left: 790px; top: 168px; width: 1050px; height: 372px; overflow: visible; } .pl-dots line { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 3 7; } .pl-dots text { font: 500 19px var(--face); fill: var(--soft); } .pl-dots .tick { text-anchor: end; } .pl-dots .kit { text-anchor: middle; font-weight: 700; fill: var(--ink); } .pl-dots .dot { fill: #6f8fc4; } .pl-dots.picked .pick { fill: var(--t); stroke: #fff; stroke-width: 1.5; }
+.pl-list { position: absolute; left: 790px; top: 580px; width: 470px; display: grid; gap: 12px; } .pl-list p { display: grid; grid-template-columns: 54px 1fr 110px; align-items: center; height: 68px; padding-right: 20px; background: #fff; box-shadow: 0 10px 22px -14px rgba(13, 26, 51, .5); } .pl-list b { display: grid; place-items: center; align-self: stretch; margin-right: 0; width: 44px; background: var(--t); color: #fff; font: italic 800 26px var(--head); } .pl-list strong { text-align: right; font: italic 800 27px var(--head); font-stretch: 112%; white-space: nowrap; } .pl-list span { display: flex; gap: 8px; } .pl-list i { padding: 4px 11px; border-radius: 6px; font-size: 21px; font-weight: 700; }
+.pl-order { position: absolute; left: 1300px; top: 580px; width: 540px; display: grid; gap: 12px; } .pl-order > div { display: grid; grid-template-columns: 56px 396px 1fr; align-items: center; height: 68px; } .pl-order > div > span { display: grid; place-items: center; width: 46px; height: 40px; border-radius: 6px; font-size: 20px; font-weight: 700; } .pl-order b { font: italic 800 32px var(--head); font-stretch: 112%; text-align: right; } .lane { position: relative; height: 44px; outline: 2px dashed rgba(13, 26, 51, .35); outline-offset: 2px; } .lane i { position: absolute; top: 0; bottom: 0; }
+.pl-join { position: absolute; left: 790px; top: 286px; width: 1050px; opacity: 0; pointer-events: none; } .pl-join svg { width: 1050px; height: 230px; overflow: visible; filter: drop-shadow(0 16px 16px rgba(13, 26, 51, .3)); } .pl-join .base { fill: none; } .pl-join .under { fill: #27477c; } .pl-join path { stroke: #fff; stroke-width: .7; } .pl-join .seam { stroke: #ef7d12; stroke-width: 5; stroke-dasharray: 13 9; stroke-linecap: round; }
+.pl-join p { display: grid; grid-template-columns: auto 170px auto; align-items: center; justify-content: center; gap: 8px 34px; margin-top: 60px; } .pl-join b { font: italic 800 100px/1 var(--head); font-stretch: 116%; letter-spacing: -.05em; } .pl-join b.hot { color: var(--accent); } .pl-join p i { border-top: 7px dashed #ef7d12; } .pl-join p span { grid-column: 1 / 4; text-align: center; font-size: 25px; color: var(--soft); }
+.is-plan .title { font-size: 84px; } .pl-cap { position: absolute; left: 790px; top: 916px; font-size: 21px; color: var(--soft); }
+
+/* ---------- nhiều nhân ---------- */
+.is-cores .title { font-size: 108px; } .is-cores .steps strong { font-size: 33px; } .is-cores .steps { margin-top: 24px; } .co-num { position: absolute; left: 90px; top: 812px; display: flex; align-items: baseline; gap: 26px; } .co-num b { font: italic 800 124px/1 var(--head); font-stretch: 116%; letter-spacing: -.055em; color: var(--gold); font-variant-numeric: tabular-nums; } .co-num span { font-size: 24px; color: var(--soft); white-space: nowrap; line-height: 1.35; }
+.co-flat { position: absolute; left: 860px; top: 180px; width: 940px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; } .co-flat i { height: 76px; border-radius: 8px; background: rgba(255, 255, 255, .16); } .co-flat .on { background: #ef7d12; }
+
+/* ---------- bìa và kết ---------- */
+.is-cover .title { font-size: 228px; margin-bottom: 62px; } .is-cover .say { font-size: 42px; }
+.is-end .side { top: 300px; width: 1000px; } .is-end .title { font-size: 116px; } .is-end .say { font-size: 34px; color: #fff; max-width: none; } .is-end .credit { margin-top: 36px; }
+.big-logo { position: absolute; left: 1150px; top: 330px; width: 600px; }
+.patch-logo { position: absolute; left: 1120px; top: 196px; width: 660px; height: 622px; rotate: -2deg; background: radial-gradient(80% 70% at 40% 25%, #fffdf8, #f3e7d2); border-radius: 30px; box-shadow: 0 2px 0 #d9c39d, 0 50px 60px -26px rgba(2, 8, 26, .75); } .patch-logo svg { position: absolute; inset: 0; width: 100%; height: 100%; } .patch-logo rect { fill: none; stroke: #ef7d12; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 24 15; clip-path: inset(0 0 calc(var(--sew, 0) * 100%) 0); } .patch-logo img { position: absolute; left: 80px; top: 74px; width: 500px; height: auto; }

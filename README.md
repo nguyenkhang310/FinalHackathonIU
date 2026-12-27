@@ -97,6 +97,7 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `web/blender/` | Mã Blender dựng xưởng và máy cho cảnh 3D, xuất ra `web/src/show/hall/`. Tự dựng toàn bộ, không dùng mô hình của người khác. Cách chạy ghi ở đầu `hall.py`, `paint.py`, `machines.py` |
 | `web/src/show/` | Cảnh 3D (three.js), dùng chung cho web và app. Hình quần áo dựng từ đường bao chi tiết trong tệp, không theo tên tệp. Tệp không nhận ra dáng thì ghép thành bảng rập phẳng |
 | `mobile/` | App cho tổ cắt (Expo), chạy trên iOS, Android và trình duyệt |
+| `slides/` | Bài trình bày 12 trang chạy trên trình duyệt. Cách mở và tạo dữ liệu ở [slides/README.md](slides/README.md) |
 | `tests/` | Kiểm thử `core/` và API bằng pytest, cả luồng web bằng Playwright (`browser.py`) |
 | `docs/DIEM.md` | Điểm hiện tại, từng tệp, điều kiện đo |
 | `docs/PHAN-CONG.md` | Mốc thời gian, chia việc, đối chiếu yêu cầu của đề |
