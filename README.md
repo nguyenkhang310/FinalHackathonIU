@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="data/assets/seamnest-banner.gif" alt="SeamNest" width="1240" />
+  <img src="docs/assets/shipcode-seamnest.gif" alt="ShipCODE × SeamNest" width="1240" />
 </p>
 
 <h1 align="center">Giác sơ đồ và lập kế hoạch cắt</h1>
