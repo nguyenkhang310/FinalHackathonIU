@@ -9,9 +9,7 @@ dependencies=[
     "shapely>=2.1,<3",
     "scipy>=1.14,<2",
     "opencv-python-headless>=4.10,<5",
-    # The two models in models/. The product also works without them.
-    "lightgbm>=4.5,<5",
-    # Reads the cloth picture. Not made for Macs with an Intel chip, which do without.
+    # Runs SAM 2.1 on the cloth picture, which also works without. Not made for Macs with an Intel chip.
     "onnxruntime>=1.22,<2; sys_platform != 'darwin' or platform_machine == 'arm64'",
 ]
 [dependency-groups]

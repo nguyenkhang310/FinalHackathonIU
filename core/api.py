@@ -17,7 +17,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -335,6 +335,7 @@ def nudge(req: Nudge):
 # --- Cloth on the table ------------------------------------------------------
 
 Corner = tuple[FiniteFloat, FiniteFloat]
+Share = Annotated[FiniteFloat, Field(ge=0, le=1)]
 eyes = threading.BoundedSemaphore(2)  # pictures measured at the same time
 
 
@@ -362,6 +363,20 @@ def look(req: Look):
     """Where the marker goes on the cloth, and what changed since the first picture."""
     with eyes:
         return cloth.measure(**{k: getattr(req, k) for k in Look.model_fields})
+
+
+class Flaw(Strict):
+    """A picture and the place that the user tapped, as fractions of the picture."""
+
+    image: str = Field(min_length=1, max_length=16_000_000)
+    at: tuple[Share, Share]
+
+
+@app.post("/api/cloth/flaw")
+def flaw(req: Flaw):
+    """How far a flaw of the cloth reaches around the place that was tapped."""
+    with eyes:
+        return cloth.flaw(req.image, req.at)
 
 
 # --- Jobs -------------------------------------------------------------------

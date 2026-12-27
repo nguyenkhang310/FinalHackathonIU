@@ -128,6 +128,31 @@ def test_ai_finds_a_cloth_in_the_colour_of_the_table():
     assert sure > 0.6 and far(q, pixels(m, flat)) < 10
 
 
+def test_one_tap_outlines_a_flaw(web, monkeypatch, tmp_path):  # noqa: F811
+    pytest.importorskip("onnxruntime")
+    img = picture(CAMERAS["above"], cloth(LONG, WIDE)).copy()
+    cv2.ellipse(img, (600, 470), (45, 22), 20, 0, 360, (25, 35, 50), -1, cv2.LINE_AA)
+    true, seen = (np.zeros((H, W), np.uint8) for _ in range(2))
+    cv2.ellipse(true, (600, 470), (45, 22), 20, 0, 360, 1, -1)
+    body = dict(image=send(img), at=[610 / W, 472 / H])
+    line = web[0].post("/api/cloth/flaw", json=body).json()["outline"]
+    assert 8 <= len(line) <= eye.OUTLINE
+    cv2.fillPoly(seen, [np.round(np.array(line) * [W, H]).astype(np.int32)], 1)
+    assert (seen & true).sum() > 0.8 * (seen | true).sum()
+    # The bare table far from the flaw does not give that flaw.
+    away = web[0].post("/api/cloth/flaw", json={**body, "at": [0.02, 0.02]}).json()
+    assert away["outline"] != line
+    for wrong in ({"at": [1.2, 0.5]}, {"image": ""}, {"image": "x"}):
+        assert web[0].post("/api/cloth/flaw", json=body | wrong).status_code == 422
+    monkeypatch.setattr(sam, "HOME", tmp_path)
+    sam.load.cache_clear()
+    try:
+        out = web[0].post("/api/cloth/flaw", json=body).json()
+    finally:
+        sam.load.cache_clear()
+    assert out == {"outline": None}
+
+
 def test_picture_is_read_without_the_model(web, monkeypatch, tmp_path):  # noqa: F811
     m, flat = CAMERAS["above"], cloth(LONG, WIDE)
     body = dict(W=WIDE, span=3800, image=send(picture(m, flat)))

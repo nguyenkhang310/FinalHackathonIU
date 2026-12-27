@@ -48,7 +48,7 @@ npm run test:ui                                           # thử cả luồng t
 5. **Cắt 3D:** xem đơn hàng từ lúc trải vải đến thành phẩm: từng lớp vải, đường dao, chồng vải tách lớp, một bộ được lấy ra và ghép thành quần hoặc áo. Phương án và sơ đồ chọn ở đây trùng với trang Sơ đồ cắt. Cảnh là một xưởng cắt đã làm mờ phía sau, nên mắt dồn vào vải. Kéo thanh thời gian để dừng ở bất kỳ lúc nào, kéo Tách lớp để mở chồng vải. Từ cảnh Ghép trở đi, kéo Bung chi tiết để tháo sản phẩm ra: mỗi chi tiết có một sợi nối về đúng chỗ nó được cắt, rê chuột vào để xem tên, cỡ và bộ.
 6. **Tối ưu đường cắt:** so quãng đường dao chạy không cắt trước và sau khi sắp lại thứ tự mảnh, bằng số và bằng hai mô phỏng chạy chung một đồng hồ. Cắt 3D và Báo cáo dùng cùng kết quả này.
 7. **Điều chỉnh kế hoạch:** khi đơn đổi lúc đang cắt, sửa số lượng từng cỡ. Bàn đã cắt và đang cắt được giữ nguyên, phần còn thiếu được lập lại theo tối đa ba phương án để so. Áp dụng xong, phiếu cắt sang bản mới và mã QR giữ nguyên.
-8. **Cắt bù mảnh lỗi:** chạm vào mảnh bị lỗi vải, trên sơ đồ hoặc ngay trên ảnh bàn cắt, rồi chọn lớp bị lỗi. Phần mềm gom các mảnh hỏng thành một sơ đồ nhỏ, giữ đúng chiều sợi, và cho biết cần thêm bao nhiêu vải. Đơn vẫn đủ số lượng mà không phải cắt lại cả bộ. Web và app dùng chung danh sách này.
+8. **Cắt bù mảnh lỗi:** chạm vào mảnh bị lỗi vải trên sơ đồ, hoặc chạm vào vết lỗi trên ảnh bàn cắt để AI khoanh cả vết và chọn mọi mảnh bị dính, rồi chọn lớp bị lỗi. Phần mềm gom các mảnh hỏng thành một sơ đồ nhỏ, giữ đúng chiều sợi, và cho biết cần thêm bao nhiêu vải. Đơn vẫn đủ số lượng mà không phải cắt lại cả bộ. Web và app dùng chung danh sách này.
 9. **Xuất JSON** hoặc in **Báo cáo** ra PDF. Nút xuất chỉ mở khi kết quả không còn lỗi.
 
 **Cỡ và thời gian:** tệp có thể có bao nhiêu cỡ cũng được, tên bất kỳ (XS, 3XL, 38). Ô Thời gian mặc định 190 giây cho cả đơn hàng ở một chế độ, để một tệp chạy lần lượt đủ ba chế độ trong 10 phút. Trên Modal ba chế độ chạy cùng lúc, nên chọn **Cả 3 chế độ** và **10 phút** để được sơ đồ kín nhất. Sơ đồ tốt nhất hiện dần trong lúc tính, bấm dừng lúc nào cũng giữ được kết quả đó.
@@ -73,7 +73,7 @@ Tab Sơ đồ có nút Căn lên vải: chụp bàn cắt, xem sơ đồ nằm t
 
 Nút 3D trên sơ đồ mở cảnh cắt của đúng bàn trải đó.
 
-**Độ chính xác:** đo trên ảnh dựng sẵn có góc biết trước, vải khác màu bàn lệch dưới 3 điểm ảnh. Vải gần trùng màu bàn hoặc có sọc khó hơn: trên 120 ảnh dựng phần lớn khó, có mô hình SAM 2.1 giúp thì 94% số ảnh lệch dưới 10 điểm ảnh, không có thì 55%. Chưa đo trên vải thật, nên hãy nhìn lại bốn góc và kéo tay khi cần.
+**Độ chính xác:** đo trên ảnh dựng sẵn có góc biết trước, vải khác màu bàn lệch dưới 3 điểm ảnh. Vải gần trùng màu bàn hoặc có sọc khó hơn: trên 240 ảnh dựng phần lớn khó, có mô hình SAM 2.1 giúp thì 93% số ảnh lệch dưới 10 điểm ảnh, không có thì 57%. Chạm vào một vết rách, ố hoặc thủng thì SAM khoanh cả vết: trên 80 vết dựng, 78 vết được khoanh, không vết nào sai chỗ. Chưa đo trên vải thật, nên hãy nhìn lại bốn góc và kéo tay khi cần.
 
 Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile start`. Bản cài riêng cần đặt `EXPO_PUBLIC_API_URL` là địa chỉ máy chủ khi đóng gói.
 
@@ -91,7 +91,7 @@ Chạy bằng Expo Go: mở web với `HOST=0.0.0.0`, rồi `npm --prefix mobile
 | `core/recut.py` | Sơ đồ cắt bù cho các mảnh bị lỗi vải |
 | `core/cutting_path.py` | Thứ tự cắt và quãng đường dao chạy không cắt |
 | `core/cloth.py` | Tìm bốn góc vải trong ảnh, đổi sang mm, tính độ lệch và khổ còn dùng được |
-| `core/sam.py`, `core/ratio_model.py` | Gọi hai mô hình AI trong [models/](models/README.md): SAM 2.1 tìm vải trong ảnh, LightGBM đoán tỷ lệ cỡ nào giác kín |
+| `core/sam.py` | Gọi mô hình AI SAM 2.1 trong `models/`: tìm vải trong ảnh và khoanh vết lỗi vải từ một lần chạm |
 | `models/` | Trọng số, giấy phép, cách huấn luyện và số đo của hai mô hình |
 | `web/` | Giao diện web (React) |
 | `web/blender/` | Mã Blender dựng xưởng và máy cho cảnh 3D, xuất ra `web/src/show/hall/`. Tự dựng toàn bộ, không dùng mô hình của người khác. Cách chạy ghi ở đầu `hall.py`, `paint.py`, `machines.py` |

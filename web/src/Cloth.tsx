@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { NumberField } from "./Config";
 import { reach } from "./Drawing";
-import { gap, inverse, through } from "./geometry";
+import { gap, inverse, through, touches } from "./geometry";
 import type { Flaws } from "./useFlaws";
 import {
   api,
@@ -96,7 +96,9 @@ export function Cloth({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     // Taps on the picture mark flaws of the cloth.
-    [marking, setMarking] = useState(false);
+    [marking, setMarking] = useState(false),
+    [rim, setRim] = useState<XY[] | null>(null),
+    [finding, setFinding] = useState(false);
   const video = useRef<HTMLVideoElement>(null),
     file = useRef<HTMLInputElement>(null),
     turn = useRef(0),
@@ -134,6 +136,7 @@ export function Cloth({
           setBase({ corners: out.corners, length: more.length ?? out.length });
           setWidth(null);
         }
+        setRim(null);
         setError("");
         return true;
       } catch (e) {
@@ -299,15 +302,29 @@ export function Cloth({
     : [];
   /** The picture is only so sharp: every piece that the flaw may touch is marked. */
   async function mark(e: React.MouseEvent<SVGSVGElement>) {
-    if (!seen) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const spot = through(inverse(seen.matrix), [
+    if (!seen || !shot || finding) return;
+    const r = e.currentTarget.getBoundingClientRect(),
+      back = inverse(seen.matrix),
+      mine = turn.current;
+    const at: XY = [
       (e.clientX - r.left) / r.width,
       (e.clientY - r.top) / r.height,
-    ]);
+    ];
+    const spot = through(back, at);
+    setRim(null);
+    setFinding(true);
+    // Without the model or the network the tapped point still counts.
+    const found = await api<{ outline: XY[] | null }>("cloth/flaw", {
+      image: shot.src,
+      at,
+    }).catch(() => null);
+    setFinding(false);
+    if (mine !== turn.current) return;
+    setRim(found?.outline ?? null);
+    const flaw = (found?.outline ?? [at]).map((p) => through(back, p));
     const near = Math.min(10, Math.max(3, seen.blur));
     const hit = marker.items.flatMap((p, i) =>
-      gap(p.vertices, spot) <= near ? [i] : [],
+      touches(p.vertices, flaw, near) ? [i] : [],
     );
     if (!hit.length)
       return setError("Chỗ này không có mảnh nào, không cần cắt bù.");
@@ -404,6 +421,14 @@ export function Cloth({
                   <path className="frame" d={drawn.frame} />
                 </g>
               )}
+              {marking && rim && (
+                <polygon
+                  className="flaw"
+                  points={rim
+                    .map(([x, y]) => [x * shot.w, y * shot.h].join())
+                    .join(" ")}
+                />
+              )}
               <polygon
                 className="rim"
                 points={corners
@@ -462,6 +487,12 @@ export function Cloth({
                   </g>
                 ))}
             </svg>
+          )}
+          {finding && (
+            <span className="cloth-wait" role="status">
+              <LoaderCircle className="spin" />
+              AI đang khoanh vết lỗi
+            </span>
           )}
           {busy && !watch && (
             <span className="cloth-wait" role="status">

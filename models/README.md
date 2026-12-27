@@ -1,24 +1,21 @@
-# Hai mô hình của sản phẩm
+# Mô hình của sản phẩm
 
-| Mô hình | Loại | Chạy lúc nào | Thiếu mô hình thì sao |
-|---|---|---|---|
-| [`ratio/`](ratio/README.md) | LightGBM, nhóm tự huấn luyện | Đầu mỗi lượt lập kế hoạch cắt, dưới một giây | Dùng công thức cũ |
-| `sam2.1-tiny/` | SAM 2.1 của Meta, dùng nguyên trọng số | Khi chụp hoặc chọn ảnh bàn cắt | Dùng cách tìm góc bằng màu và cạnh |
-
-Cả hai chỉ đưa ra gợi ý. Sơ đồ nào cũng do thuật toán giác và phải qua `core/check.py`.
+SAM 2.1 đọc ảnh bàn cắt. Nó chỉ đưa ra gợi ý và người dùng sửa được. Sơ đồ do thuật toán giác và phải qua `core/check.py`. Thiếu mô hình thì phần mềm tìm góc vải bằng màu và cạnh, còn chạm vào vết lỗi chỉ tính đúng điểm chạm.
 
 ## `sam2.1-tiny/`
 
 Tách tấm vải khỏi mặt bàn trong ảnh. `core/sam.py` chạy mô hình bằng ONNX Runtime trên CPU, `core/cloth.py` đưa kết quả vào chung với các cách tìm sẵn có rồi chọn đường viền khớp mép vải nhất. Mô hình không giác sơ đồ và không làm tăng hiệu suất vải. Khi camera theo dõi vải liên tục thì không gọi mô hình, để hình không bị chậm.
 
-Đo trên 120 ảnh tự dựng có góc biết trước, phần lớn khó (vải gần trùng màu bàn, có sọc). Ảnh ở đây rộng 1280 điểm ảnh, sai số là góc lệch nhiều nhất:
+Đo trên 240 ảnh tự dựng có góc biết trước, phần lớn khó (vải gần trùng màu bàn, có sọc). Ảnh ở đây rộng 1280 điểm ảnh, sai số là góc lệch nhiều nhất:
 
 | | Lệch dưới 3 điểm ảnh | Lệch dưới 10 | Thời gian, 4 nhân |
 |---|---:|---:|---:|
-| Không có SAM | 27% | 55% | 0,8 giây |
-| Có SAM | 65% | 94% | 2,5 giây |
+| Không có SAM | 28% | 57% | 0,8 giây |
+| Có SAM | 64% | 93% | 2,6 giây |
 
-SAM sửa được 48 ảnh và làm hỏng 1 ảnh. **Chưa đo trên ảnh chụp vải thật**, nên web luôn nhắc người dùng nhìn lại bốn góc.
+SAM sửa được 90 ảnh và làm hỏng 3 ảnh. **Chưa đo trên ảnh chụp vải thật**, nên web luôn nhắc người dùng nhìn lại bốn góc.
+
+Chạm vào vết rách, ố hoặc thủng thì `sam.spot` khoanh cả vết. Đo trên 80 vết tự dựng (vết ố đậm nhạt khác nhau, vết rách, lỗ thủng, vải trơn và vải sọc): 78 vết được khoanh, 70 vết khớp từ 70% trở lên, không vết nào sai chỗ, khoảng 1,7 giây mỗi lần chạm. Vết rất mờ và vết rách mảnh khớp kém hơn. Chạm vào vải sạch thì 5 trên 80 lần vẫn khoanh nhầm một vùng nhỏ.
 
 | | |
 |---|---|

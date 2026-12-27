@@ -98,3 +98,9 @@ export const look = (body: {
   span: number;
   base: { corners: XY[]; length: number } | null;
 }): Promise<Look> => request("", "cloth", body);
+/** The outline of the flaw at a tapped place, null when only the tap is known. */
+export const outlineOf = (
+  image: string,
+  at: XY,
+): Promise<{ outline: XY[] | null }> =>
+  request("", "cloth/flaw", { image, at });
