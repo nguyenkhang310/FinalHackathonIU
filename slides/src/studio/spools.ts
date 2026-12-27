@@ -38,7 +38,7 @@ export function createSpools() {
     turn(t: number) {
       const dt = Math.min(0.1, Math.max(0, t - last)) || 0.016; last = t;
       for (let i = 0; i < N; i++) {
-        power[i] += (want[i] - power[i]) * (1 - Math.exp(-dt * 6)); angle[i] += dt * power[i] * (2.2 + (i % 5) * 0.5);
+        power[i] += (want[i] - power[i]) * (1 - Math.exp(-dt * 9)); angle[i] += dt * power[i] * (3.4 + (i % 5) * 0.7);
         const [x, y] = at(i);
         thread.setMatrixAt(i, m.compose(new Vector3(x, y, power[i] * 0.07), q.setFromAxisAngle(up, angle[i]), one));
         thread.setColorAt(i, tint.copy(REST).lerp(THREADS[(i * 7 + Math.floor(i / COLS)) % THREADS.length], power[i]));

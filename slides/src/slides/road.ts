@@ -22,7 +22,7 @@ export const road: Build = (s) => {
       ${parts.map((p, k) => `<g class="part"><g clip-path="url(#cat${k})"><path class="body" d="${p.d}L${p.x1} ${BASE}L${p.x0} ${BASE}Z" fill="url(#vai)"/><path d="${p.d}L${p.x1} ${BASE}L${p.x0} ${BASE}Z" fill="url(#bong)"/><path d="${p.hem}" class="fold"/></g>
         <g mask="url(#kim${k})"><path d="${p.hem}" class="thread"/></g><path class="guide" d="${p.hem}" fill="none"/>
         ${p.marks.map((m, i) => `<g class="stop" data-x="${p.p[i].x}"><circle class="rivet" cx="${p.p[i].x}" cy="${p.p[i].y + 15}" r="13"/><circle class="pin" cx="${p.p[i].x}" cy="${p.p[i].y + 15}" r="5"/>
-          <text class="v${k === 1 && i === 2 ? " top" : ""}" x="${k === 1 && i === 2 ? 1834 : p.p[i].x}" y="${p.p[i].y - (k === 1 && i === 2 ? 60 : 24)}">${vn(m.value, 2)}${k === 1 && i === 2 ? "%" : ""}</text>${m.name.split(", ").map((n, q) => `<text class="n" x="${p.p[i].x}" y="${Math.min(p.p[i].y + 66, 936) + q * 29}">${esc(n)}</text>`).join("")}</g>`).join("")}
+          <text class="v${k === 1 && i === 2 ? " top" : ""}" x="${k === 1 && i === 2 ? 1834 : p.p[i].x}" y="${p.p[i].y - (k === 1 && i === 2 ? 74 : 24)}">${vn(m.value, 2)}${k === 1 && i === 2 ? "%" : ""}</text>${m.name.split(", ").map((n, q) => `<text class="n" x="${p.p[i].x}" y="${Math.min(p.p[i].y + 66, 936) + q * 29}">${esc(n)}</text>`).join("")}</g>`).join("")}
         <text class="how" x="${(p.x0 + p.x1) / 2}" y="${BASE - 18}">${esc(p.how)}</text></g>`).join("")}
       <text class="cut" x="1200" y="628">đổi<tspan x="1200" dy="27">cách đo</tspan></text><path class="cutline" d="M1200 500V592M1200 676V980"/>
       <g class="needle"><path d="M-4 0C-2-26 0-120 3-150 6-158 14-158 16-148 17-118 6-30 0 0Z"/><ellipse class="eye" cx="9.500" cy="-138" rx="2.500" ry="9"/></g>
@@ -37,19 +37,19 @@ export const road: Build = (s) => {
       gsap.set(shows, { strokeDasharray: 1, strokeDashoffset: 1 }); gsap.set(stops, { opacity: 0 }); gsap.set(needle, { opacity: 0 }); gsap.set(cut, { opacity: 0 }); gsap.set(hows, { opacity: 0 });
       let at = 0.5, seen = 0;
       guides.forEach((g, k) => {
-        const total = g.getTotalLength(), p = { t: 0 }, long = k ? 5 : 8, list = stops.slice(seen, seen + perPart[k]); seen += perPart[k];
+        const total = g.getTotalLength(), p = { t: 0 }, wait = k ? 0.35 : 0.8, long = k ? 2 : 3.4, list = stops.slice(seen, seen + perPart[k]); seen += perPart[k];
         tl.fromTo(wipes[k], { scaleX: 0 }, { scaleX: 1, transformOrigin: "0 50%", duration: 1.2, ease: "expo.inOut" }, 0.4 + k * 0.35).to(hows[k], { opacity: 1, duration: 0.5 }, 1.3 + k * 0.35);
-        tl.set(needle, { opacity: 1 }, at + 0.9);
+        tl.set(needle, { opacity: 1 }, at + wait);
         tl.fromTo(p, { t: 0 }, { t: 1, duration: long, ease: "sine.inOut", onUpdate: () => {
-          const a = g.getPointAtLength(total * p.t), b = g.getPointAtLength(Math.min(total, total * p.t + 4)), dip = Math.abs(Math.sin(p.t * total / 17)) * 10;
+          const a = g.getPointAtLength(total * p.t), b = g.getPointAtLength(Math.min(total, total * p.t + 4)), dip = Math.abs(Math.sin(p.t * total / 34)) * 10;
           needle.setAttribute("transform", `translate(${a.x.toFixed(1)} ${(a.y + 4 - dip).toFixed(1)}) rotate(${(62 + (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI * 0.4).toFixed(1)}) scale(.92)`); shows[k].style.strokeDashoffset = String(1 - p.t);
-          for (const n of list) if (a.x >= Number(n.dataset.x) - 6 && !n.dataset.on) { n.dataset.on = "1"; gsap.fromTo(n, { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.7, ease: "back.out(1.7)" }); }
-        } }, at + 0.9);
-        at += 0.9 + long;
-        if (!k) { tl.to(needle, { opacity: 0, duration: 0.25 }, at).to(cut, { opacity: 1, duration: 0.6 }, at); at += 0.5; }
+          for (const n of list) if (a.x >= Number(n.dataset.x) - 6 && !n.dataset.on) { n.dataset.on = "1"; gsap.fromTo(n, { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.5, ease: "back.out(1.7)" }); }
+        } }, at + wait);
+        at += wait + long;
+        if (!k) { tl.to(needle, { opacity: 0, duration: 0.25 }, at).to(cut, { opacity: 1, duration: 0.6 }, at); at += 0.2; }
       });
       stops.forEach((n) => delete n.dataset.on);
-      tl.to(needle, { opacity: 0, duration: 0.4 }, at).call(done, [], at + 3);
+      tl.to(needle, { opacity: 0, duration: 0.4 }, at).call(done, [], at + 4);
     },
     leave() { gsap.killTweensOf([...stops, needle]); },
   };

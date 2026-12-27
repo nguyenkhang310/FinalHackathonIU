@@ -19,7 +19,7 @@ npm run build     # kiểm tra kiểu rồi dựng vào dist/
 npm run preview   # http://localhost:4180, mở bản dist/
 ```
 
-Mở ra là bài tự chạy hết các trang trong khoảng 4 phút 50 giây rồi dừng ở trang cuối, vừa với giới hạn 5 phút thuyết trình. Thêm `?tay` vào địa chỉ để tự bấm: `/?tay#slides/1`. Vào thẳng một trang bằng `#slides/N`. Điện thoại cầm dọc sẽ mở chế độ đọc.
+Mở ra là bài tự chạy hết các trang trong khoảng 4 phút 35 giây rồi dừng ở trang cuối, vừa với giới hạn 5 phút thuyết trình. Thêm `?tay` vào địa chỉ để tự bấm: `/?tay#slides/1`. Vào thẳng một trang bằng `#slides/N`. Điện thoại cầm dọc sẽ mở chế độ đọc.
 
 Lúc mở, bài vẽ thử mọi cảnh 3D một lần sau màn chờ ngắn để khi sang trang không bị khựng. Máy yếu thì độ phân giải của cảnh 3D tự hạ (`src/pace.ts`), chữ không đổi. Trước giờ thuyết trình nên mở sẵn bài và bật toàn màn hình (F).
 

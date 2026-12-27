@@ -52,7 +52,7 @@ export const SLIDES: Slide[] = [
     source: "algorithms/tv3_nghia/README.md; vết của một lượt chạy thật trên tệp Z80252, 1 nhân, hạt giống 3",
   },
   {
-    id: "hanh-trinh", group: "Kết quả", kind: "road", kicker: "Quá trình phát triển", title: "Từ 80,77%\nlên 89,50%", ground: "white", seconds: 20,
+    id: "hanh-trinh", group: "Kết quả", kind: "road", kicker: "Quá trình phát triển", title: "Từ 80,77%\nlên 89,50%", ground: "white", seconds: 12,
     notes: ["Đường chỉ khâu qua từng mốc nhóm đã đo. Sáu mốc đầu là một sơ đồ 8 bộ, một nhân, 20 giây. Mốc thứ bảy dùng bốn nhân, 60 giây.", "Từ chỗ đứt chỉ trở đi, cách đo đổi sang cả đơn hàng, chạy qua web trên Modal. Vì vậy hai đoạn không trừ thẳng cho nhau được, chỉ để thấy hướng đi.", "Đoạn đầu tăng nhờ thuật toán. Đoạn sau phần lớn nhờ nhiều nhân và nhiều thời gian hơn, cộng với cách chia đơn hàng mới."],
     source: "docs/DIEM.md; algorithms/tv3_nghia/README.md; số đo của từng bản mã trong tools/modal/ket-qua",
   },
@@ -75,7 +75,7 @@ export const SLIDES: Slide[] = [
     source: "số đo 125 tỷ lệ trên Modal ngày 26/12; algorithms/tv3_nghia/plan.py và README.md",
   },
   {
-    id: "nhieu-nhan", group: "Kỹ thuật", kind: "cores", kicker: "Kỹ thuật 3: chạy song song", title: "96 nhân\ncùng tìm", ground: "night", seconds: 19,
+    id: "nhieu-nhan", group: "Kỹ thuật", kind: "cores", kicker: "Kỹ thuật 3: chạy song song", title: "96 nhân\ncùng tìm", ground: "night", seconds: 12,
     steps: [{ name: "8 nhân, 190 giây" }, { name: "32 nhân, 570 giây", text: "Thêm sơ đồ nhỏ và ghép đuôi" }, { name: "96 nhân, 570 giây" }],
     notes: ["Mỗi cuộn chỉ là một nhân CPU. Mỗi nhân tìm theo một hạt giống riêng, bản ngắn nhất được giữ, nhân nào kém nhất thì làm tiếp từ bản tốt nhất.", "Một sơ đồ gần như không nhanh thêm khi quá 8 tiến trình, nên phần còn lại giác nhiều sơ đồ cạnh nhau.", "Nói thẳng: từ 32 lên 96 nhân chỉ thêm 0,18 điểm. Chế độ tất cả 1 chiều chỉ thêm 0,02 điểm nên vẫn dùng 32 nhân."],
     source: "docs/DIEM.md, mục Các mốc; tools/modal/README.md",
