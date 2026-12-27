@@ -22,7 +22,7 @@
 </div>
 
 <p align="center">
-  <a href="https://kbui80525--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest" src="https://img.shields.io/badge/M%E1%BB%9F%20web-SeamNest-0f766e?style=flat&amp;labelColor=4b5563&amp;logo=modal&amp;logoColor=white" /></a>&nbsp;&nbsp;
+  <a href="https://nghiadethuong3107--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest" src="https://img.shields.io/badge/M%E1%BB%9F%20web-SeamNest-0f766e?style=flat&amp;labelColor=4b5563&amp;logo=modal&amp;logoColor=white" /></a>&nbsp;&nbsp;
   <a href="https://seamnest-shipcode.vercel.app/" title="Mở slide giới thiệu SeamNest"><img height="20" alt="Mở slide SeamNest" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-SeamNest-374151?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
 </p>
 
