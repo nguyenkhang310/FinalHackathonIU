@@ -18,6 +18,7 @@ import {
   Bandage,
   ListRestart,
 } from "lucide-react";
+import { Team } from "./Team";
 import { useSidebarMotion } from "./useSidebarMotion";
 
 export const pages = [
@@ -148,6 +149,7 @@ export function Sidebar({
           {[10, 11, 3, 4, 5, 6].map(nav)}
         </nav>
         <div className="side-end">
+          <Team />
           <button
             className="switch-theme"
             aria-label="Chế độ tối"

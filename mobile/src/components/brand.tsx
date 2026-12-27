@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useField } from "@/lib/context";
 import { greeting } from "@/lib/model";
+import { LOGO } from "@/logo";
 import { Glass, Icon, Press, Txt, line } from "./ui";
 
 function Welcome() {
@@ -112,7 +113,7 @@ export function Brand({ progress }: { progress: SharedValue<number> }) {
             )}
           </Animated.View>
           <Animated.Image
-            source={require("../../assets/shipcode.png")}
+            source={{ uri: LOGO }}
             accessibilityLabel="ShipCODE"
             resizeMode="contain"
             style={[

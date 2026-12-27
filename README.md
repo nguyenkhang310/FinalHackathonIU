@@ -21,8 +21,12 @@ SeamNest là sản phẩm dự thi **Vòng Chung kết IT Hackathon 2026** của
 </p>
 
 <p align="center">
+  <img src="docs/assets/divider.svg" width="240" height="2" alt="" />
+</p>
+
+<p align="center">
   <a href="https://kbui80525--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest trên Modal" src="https://img.shields.io/badge/M%E1%BB%9F%20web-SeamNest-0f766e?style=flat&amp;labelColor=4b5563&amp;logo=modal&amp;logoColor=white" /></a>
-  <a href="https://seamnest-gioi-thieu.vercel.app" title="Mở slide thuyết trình"><img height="20" alt="Mở slide trên Vercel" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-Vercel-ef7d12?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
+  <a href="https://seamnest-gioi-thieu.vercel.app/" title="Mở slide giới thiệu SeamNest"><img height="20" alt="Mở slide SeamNest trên Vercel" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-SeamNest-111827?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
 </p>
 
 ## Thành viên ShipCODE
@@ -40,13 +44,13 @@ SeamNest là sản phẩm dự thi **Vòng Chung kết IT Hackathon 2026** của
 
 ## Thuật toán
 
-![Sơ đồ khối TV3 theo trang thuật toán: phối cỡ, vùng cấm NFP, beam search, kiểm tra hợp lệ, ép ngắn song song, chọn ba phương án và giác lại từ các mảnh đã khóa](docs/assets/algorithm-flow.gif)
+![Sơ đồ khối của TV3: lập kế hoạch theo tỷ lệ cỡ, giác từng sơ đồ bằng khung mảnh lớn có bảng vùng cấm NFP rồi rút ngắn, quy hoạch nguyên, ghép đuôi và xuất JSON](docs/assets/algorithm-flow.gif)
 
 Sau khi [so sánh bốn thuật toán](algorithms/README.md), nhóm chọn [TV3](algorithms/tv3_nghia/README.md). [Trang nghiên cứu thuật toán tương tác](https://shipcode-giac-so-do.vercel.app/#top) mô tả 13 giai đoạn của cùng bộ giải:
 
 - đọc đơn hàng, tính vùng cấm bằng no-fit polygon và thử nhiều thứ tự đặt;
 - giữ sáu bản dở bằng beam search, xáo thứ tự bằng simulated annealing, rồi ép ngắn và gỡ chồng bằng guided local search;
-- ưu tiên mảnh lớn, lấp khe bằng mảnh nhỏ, chạy nhiều hạt giống trên CPU, rồi dùng quy hoạch nguyên chọn tỷ lệ phối cỡ;
+- ưu tiên mảnh lớn, lấp khe bằng mảnh nhỏ và chạy nhiều tiến trình C++ với hạt giống khác nhau trên CPU;
 - tạo tối thiểu ba phương án, cho phép chỉnh tay/khóa mảnh, kiểm tra độc lập và chỉ xuất JSON hợp lệ.
 
 TV3 giữ nguyên góc 0° hoặc 180° theo chế độ, không lật rập. Mỗi phương án phải qua [bộ kiểm tra](core/check.py).
@@ -57,15 +61,14 @@ TV3 giữ nguyên góc 0° hoặc 180° theo chế độ, không lật rập. M�
 
 Theo [bảng đo của nhóm ngày 27/12/2026](docs/DIEM.md), cả 11 tệp × 3 chế độ đều hợp lệ và đủ ba phương án. Đây là trung bình cộng trên Modal với ngân sách 10 phút mỗi tệp. Kết quả chạy nhanh trên máy cá nhân có thể khác.
 
-[Mô hình SAM 2.1 Hiera Tiny](models/README.md) giúp tìm vùng vải trong ảnh chụp bàn cắt. Mô hình không giác sơ đồ và không làm tăng hiệu suất. Độ chính xác của SAM mới được đo trên ảnh dựng, chưa đo trên vải thật.
-
 ## Chức năng chính
 
 - Nhập `W`, `order`, `pieces`; đề xuất hoặc tuân theo giới hạn số lớp, số bộ và chiều dài bàn cắt.
 - Tạo kế hoạch đúng đơn hàng, tối thiểu ba phương án và hỗ trợ ba chế độ chiều của đề.
 - Chỉ dùng góc 0°/180°, giữ nguyên rập; kiểm tra đủ bộ, không chồng và nằm trong khổ trước khi xuất.
 - So sánh hiệu suất cùng tám chỉ tiêu; cho phép kéo, khóa, xoay, bỏ mảnh và giác lại phần còn thiếu.
-- Tạo phiếu cắt, QR và theo dõi bàn trải trên web/app; hỗ trợ căn vùng vải bằng SAM 2.1.
+- Tạo phiếu cắt, QR và theo dõi bàn trải trên web/app; đặt sơ đồ lên ảnh bàn cắt để căn vải.
+- Tìm tấm vải và khoanh vết lỗi trong ảnh bàn cắt bằng [SAM 2.1 Hiera Tiny](models/README.md). Mô hình chỉ gợi ý, người dùng sửa được; nó không giác sơ đồ và không làm tăng hiệu suất. Mới đo trên ảnh dựng, chưa đo trên vải thật.
 - Xuất JSON đúng hợp đồng, chỉ gồm `markers` và `placements`, cùng báo cáo phục vụ vận hành.
 
 ## Yêu cầu môi trường
@@ -214,7 +217,8 @@ Mỗi bộ trong cùng một sơ đồ có `set_id` riêng. Tọa độ được
 | [`baseline/`](baseline/) | Hai bộ giải khóa góc của vòng loại, dùng làm phương án dự phòng |
 | [`web/`](web/) | Giao diện React và mô phỏng 3D |
 | [`mobile/`](mobile/) | Ứng dụng Expo cho tổ cắt |
-| [`models/`](models/) | Trọng số, giấy phép và số đo của mô hình SAM 2.1 |
+| [`models/`](models/) | Trọng số, giấy phép và số đo của SAM 2.1 |
+| Nhánh [`slide`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/slide/slides) | Mã nguồn bài trình bày 12 trang, xem `slides/README.md` trên nhánh đó |
 | [`tests/`](tests/) | Kiểm thử Python, API và luồng giao diện |
 | [`tools/modal/`](tools/modal/) | Công cụ benchmark và triển khai web lên Modal |
 | [`docs/DIEM.md`](docs/DIEM.md) | Điều kiện đo và bảng điểm hiện tại |
@@ -235,11 +239,11 @@ read -rp "URL Modal vừa triển khai: " WEB_URL
 python tools/modal/do_web.py "$WEB_URL"
 ```
 
-Không đưa khóa dịch vụ hoặc thông tin cá nhân vào repo. Đọc [`tools/modal/README.md`](tools/modal/README.md) trước khi triển khai. Điểm benchmark phụ thuộc dữ liệu, số nhân, thời gian và cấu hình máy, nên cần ghi lại điều kiện đo cùng kết quả.
+Mục Đội ShipCODE trên thanh bên của web lấy mã số sinh viên từ `web/.env.local` lúc dựng (`VITE_TEAM_IDS=mã1,mã2,…`, theo thứ tự trong `web/src/Team.tsx`), thiếu tệp này thì mục chỉ hiện tên. Không đưa khóa dịch vụ vào repo. Đọc [`tools/modal/README.md`](tools/modal/README.md) trước khi triển khai. Điểm benchmark phụ thuộc dữ liệu, số nhân, thời gian và cấu hình máy, nên cần ghi lại điều kiện đo cùng kết quả.
 
 ## Slide
 
-Slide thuyết trình: [seamnest-gioi-thieu.vercel.app](https://seamnest-gioi-thieu.vercel.app), 12 trang, tự chạy khoảng 4 phút 40 giây rồi dừng ở trang cuối. Thêm `?tay` vào địa chỉ để tự bấm, `N` mở ghi chú, `O` mở tổng quan. Bốn video demo trong slide quay từ web và app thật. Mã nguồn slide nằm ở thư mục `slides/` của nhánh [`slide`](https://github.com/nguyenkhang310/FinalHackathonIU/tree/slide/slides). Theo thể lệ, slide tối đa 12 trang, video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md) và [`models/README.md`](models/README.md).
+Mở [slide thuyết trình SeamNest](https://seamnest-gioi-thieu.vercel.app/). Theo thể lệ, slide tối đa 12 trang; video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md) và [`models/README.md`](models/README.md).
 
 ## Tài liệu và giấy phép
 

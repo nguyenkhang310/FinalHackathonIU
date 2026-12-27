@@ -32,6 +32,7 @@ Không thêm trường nào khác. Hai bộ khác nhau trong một sơ đồ có
 | `baseline/` | Hai bộ giải khóa góc của Vòng loại, `core/start.py` gọi tới khi cần dự phòng. Mã bên trong còn theo luật cũ của Vòng loại, không sửa trực tiếp |
 | `core/api.py`, `core/jobs.py`, `core/tickets.py` | API của web và app. Không đặt luật ở đây, mọi kết quả đi qua `core/check.py`. Tên thuật toán nằm ở một chỗ: `ALGORITHM` trong `core/jobs.py` |
 | `web/`, `mobile/` | Web và app cho tổ cắt, theo luật chung kết. Thử bằng `npm run test:ui` |
+| `slides/` | Bài trình bày chạy trên trình duyệt, gói npm riêng. Đọc `slides/README.md` trước khi sửa |
 
 ## Quy ước làm việc
 
