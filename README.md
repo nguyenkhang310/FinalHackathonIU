@@ -4,7 +4,10 @@
 
 <h1 align="center">Giác sơ đồ và lập kế hoạch cắt</h1>
 
-SeamNest là sản phẩm dự thi **Vòng Chung kết IT Hackathon 2026**: lập kế hoạch cắt, giác đủ số lượng và hỗ trợ tổ cắt theo dõi tiến độ.
+<p align="center">
+  SeamNest là sản phẩm dự thi <strong>Vòng Chung kết IT Hackathon 2026</strong><br />
+  Lập kế hoạch cắt, giác đủ số lượng và hỗ trợ tổ cắt theo dõi tiến độ.
+</p>
 
 <div align="center">
   <img height="20" alt="Python 3.11-3.14" src="https://img.shields.io/badge/Python-3.11--3.14-3776AB?style=flat&amp;labelColor=555555&amp;logo=python&amp;logoColor=white" />
@@ -16,12 +19,12 @@ SeamNest là sản phẩm dự thi **Vòng Chung kết IT Hackathon 2026**: lậ
   <img height="20" alt="Three.js 0.188.0" src="https://img.shields.io/badge/Three.js-0.188.0-000000?style=flat&amp;labelColor=555555&amp;logo=threedotjs&amp;logoColor=white" />
   <img height="20" alt="C++ 17" src="https://img.shields.io/badge/C%2B%2B-17-00599C?style=flat&amp;labelColor=555555&amp;logo=cplusplus&amp;logoColor=white" />
   <img height="20" alt="Expo 58.1.4" src="https://img.shields.io/badge/Expo-58.1.4-000020?style=flat&amp;labelColor=555555&amp;logo=expo&amp;logoColor=white" />
-  <br />
-  <img src="docs/assets/divider.svg" width="180" height="2" alt="" />
-  <br />
-  <a href="https://kbui80525--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest trên Modal" src="https://img.shields.io/badge/M%E1%BB%9F%20web-0f766e?style=flat&amp;logo=modal&amp;logoColor=white" /></a>
-  <a href="https://seamnest-shipcode.vercel.app/" title="Mở slide giới thiệu SeamNest"><img height="20" alt="Mở slide SeamNest trên Vercel" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-374151?style=flat&amp;logo=vercel&amp;logoColor=white" /></a>
 </div>
+
+<p align="center">
+  <a href="https://kbui80525--seamnest.ap-south.modal.run/" title="Mở bản web SeamNest"><img height="20" alt="Mở web SeamNest" src="https://img.shields.io/badge/M%E1%BB%9F%20web-SeamNest-0f766e?style=flat&amp;labelColor=4b5563&amp;logo=modal&amp;logoColor=white" /></a>&nbsp;&nbsp;
+  <a href="https://seamnest-shipcode.vercel.app/" title="Mở slide giới thiệu SeamNest"><img height="20" alt="Mở slide SeamNest" src="https://img.shields.io/badge/M%E1%BB%9F%20slide-SeamNest-374151?style=flat&amp;labelColor=4b5563&amp;logo=vercel&amp;logoColor=white" /></a>
+</p>
 
 ## Thành viên ShipCODE
 
