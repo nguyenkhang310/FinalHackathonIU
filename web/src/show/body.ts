@@ -207,6 +207,8 @@ export class Body {
   private brass!: MeshStandardMaterial;
   private meshes: Mesh[] = [];
   private solids: Mesh[] = [];
+  /** The cloth under the parts. It comes when they are all in place. */
+  private lining = new Group();
   /** Rows of stitches and buttons that come last. */
   private trims = new Group();
   private last = -1;
@@ -428,10 +430,60 @@ export class Body {
       home.add(mesh);
       this.meshes.push(mesh);
     }
+    this.line();
     this.trim();
-    this.turn.add(this.trims, this.form);
+    this.turn.add(this.lining, this.trims, this.form);
     this.group.add(this.turn, this.side, this.desk);
     this.group.visible = false;
+  }
+  private line() {
+    for (const rows of this.garment.lining) {
+      const n = rows[0].length,
+        at = rows.flat().map((p) => p.map((c) => c / 1000)),
+        index: number[] = [],
+        uv: number[] = [],
+        spot: number[] = [];
+      rows.forEach((row, i) => {
+        let way = 0;
+        row.forEach((p, j) => {
+          const c = row[Math.max(0, j - 1)];
+          way += Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]);
+          uv.push(p[1] / 1000 / tile, way / 1000 / tile);
+          spot.push((p[0] + p[2]) / 1000, p[1] / 1000, 0.2, 0);
+          if (!i || !j) return;
+          const b = i * n + j,
+            a = b - n;
+          index.push(a - 1, a, b - 1, b - 1, a, b);
+        });
+      });
+      const middle = at
+        .reduce((m, p) => m.add(new Vector3(...p)), new Vector3())
+        .divideScalar(at.length);
+      if (outside(at, index, middle) < 0) index.reverse();
+      const g = new BufferGeometry(),
+        none = new Float32Array(at.length);
+      g.setAttribute(
+        "position",
+        new BufferAttribute(new Float32Array(at.flat()), 3),
+      );
+      g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+      g.setAttribute("aSpot", new BufferAttribute(new Float32Array(spot), 4));
+      g.setAttribute("aWorn", new BufferAttribute(none, 1));
+      // It is no piece of the kit, so nothing marks it.
+      g.setAttribute(
+        "aPart",
+        new BufferAttribute(
+          none.map(() => -9),
+          1,
+        ),
+      );
+      g.setIndex(index);
+      g.computeVertexNormals();
+      const m = new Mesh(g, this.solid);
+      m.receiveShadow = true;
+      this.lining.add(m);
+      this.meshes.push(m);
+    }
   }
   /** Rows of stitches over several pieces, and the buttons. */
   private trim() {
@@ -572,6 +624,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .33, .03), vHot * .42);`,
     if (key === this.last) return;
     for (const m of this.meshes) m.visible = t > 0;
     this.trims.visible = t > 0.97 && burst < 0.01;
+    // It grows out of the dress form under the last parts, and goes back into it.
+    const grown = smooth(0.8, 1, t) * smooth(0.12, 0, burst);
+    this.lining.visible = grown > 0;
+    this.lining.scale.set(0.95 + 0.05 * grown, 1, 0.95 + 0.05 * grown);
     this.last = key;
     const p = this.position.array as Float32Array,
       n = this.normal.array as Float32Array;

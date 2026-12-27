@@ -32,6 +32,9 @@ export type Garment = {
   reach: number;
   /** Surfaces of the dress form inside, as rows of points. */
   form: P3[][][];
+  /** The same cloth close under the parts, also as rows of points. A kit may lack a part
+   * that is cut from another cloth. There the garment shows cloth, not the dress form. */
+  lining: P3[][][];
   /** Height at which the pole of the stand enters, and of the knob on top. */
   pole: number;
   knob: number;
@@ -583,6 +586,13 @@ function trousers(flat: Flat[]): Garment | null {
       used.add(s.i);
     });
 
+    // Without a band in one or two parts the waist is finished with one.
+    const made = belt ? 0 : 38;
+    if (made) {
+      belt = made;
+      tall += made * 0.6;
+    }
+
     // --- Yokes, back pockets and pocket facings come as mirrored pairs.
     const free = () => flat.map((_, i) => i).filter((i) => !used.has(i));
     const two = pairs(list, free()).concat(
@@ -784,6 +794,41 @@ function trousers(flat: Flat[]): Garment | null {
       used.add(strip.i);
     }
 
+    /** A point of the body, `gap` below the cloth. */
+    const centres = new Map<number, number>();
+    const inside = (h: number, q: number, s: number, gap: number): P3 => {
+      // Heights below the hem are negative, so the side needs room of its own.
+      const key = (Math.round(h * 4) + 1e6) * s;
+      let mid = centres.get(key);
+      if (mid === undefined) {
+        const t = smooth(-0.04, 0.42, (h - crotch) / (waist - crotch));
+        let sum = 0;
+        for (let j = 0; j < 29; j++) sum += leg(h, j / 28, s)[0];
+        centres.set(key, (mid = (sum / 29) * (1 - t)));
+      }
+      const [x, y, z] = leg(h, q, s),
+        r = Math.hypot(x - mid, z) || 1,
+        f = Math.max(0.1, 1 - gap / r);
+      return [mid + (x - mid) * f, y, z * f];
+    };
+    // --- The lining: from the hem to the middle of the band.
+    const lining = [1, -1].map((s) =>
+      Array.from({ length: 53 }, (_, k) =>
+        Array.from({ length: 49 }, (_, j) => {
+          const q = j / 48,
+            high = mix(Hf, Hb, smooth(0.15, 0.85, q)) + belt * 0.3;
+          return inside(mix(5, high, k / 52), q, s, 6);
+        }),
+      ),
+    );
+    const around = (h: number, out: number): P3[] =>
+      Array.from({ length: 97 }, (_, j) => {
+        const q = j / 48,
+          [x, y, z] = waistAt(q > 1 ? 2 - q : q, h, out);
+        return [q > 1 ? -x : x, y, z];
+      });
+    if (made)
+      lining.push([-0.3, 0, 0.3, 0.62, 0.7].map((f) => around(made * f, 0)));
     // --- Dress form: two legs that become hips, a little smaller than the cloth.
     const form: P3[][][] = [];
     const short = top < 700,
@@ -792,16 +837,9 @@ function trousers(flat: Flat[]): Garment | null {
       const rows: P3[][] = [];
       const n = 34;
       for (let k = 0; k <= n; k++) {
-        const h = mix(from, waist + 26, k / n),
-          t = smooth(-0.04, 0.42, (h - crotch) / (waist - crotch));
-        const row = Array.from({ length: 29 }, (_, j) => leg(h, j / 28, s));
-        const mid = (row.reduce((a, p) => a + p[0], 0) / 29) * (1 - t);
+        const h = mix(from, waist + 26, k / n);
         rows.push(
-          row.map(([x, y, z]) => {
-            const r = Math.hypot(x - mid, z) || 1,
-              f = Math.max(0.1, 1 - 9 / r);
-            return [mid + (x - mid) * f, y, z * f];
-          }),
+          Array.from({ length: 29 }, (_, j) => inside(h, j / 28, s, 9)),
         );
       }
       // Closed ends.
@@ -846,9 +884,12 @@ function trousers(flat: Flat[]): Garment | null {
       Math.max(full(waist) / 2.2, thigh * 2.1),
       {
         form,
+        lining,
         pole: crotch - 12,
         knob: waist + 36,
-        rows,
+        rows: made
+          ? [...rows, around(made * -0.2, 0.3), around(made * 0.6, 0.3)]
+          : rows,
         buttons: belt ? [{ at: button, r: 8.5 }] : [],
         // Behind the knee, at the ankle and where the legs begin.
         folds: short
@@ -1159,6 +1200,11 @@ function top(flat: Flat[]): Garment | null {
       side + 2 * cuff + su * 0.3 + 20,
       {
         form: [form],
+        lining: [
+          Array.from({ length: 41 }, (_, k) =>
+            ring(mix(5, neck - 2, k / 40), 5),
+          ),
+        ],
         pole: -70,
         knob: neck + 62,
         rows: [],
@@ -1424,7 +1470,7 @@ function yoked(flat: Flat[]): Garment | null {
       });
     }
     // --- Dress form with arms.
-    const ring = (h: number, k = 1): P3[] =>
+    const ring = (h: number, k = 1, inset = 11): P3[] =>
       Array.from({ length: 49 }, (_, j) => {
         const a = j / 48,
           s = a < 0.5 ? 1 : -1,
@@ -1434,7 +1480,7 @@ function yoked(flat: Flat[]): Garment | null {
           P = half(H),
           p = body(H, front ? (q * P) / 2 : P / 2 + ((1 - q) * P) / 2, s, 1);
         const r = Math.hypot(p[0], p[2]) || 1,
-          f = Math.max(0.05, 1 - 11 / r) * k;
+          f = Math.max(0.05, 1 - inset / r) * k;
         return [p[0] * f, h, p[2] * f];
       });
     const trunk = [
@@ -1472,6 +1518,11 @@ function yoked(flat: Flat[]): Garment | null {
     const out = arm(armLong, 0, 1)[0] + 40;
     return finish("top", flat, parts, used, neck + (collar?.thin ?? 0), out, {
       form: [trunk, limb(1), limb(-1)],
+      lining: [
+        Array.from({ length: 41 }, (_, k) =>
+          ring(mix(5, neck - 2, k / 40), 1, 5),
+        ),
+      ],
       pole: -70,
       knob: neck + 58,
       rows: [],
@@ -1650,6 +1701,7 @@ function bag(flat: Flat[]): Garment | null {
   }
   return finish("bag", flat, parts, used, tall + high, w / 2 + 40, {
     form: [],
+    lining: [],
     pole: 0,
     knob: 0,
     rows: [],
@@ -1727,6 +1779,7 @@ function board(flat: Flat[]): Garment {
     half,
     reach: half,
     form: [],
+    lining: [],
     pole: 0,
     knob: 0,
     rows: [],
@@ -1744,7 +1797,10 @@ function finish(
   used: Set<number>,
   height: number,
   half: number,
-  more: Pick<Garment, "form" | "pole" | "knob" | "rows" | "buttons" | "folds">,
+  more: Pick<
+    Garment,
+    "form" | "lining" | "pole" | "knob" | "rows" | "buttons" | "folds"
+  >,
 ): Garment {
   const left = flat
     .map((f, i) => ({ i, b: box(f.v), v: f.v }))
