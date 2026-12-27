@@ -4,6 +4,7 @@ Theo Điều 10 của thể lệ. Mỗi thành viên ghi ngay khi dùng. Bản n
 
 | Thời điểm | Công cụ | Phần việc | Người kiểm tra |
 |---|---|---|---|
+| 27/12/2026 | Codex (OpenAI) | Rút gọn phần đầu README: tám badge công nghệ chính, nút web/slide một nhãn và gom khoảng cách quanh đường phân cách | _điền_ |
 | 27/12/2026, sáng | Codex (OpenAI), MCP Playwright | Chỉnh bố cục README, khôi phục thông tin thành viên theo yêu cầu, thêm nút web/slide với logo Modal/Vercel; dựng lại sơ đồ khối GIF theo các nhánh của trang thuật toán; đối chiếu phiên bản với tệp khóa và nội dung với đề/thể lệ | _điền_ |
 | Trước 26/12/2026 | Claude Code, Codex | Hỗ trợ viết mã, thử nghiệm và tài liệu của sản phẩm Vòng loại, tức commit đầu tiên của repo này | _điền_ |
 | 26/12/2026, sáng | Claude Code (Claude Opus 5.6) | Đọc đề, phân tích dữ liệu, soạn bảng phân công, dựng repo, viết `scripts/data.mjs` và các tài liệu | _điền_ |
