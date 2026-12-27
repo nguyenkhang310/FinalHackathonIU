@@ -75,6 +75,8 @@ import {
 import { Report } from "./Report";
 import { useAdvice } from "./useAdvice";
 import { effective, useDesk, type Desk } from "./useDesk";
+import { inspect, MOST, savedQueue, useQueue, type Entry } from "./useQueue";
+import { QueuePanel } from "./Queue";
 import { Backdrop } from "./Backdrop";
 import "./styles.css";
 import "./final.css";
@@ -120,6 +122,7 @@ function readPasses(): Pass[] {
   return list;
 }
 function App() {
+  const [saved] = useState(savedQueue);
   const [page, setPage] = useState(0),
     [menu, setMenu] = useState(false),
     [dark, setDark] = useState(
@@ -134,11 +137,16 @@ function App() {
     }),
     [rows, setRows] = useState<Row[]>([]),
     [source, setSource] = useState<Source>(),
-    [settings, setSettings] = useState<Settings>(defaults),
+    [settings, setSettings] = useState<Settings>(
+      saved?.kept.settings ?? defaults,
+    ),
     [ratio, setRatio] = useState<Ratio>({}),
     [proposed, setProposed] = useState(false),
     [kind, setKind] = useState<Kind>("plan"),
-    [seconds, setSeconds] = useState({ plan: 190, marker: 20 }),
+    [seconds, setSeconds] = useState({
+      plan: saved?.kept.seconds ?? 190,
+      marker: 20,
+    }),
     [auto, setAuto] = useState(false),
     [wrong, setWrong] = useState<string[]>([]);
   const [loading, setLoading] = useState(true),
@@ -228,19 +236,20 @@ function App() {
   latest.current = settings;
 
   // --- Input files
-  async function read(name: string, text: string, file?: Source["file"]) {
+  /** Put an order on the desk. Throws the reason when it is none. */
+  async function lay(
+    name: string,
+    text: string,
+    file?: Source["file"],
+    shown = () => {},
+  ) {
     setLoading(true);
-    setFailed("");
     try {
-      if (/"placements"\s*:/.test(text) && !/"pieces"\s*:/.test(text))
-        throw Error(
-          "Đây là tệp kết quả, chưa phải tệp đề. Mở tệp này ở mục Kiểm tra.",
-        );
-      const out = await api<{
+      const out = await inspect<{
         data: Input;
         note: string;
         spare: Piece[];
-      }>("inspect", { text });
+      }>(text);
       plan.clear();
       single.clear();
       setOnSlip(false);
@@ -251,14 +260,20 @@ function App() {
         ...{ name, data: out.data, note: out.note, spare: out.spare, file },
       });
       setWrong([]);
-      if (page > 1) go(0);
+      shown();
       await suggest(out.data, next);
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function read(name: string, text: string, file?: Source["file"]) {
+    setFailed("");
+    try {
+      await lay(name, text, file, () => page > 1 && go(0));
       return true;
     } catch (e) {
       setFailed(name + ": " + errorText(e));
       return false;
-    } finally {
-      setLoading(false);
     }
   }
   /** The same pieces and order on a narrower cloth. The name says so, also on what is
@@ -277,7 +292,8 @@ function App() {
     if (done && run) setNarrowed(true);
   }
   // --- Rotation modes. Each keeps its own result.
-  const [all, setAll] = useState(false), // the fourth choice: all of them at once
+  // The fourth choice: all of them at once.
+  const [all, setAll] = useState(saved?.kept.all ?? false),
     [over, setOver] = useState(false);
   const running = !!plan.working.length || !!single.working.length;
   function changeMode(mode: Mode) {
@@ -287,7 +303,7 @@ function App() {
   function runAll() {
     setKind("plan");
     setAll(true);
-    void plan.launchAll(seconds.plan).then((done) => done && setOver(true));
+    return plan.launchAll(seconds.plan).then((done) => done && setOver(true));
   }
   useEffect(() => {
     if (!over || running) return;
@@ -303,17 +319,104 @@ function App() {
       `Chế độ ${modes[best][0]} ít tốn vải nhất, hiệu suất ${fmt(numbers(best).efficiency, 2)}%.`,
     );
   });
-  const halt = () => void (single.working.length ? single : plan).stop();
-  async function upload(f: File) {
-    if (running) {
+  const ran = MODES.filter((m) => plan.jobs[m]);
+  const queue = useQueue({
+    saved,
+    kept: { seconds: seconds.plan, all, settings },
+    idle: !loading && !running && !over,
+    open: lay,
+    run: () => (all ? runAll() : plan.launch(seconds.plan)),
+    jobs: ran.flatMap((m) => plan.jobs[m]!.id || []),
+    harvest: () => {
+      const got = ran.filter((m) => plan.reached[m]);
+      const numbers = (m: Mode) => plan.reached[m]!.metrics,
+        took = ran.map((m) => plan.jobs[m]!.elapsed);
+      const of = <T,>(what: (m: Mode) => T) =>
+        Object.fromEntries(got.map((m) => [m, what(m)]));
+      return {
+        whole: ran.every((m) => plan.jobs[m]!.status === "done"),
+        fault: ran.map((m) => plan.faults[m]).find(Boolean) ?? "",
+        got: got.length
+          ? {
+              rates: of((m) => numbers(m).efficiency),
+              jobs: of((m) => plan.jobs[m]!.id),
+              best: got.reduce((a, b) =>
+                numbers(b).fabric < numbers(a).fabric - 1e-9 ? b : a,
+              ),
+              // Next to each other the longest counts, in turn they add up.
+              seconds: info.together
+                ? Math.max(...took)
+                : took.reduce((a, b) => a + b, 0),
+            }
+          : null,
+      };
+    },
+    finished: (list) => {
+      const done = list.filter((e) => e.state === "done").length;
+      notify(
+        done
+          ? `Hàng đợi đã chạy xong ${done} tệp.`
+          : "Hàng đợi không có tệp nào tính được.",
+      );
+    },
+  });
+  /** Something is calculated, or is about to be. */
+  const busy = running || queue.busy;
+  function halt() {
+    queue.pause();
+    void (single.working.length ? single : plan).stop();
+  }
+  /** One file is opened. Several are calculated one after another. */
+  async function upload(files: File[]) {
+    if (!files.length) return;
+    if (busy || loading) {
       notify("Hãy dừng lượt hiện tại trước khi mở tệp khác.");
       return;
     }
+    if (files.length > 1) {
+      setLoading(true);
+      setFailed("");
+      setKind("plan");
+      go(0);
+      const left = await queue.add(files).finally(() => setLoading(false));
+      if (left.length)
+        setFailed(
+          `Hàng đợi nhận tối đa ${MOST} tệp. Chưa nhận: ${left.join(", ")}.`,
+        );
+      return;
+    }
+    const [f] = files;
     if (f.size > 30 * 1024 * 1024) {
       setFailed("Tệp vượt quá 30 MB.");
       return;
     }
     await read(f.name, await f.text());
+  }
+  /** Put a file of the queue back on the desk, as it was calculated. */
+  async function review(e: Entry) {
+    const { best, jobs } = e.got!;
+    try {
+      await reopen(jobs[best]!, await api<Row[]>("jobs"));
+    } catch (e) {
+      notify(errorText(e));
+    }
+  }
+  /** The result of one file of the queue, without opening it. */
+  async function fetchResult(e: Entry) {
+    const { best, jobs } = e.got!;
+    try {
+      const job = await api<Job>("jobs/" + jobs[best]);
+      const text = await apiText("export", {
+        data: job.data,
+        settings: effective(job.settings!, "plan"),
+        result: job.result!.plans![0].result,
+        whole: true,
+      });
+      download(bare(e.name) + "-ket-qua.json", text);
+      notify("Tệp đã được đọc lại, kiểm tra và tải về.");
+    } catch (e) {
+      notify(errorText(e));
+    }
   }
   async function pick(name: string) {
     setLoading(true);
@@ -376,10 +479,18 @@ function App() {
       setAll(found.length > 1);
       go(0);
       const at = job.kind === "plan" ? plan : single;
-      for (const one of found)
-        void at.open(one, { name: job.name, data: job.data!, note: "" });
+      const over = Promise.all(
+        found.map((one) =>
+          at.open(one, { name: job.name, data: job.data!, note: "" }),
+        ),
+      );
+      // Those that were still running choose the best mode when they are through.
+      if (found.length > 1 && found.some((j) => !j.result && !j.error))
+        void over.then(() => setOver(true));
+      return { over };
     } catch (e) {
       notify(errorText(e));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -394,7 +505,13 @@ function App() {
       // A shared link may only select a sample, never a job of somebody.
       const url = new URL(window.location.href);
       const key = url.searchParams.get("sample");
-      if (key !== null) {
+      if (queue.lost) {
+        // The page was opened again while the queue was at work.
+        const mine = out.jobs.filter((r) => queue.current!.jobs.includes(r.id)),
+          whole = mine.length === (saved!.kept.all ? MODES.length : 1);
+        const back = whole ? await reopen(mine[0].id, out.jobs) : null;
+        queue.found(back && back.over);
+      } else if (key !== null) {
         url.searchParams.delete("sample");
         window.history.replaceState(window.history.state, "", url);
         if (out.samples.includes(key)) await pick(key);
@@ -478,7 +595,7 @@ function App() {
   // Settings changed and the user asked for automatic nesting.
   const go_ = useRef(run);
   go_.current = run;
-  const waits = auto && !running && desk.stale && !wrong.length;
+  const waits = auto && !busy && desk.stale && !wrong.length;
   useEffect(() => {
     if (!waits) return;
     const timer = setTimeout(() => go_.current(), 900);
@@ -760,7 +877,8 @@ function App() {
   const openButton = (
     <button
       className="btn"
-      disabled={loading || running}
+      disabled={loading || busy}
+      title={`Chọn một tệp để mở, hoặc tối đa ${MOST} tệp để tính lần lượt`}
       onClick={() => input.current?.click()}
     >
       <Upload />
@@ -774,8 +892,8 @@ function App() {
       current={settings.mode}
       choose={changeMode}
       all={askAll}
-      busy={running || !!wrong.length}
-      stop={page === 3 && running ? halt : undefined}
+      busy={busy || !!wrong.length}
+      stop={page === 3 && busy ? halt : undefined}
       price={cost.paid}
     />
   );
@@ -827,7 +945,7 @@ function App() {
       onDrop={(e) => {
         e.preventDefault();
         setDrag(false);
-        if (e.dataTransfer.files[0]) void upload(e.dataTransfer.files[0]);
+        void upload([...e.dataTransfer.files]);
       }}
     >
       <div className="backdrop" aria-hidden="true">
@@ -896,13 +1014,14 @@ function App() {
         <input
           aria-label="Nhập mẫu cắt"
           type="file"
+          multiple
           ref={input}
           hidden
           accept=".json,application/json"
           onChange={(e) => {
-            const f = e.target.files?.[0];
+            const files = [...(e.target.files ?? [])];
             e.target.value = "";
-            if (f) void upload(f);
+            void upload(files);
           }}
         />
         {offline && (
@@ -971,10 +1090,27 @@ function App() {
             setWidth={changeWidth}
             seconds={seconds[kind]}
             setSeconds={(n) => setSeconds({ ...seconds, [kind]: n })}
-            busy={running}
-            stopping={plan.stopping || single.stopping}
+            busy={busy}
+            stopping={
+              plan.stopping ||
+              single.stopping ||
+              (busy && !running && !queue.on)
+            }
             run={start}
             stop={halt}
+          />
+        )}
+        {page === 0 && queue.list.length > 0 && (
+          <QueuePanel
+            queue={queue}
+            busy={busy || loading}
+            all={all}
+            together={info.together}
+            mode={settings.mode}
+            seconds={seconds.plan}
+            spent={ran.map((m) => plan.jobs[m]!.elapsed)}
+            open={(e) => void review(e)}
+            save={(e) => void fetchResult(e)}
           />
         )}
         {(page < 2 ? page || !all || !running : page === 7) && source && (
@@ -1079,7 +1215,7 @@ function App() {
               info={info}
               load={(name, text) => void read(name, text)}
               browse={() => input.current?.click()}
-              locked={loading || running}
+              locked={loading || busy}
               notify={notify}
             />
           )}
@@ -1274,8 +1410,7 @@ function App() {
             <History
               rows={rows}
               open={(id) => {
-                if (running)
-                  notify("Hãy dừng lượt hiện tại trước khi đổi sơ đồ.");
+                if (busy) notify("Hãy dừng lượt hiện tại trước khi đổi sơ đồ.");
                 else void reopen(id, rows);
               }}
               remove={(id) =>
@@ -1318,7 +1453,8 @@ function App() {
                 <>
                   <h2>Chưa có mẫu cắt</h2>
                   <p className="note">
-                    Kéo tệp JSON vào đây, hoặc chọn một tệp mẫu.
+                    Kéo tệp JSON vào đây, hoặc chọn một tệp mẫu. Thả tối đa{" "}
+                    {MOST} tệp thì phần mềm tính lần lượt từng tệp.
                   </p>
                   <div className="actions">
                     {openButton}
@@ -1375,7 +1511,7 @@ function App() {
       </main>
       {drag && (
         <div className="drop" onDragLeave={() => setDrag(false)}>
-          Thả tệp JSON vào đây
+          Thả tệp JSON vào đây, tối đa {MOST} tệp
         </div>
       )}
       <AnimatePresence>

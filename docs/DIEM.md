@@ -27,6 +27,27 @@ Hiệu suất cả đơn hàng của bản `master`, đo ngày 27/12/2026. Đi�
 - ᵃ Đo với 32 nhân, 570 giây. Có 7 ô. Web đang chạy chế độ Tất cả 1 chiều đúng ở mức này, vì tăng lên 96 nhân chỉ thêm 0,02 điểm.
 - ᵇ Lấy từ bản 8 nhân, 190 giây, chưa đo lại. Có 3 ô.
 
+## Cao nhất từng đạt
+
+Lấy lượt tốt nhất của từng ô trong mọi lượt đã chạy trên Modal, trung bình là **89,54%**. Đây là cao nhất của từng ô, không phải điểm của một lần chạy, nên con số để báo cáo vẫn là 89,50%.
+
+| Tệp | Tất cả 1 chiều | Mỗi bộ 1 chiều | Tự do | Trung bình |
+|---|---:|---:|---:|---:|
+| 228 | 82,19 | 86,16 | 87,96 | **85,44** |
+| 232161 | 87,44 | 89,01 | 89,98 | **88,81** |
+| 282626 | 89,69 | 91,34 | 91,71 | **90,91** |
+| 44720 | 90,44 | 90,82 | 91,80 | **91,02** |
+| 54304 | 89,07 | 90,06 | 90,87 | **90,00** |
+| 9968 | 78,79 | 86,57 | 86,59 | **83,98** |
+| IN51 | 87,84 | 91,29 | 91,29 | **90,14** |
+| PPJ-QJM-002-100CT | 88,08 | 90,37 | 90,57 | **89,67** |
+| V3207-BLUE | 85,57 | 87,77 | 88,61 | **87,32** |
+| Z80252 | 91,85 | 92,67 | 92,90 | **92,48** |
+| dev3-105-pcs | 95,15 | 95,15 | 95,15 | **95,15** |
+| **11 mẫu** | **87,83** | **90,11** | **90,68** | **89,54** |
+
+[diem-cao-nhat.csv](../tools/modal/ket-qua/diem-cao-nhat.csv) ghi kế hoạch của từng ô: số bộ từng cỡ, chiều dài và số lớp của mỗi sơ đồ, giới hạn, thời gian và lúc chạy. Cả 33 kế hoạch đã qua `core/check.py` với tệp của Ban Tổ chức. Tệp này chỉ để đối chiếu, phần mềm không đọc nó khi tính.
+
 ## Điều kiện đo
 
 | | |
@@ -50,6 +71,7 @@ Hiệu suất cả đơn hàng của bản `master`, đo ngày 27/12/2026. Đi�
 
 1. Đưa web lên bằng `MORE=64 modal deploy tools/modal/web.py`. Thiếu `MORE=64` thì chỉ được mức 32 nhân.
 2. Trên web, chọn **Cả 3 chế độ** và **10 phút**. Mặc định là 190 giây.
+3. Muốn chạy nhiều tệp, thả tối đa 5 tệp cùng lúc. Hàng đợi tính lần lượt, mỗi tệp đủ 10 phút. Giữ thẻ trình duyệt mở tới khi xong.
 
 ## Tự kiểm tra
 

@@ -40,7 +40,7 @@ npm run test:ui                                           # thử cả luồng t
 
 ## Dùng web
 
-1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp ở ô Mẫu cắt.
+1. **Nhập JSON:** kéo tệp vào trang, hoặc chọn một tệp ở ô Mẫu cắt. Thả 2 tới 5 tệp cùng lúc thì chúng vào **Hàng đợi** và được tính lần lượt theo chế độ, thời gian và giới hạn đang chọn, nên hãy chọn các ô đó trước.
 2. **Tối ưu:** chọn chế độ quay, để trống các giới hạn nếu muốn phần mềm đề xuất, rồi bấm Tối ưu. Ở ô Cần tính, chọn Một sơ đồ để giác riêng một sơ đồ với số bộ tự nhập hoặc được gợi ý.
    Mỗi chế độ quay giữ kết quả riêng. Chọn **Cả 3 chế độ** để tính ba cách quay trên cùng đơn hàng rồi so đủ các chỉ tiêu ở trang So sánh, kèm số mét vải mà mỗi luật quay làm tốn thêm so với cách ít vải nhất. Trên Modal ba chế độ chạy cùng lúc, trên một máy thì chạy lần lượt.
 3. **Chỉnh tay:** bấm Chỉnh sửa trên một sơ đồ ở Tổng quan để mở trang Sơ đồ cắt, rồi kéo, xoay, khóa hoặc bỏ mảnh. Lỗi hiện ngay dưới sơ đồ. Giác lại phần còn lại giữ nguyên mảnh đã khóa và làm tiếp từ sơ đồ đang xem. Nút Tên mảnh hiện tên và chiều đặt trên hình.

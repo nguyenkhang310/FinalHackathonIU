@@ -1032,6 +1032,145 @@ def trio(browser, url):
         fits(page)
 
 
+def queue(browser, url):
+    """Up to five files at once: they are calculated one after another by themselves."""
+    other = json.loads(json.dumps(DATA))
+    other["order"] = {s: n + 1 for s, n in DATA["order"].items()}
+
+    def feed(page, *files):
+        page.get_by_label("Nhập mẫu cắt").set_input_files(
+            [
+                {
+                    "name": name,
+                    "mimeType": "application/json",
+                    "buffer": (d if isinstance(d, str) else json.dumps(d)).encode(),
+                }
+                for name, d in files
+            ]
+        )
+
+    with visit(browser, url) as page:
+        box = page.get_by_label("Hàng đợi", exact=True)
+        rows = box.locator("tbody tr")
+        line = lambda name: rows.filter(has_text=name)  # noqa: E731
+        run = page.get_by_role("button", name="Tối ưu", exact=True)
+        halt = page.get_by_role("button", name="Dừng xếp")
+        opener = page.locator("main > header").get_by_role("button", name="Nhập JSON")
+
+        # One file is only opened, as before.
+        put(page, DATA, "mot.json")
+        expect(run).to_be_enabled()
+        expect(box).to_have_count(0)
+
+        # The settings are chosen first. Files that are no order do not hold up the rest.
+        page.get_by_label("Thời gian", exact=True).select_option("10")
+        rotation(page, "free")
+        feed(
+            page,
+            ("mot.json", DATA),
+            ("hong.json", "{"),
+            ("ket-qua.json", '{"markers": [], "placements": []}'),
+            ("hai.json", other),
+        )
+        expect(line("hong.json")).to_contain_text("Có lỗi")
+        expect(line("ket-qua.json")).to_contain_text("Đây là tệp kết quả")
+        expect(line("mot.json")).to_contain_text("Đang tính")
+        expect(line("hai.json")).to_contain_text("Đang chờ")
+        expect(halt).to_be_visible()
+        expect(opener).to_be_disabled()
+        expect(box.get_by_role("button", name="mot.json")).to_have_count(0)
+        expect(line("mot.json")).to_contain_text("Xong", timeout=SOLVE)
+        expect(line("hai.json")).to_contain_text("Đang tính", timeout=SOLVE)
+        # What is done can be opened later and fetched at once.
+        expect(line("mot.json").locator(".link")).to_be_disabled()
+        with page.expect_download() as wait:
+            page.get_by_label("Tải kết quả mot").click()
+        out = json.loads(Path(wait.value.path()).read_text())
+        assert wait.value.suggested_filename == "mot-ket-qua.json"
+        assert set(out) == {"markers", "placements"}
+        assert not validate(load(DATA), out, "free")
+        expect(line("hai.json")).to_contain_text("Xong", timeout=SOLVE)
+        expect(page.get_by_text("Hàng đợi đã chạy xong 2 tệp")).to_be_visible()
+        expect(run).to_be_enabled()
+        valid(page)
+        expect(page.get_by_label("Mẫu cắt", exact=True)).to_have_value("hai")
+        assert rate(page) in line("hai.json").inner_text()
+        expect(box.get_by_role("status")).to_have_text("Xong 2/4 tệp")
+        assert not validate(load(other), saved(page, other, "free", True), "free")
+        fits(page)
+        shot(page, "hang-doi")
+
+        # An earlier file comes back with its own result.
+        told = line("mot.json").inner_text()
+        box.get_by_role("button", name="mot.json").click()
+        expect(page.get_by_label("Mẫu cắt", exact=True)).to_have_value("mot")
+        valid(page)
+        assert rate(page) in told, (rate(page), told)
+
+        # More than five: the rest is named. Stopping stops the file and the queue.
+        feed(page, *[(f"tep-{i}.json", DATA) for i in range(1, 8)])
+        expect(rows).to_have_count(5)
+        expect(page.locator("main > .hint.alert")).to_contain_text(
+            "Chưa nhận: tep-6.json, tep-7.json"
+        )
+        expect(line("tep-1.json")).to_contain_text("Đang tính")
+        expect(page.locator(".progress")).to_be_visible()
+        page.wait_for_timeout(1500)
+        halt.click()
+        expect(line("tep-1.json")).to_contain_text("Đã dừng", timeout=SOLVE)
+        expect(line("tep-2.json")).to_contain_text("Đang chờ")
+        expect(run).to_be_enabled()
+        page.wait_for_timeout(2500)  # nothing starts by itself any more
+        expect(run).to_be_enabled()
+        for i in (4, 5):
+            page.get_by_label(f"Bỏ tep-{i}").click()
+        # Without a connection the next file waits. It is not lost.
+        page.route("**/api/inspect", lambda r: r.abort())
+        box.get_by_role("button", name="Chạy tiếp 2 tệp").click()
+        expect(line("tep-2.json")).to_contain_text("Chưa kết nối được máy chủ")
+        expect(line("tep-2.json")).to_contain_text("Đang tính")
+        page.unroute("**/api/inspect")
+        expect(page.locator(".progress")).to_be_visible()
+        expect(line("tep-2.json")).not_to_contain_text("Chưa kết nối")
+        halt.click()
+        expect(line("tep-2.json")).to_contain_text("Đã dừng", timeout=SOLVE)
+        expect(run).to_be_enabled()
+        page.get_by_label("Bỏ tep-3").click()
+        expect(rows).to_have_count(2)
+
+        # The stopped one again, and all three modes. A reload does not lose the queue.
+        page.get_by_role("radio", name="Cả 3 chế độ").click()
+        page.get_by_label("Tính lại tep-1").click()
+        expect(line("tep-1.json")).to_contain_text("Đang tính")
+        page.get_by_label("Tính lại tep-2").click()
+        page.wait_for_timeout(4000)
+        page.reload()
+        expect(line("tep-1.json")).to_contain_text("Đang tính")
+        expect(line("tep-2.json")).to_contain_text("Đang chờ")
+        expect(halt).to_be_visible()
+        expect(page.get_by_role("radio", name="Cả 3 chế độ")).to_be_checked()
+        expect(page.get_by_label("Thời gian", exact=True)).to_have_value("10")
+        for name in ("tep-1.json", "tep-2.json"):
+            expect(line(name)).to_contain_text("Xong", timeout=4 * SOLVE)
+        expect(run).to_be_enabled()
+        valid(page)
+        shares = [float(t[:-1].replace(",", ".")) for t in line("tep-2.json")
+                  .locator("td").all_inner_texts()[1:5]]  # fmt: skip
+        assert abs(sum(shares[:3]) / 3 - shares[3]) < 0.011, shares
+        assert shares[:3] == sorted(shares[:3]), shares
+        assert float(rate(page).replace(",", ".")) == max(shares[:3])
+        expect(box.locator("tfoot")).to_contain_text("Trung bình 2 tệp")
+        shot(page, "hang-doi-ba-che-do")
+        page.set_viewport_size({"width": 390, "height": 844})
+        fits(page)
+        shot(page, "hang-doi-dien-thoai")
+        page.get_by_label("Đóng hàng đợi").click()
+        expect(box).to_have_count(0)
+        page.reload()
+        valid(page)
+        expect(box).to_have_count(0)
+
+
 def recut(browser, url):
     """Pieces on a flaw of the cloth are cut again from a small marker of their own."""
     with visit(browser, url) as page:
@@ -1584,6 +1723,7 @@ PARTS = {
     "film": film,
     "modes": modes,
     "trio": trio,
+    "queue": queue,
     "advice": advice,
     "recut": recut,
     "overview": overview,

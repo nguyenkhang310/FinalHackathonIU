@@ -1977,3 +1977,62 @@ select.state.doing {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* --- Files that are calculated one after another --- */
+main > .queue {
+  width: 100%;
+  margin: 0 auto var(--gap);
+  padding-bottom: 12px;
+}
+.queue h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.queue h2 svg {
+  width: 19px;
+  height: 19px;
+  color: var(--accent);
+}
+.queue .title .note {
+  margin: 0;
+}
+.queue td {
+  font-variant-numeric: tabular-nums;
+}
+.queue td:first-child {
+  max-width: 340px;
+}
+.queue td small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  color: var(--danger);
+}
+.queue [data-state="stopped"] small {
+  color: var(--sub);
+}
+.queue td.best {
+  font-weight: 700;
+}
+.queue [data-state="run"] td {
+  background: #ff842112;
+}
+.queue td > .chip {
+  margin-left: 0;
+}
+.queue td .tools {
+  justify-content: flex-end;
+  gap: 2px;
+}
+.queue td .icon {
+  width: 32px;
+  height: 32px;
+}
+@media print {
+  main > .queue {
+    display: none;
+  }
+}
