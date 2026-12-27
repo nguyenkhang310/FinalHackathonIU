@@ -64,7 +64,6 @@ if modal.is_local():
     ).workdir("/app")
     for top in ("algorithms", "baseline", "core"):
         solver = solver.add_local_dir(ROOT / top, f"/app/{top}", copy=True, ignore=skip)
-    solver = solver.add_local_dir(ROOT / "models/ratio", "/app/models/ratio", copy=True)
     solver = solver.run_commands(
         *(
             f"mkdir -p {Path(out).parent} && g++ {OWN.get(out, FLAGS)} {src} -o {out}"
@@ -75,15 +74,10 @@ if modal.is_local():
         'assert len(a.programs()) == len(a.sources()) == 2 and a.start_is_built()"',
     )
     site = (
-        solver.pip_install(
-            "fastapi==0.168.1",
-            "opencv-python-headless==4.14.0.94",
-            "onnxruntime==1.32.0",
-        )
+        solver.pip_install("fastapi==0.168.1", "opencv-python-headless==4.14.0.94")
         .env({"SHIPCODE_JOBS": "/store/jobs", "SHIPCODE_TICKETS": "/store/tickets"})
         .add_local_dir(ROOT / "dist", "/app/dist")
         .add_local_dir(ROOT / "mobile/dist", "/app/mobile/dist")
-        .add_local_dir(ROOT / "models", "/app/models")
         .add_local_dir(ROOT / "data/final", "/app/data/final", ignore=["**/.git/**"])
     )
 

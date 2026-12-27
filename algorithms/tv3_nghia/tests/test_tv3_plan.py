@@ -194,18 +194,3 @@ def test_the_layers_always_make_the_order():
             made = sum(n * pool.kits[i] for i, n in p.items())
             assert (made == pool.want).all()
             assert fabric == pytest.approx(sum(n * cost[i] for i, n in p.items()))
-
-
-def test_the_guess_of_the_model_leads_the_first_tries():
-    data = order(S=20, M=31, L=7)
-    pool = plan.Pool(data, {}, NO_MARGIN)
-    best = pool.row([2, 1, 0])
-    points = np.full(len(pool.kits), -1.0)
-    points[best] = 5
-    pool.hint(points)
-    assert np.argmin(pool.guess / pool.ideal) == best and best in pool.queue()
-    assert (pool.guess >= pool.floor).all()
-    # A marker that was nested counts for more than any guess.
-    pool.busy.append(best)
-    pool.learn(best, dict(ok=True, length=2 * pool.ideal[best], placements=[]))
-    assert pool.lengths()[best] == 2 * pool.ideal[best]
