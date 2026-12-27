@@ -624,7 +624,7 @@ function Options({
 
 // --- Dialogs ---------------------------------------------------------------------------
 
-function Dialog({
+export function Dialog({
   title,
   close,
   wide,

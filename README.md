@@ -63,6 +63,8 @@ MORE=64 modal deploy tools/modal/web.py                   # in ra địa chỉ w
 python tools/modal/do_web.py https://<địa chỉ web>        # đo 33 ô ngay trên trang đó
 ```
 
+Mục Đội ShipCODE trên thanh bên lấy mã số sinh viên từ `web/.env.local` lúc dựng web (`VITE_TEAM_IDS=mã1,mã2,…`, theo thứ tự trong `web/src/Team.tsx`). Tệp này không nằm trong repo, thiếu nó thì mục chỉ hiện tên.
+
 Web và app nằm trên một máy nhỏ luôn mở. Mỗi lượt tính chạy trên một máy riêng 32 nhân. `MORE=64` thêm máy phụ 64 nhân cho hai chế độ Mỗi bộ 1 chiều và Tự do. Mọi máy dùng cùng ảnh máy, cờ biên dịch và hàm `solve_plan` như phép đo của TV3, nên điểm trên web khớp điểm đo. Tắt web: `modal app stop seamnest`. Chi tiết và số đo ở [tools/modal/README.md](tools/modal/README.md).
 
 ## App cho tổ cắt

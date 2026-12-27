@@ -2037,3 +2037,31 @@ main > .queue {
     display: none;
   }
 }
+
+/* --- The team, opened from the end of the sidebar --- */
+.team {
+  display: grid;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.team li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 0;
+  border-top: 1px solid var(--stroke);
+}
+.team li > div {
+  display: grid;
+  gap: 3px;
+}
+.team small {
+  color: var(--sub);
+  font-size: 12.5px;
+}
+.team li > div + div {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
