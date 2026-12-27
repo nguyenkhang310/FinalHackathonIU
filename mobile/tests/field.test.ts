@@ -317,6 +317,13 @@ test("a tap on the picture finds every piece the flaw may touch", () => {
   assert.ok(Math.abs(tap(110, 50).at[0] - 110) < 1e-6);
   assert.deepEqual(tap(124, 50).hit, [2]); // 4 mm beside it, within the blur
   assert.deepEqual(tap(200, 150).hit, []);
+  // With the outline of the flaw, also the pieces that it only reaches into.
+  const hole = [[100, 40], [205, 40], [205, 160], [100, 160]].map(
+    ([x, y]): XY => [x / 1000, 1 - y / 500],
+  );
+  const wide = under(view, look, [0.2, 0.7], hole);
+  assert.ok(wide.hit.includes(2));
+  assert.ok(Math.abs(wide.at[0] - 200) < 1e-6);
   assert.equal(gap(bent, [7, 7]), 0);
   assert.ok(Math.abs(gap(bent, [13, 14]) - 5) < 1e-9);
 });

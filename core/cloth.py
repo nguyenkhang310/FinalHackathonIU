@@ -7,6 +7,7 @@ a picture that shows all four corners are enough. Pictures are never stored."""
 
 import base64
 import binascii
+import itertools
 import math
 import os
 
@@ -18,8 +19,11 @@ from .data import DataError, need
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(60_000_000))
 import cv2  # noqa: E402
 
+from . import sam  # noqa: E402
+
 SIDE = 1280  # longest side used to measure
 SMALL = 420  # longest side used to tell cloth from table
+OUTLINE = 90  # points around a flaw
 LENS = 0.75  # focal length over the long side of a phone picture, when it cannot be measured
 
 
@@ -249,15 +253,17 @@ def worth(lab, mask, q):
     return same**2 * (0.25 + 0.75 * edge) * min(1, share / 0.12) ** 0.5
 
 
-def find(img):
-    """Corners in pixels, counter-clockwise, and how sure the search is, from 0 to 1."""
+def find(img, more=()):
+    """Corners in pixels, counter-clockwise, and how sure the search is, from 0 to 1.
+    `more` holds maps of core.sam. They compete with the own guesses under one rule."""
     h, w = img.shape[:2]
     lab = cv2.cvtColor(cv2.GaussianBlur(img, (0, 0), 1.0), cv2.COLOR_BGR2LAB).astype(
         np.float32
     )
-    found = []
-    for small in masks(img):
-        q = quad_of(small)
+    found, low = [], (SMALL * np.array([w, h]) / max(w, h)).round().astype(int)
+    grown = (cv2.resize(m, low) > 0 for m in more)
+    for small in itertools.chain(masks(img), map(solid, grown)):
+        q = None if small is None else quad_of(small)
         if q is None:
             continue
         k = np.array([w / small.shape[1], h / small.shape[0]])
@@ -398,14 +404,16 @@ def place(q, size, W, length=None, base=None, span=None):
     )
 
 
-def measure(image, size, corners, W, length, span, base):
-    """The answer of /api/cloth. Corners go in and out as fractions of the picture."""
-    sure = 1.0
+def measure(image, size, corners, W, length, span, base, quick=False):
+    """The answer of /api/cloth. Corners go in and out as fractions of the picture.
+    A `quick` one, for a camera that follows the cloth, does not ask the AI model."""
+    sure, guesses = 1.0, []
     if corners is None:
         need(image, "Thiếu ảnh bàn cắt.")
         img = decode(image)
         size = (img.shape[1], img.shape[0])
-        q, sure = find(img)
+        guesses = [] if quick else sam.masks(img)
+        q, sure = find(img, guesses)
         need(q is not None, "Chưa thấy tấm vải. Hãy chụp đủ bốn góc rồi thử lại.")
     else:
         need(size and min(size) >= 10, "Thiếu kích thước ảnh.")
@@ -424,7 +432,23 @@ def measure(image, size, corners, W, length, span, base):
         size=[int(v) for v in size],
         corners=(q / size).tolist(),
         sure=sure,
+        ai=bool(guesses),
         out=bool(((q < -2) | (q > np.array(size) + 2)).any()),
         short=bool(span and out["length"] + out["blur"] < span),
         **out,
     )
+
+
+def flaw(image, at):
+    """The answer of /api/cloth/flaw: the outline of the tapped flaw as fractions of the
+    picture, at most OUTLINE points at even distances. None: only the tap is known."""
+    need(image, "Thiếu ảnh bàn cắt.")
+    img = decode(image)
+    size = np.array([img.shape[1], img.shape[0]])
+    line = sam.spot(img, np.array(at) * size)
+    if line is None:
+        return dict(outline=None)
+    step = np.linspace(0, len(line), min(OUTLINE, len(line)), endpoint=False).astype(
+        int
+    )
+    return dict(outline=(line[step] / size).tolist())

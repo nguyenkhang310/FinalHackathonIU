@@ -4,6 +4,7 @@ Theo Điều 10 của thể lệ. Mỗi thành viên ghi ngay khi dùng. Bản n
 
 | Thời điểm | Công cụ | Phần việc | Người kiểm tra |
 |---|---|---|---|
+| 27/12/2026, sáng | Codex (OpenAI), MCP Playwright | Chỉnh bố cục README, khôi phục thông tin thành viên theo yêu cầu, thêm nút web/slide với logo Modal/Vercel; dựng lại sơ đồ khối GIF theo các nhánh của trang thuật toán; đối chiếu phiên bản với tệp khóa và nội dung với đề/thể lệ | _điền_ |
 | Trước 26/12/2026 | Claude Code, Codex | Hỗ trợ viết mã, thử nghiệm và tài liệu của sản phẩm Vòng loại, tức commit đầu tiên của repo này | _điền_ |
 | 26/12/2026, sáng | Claude Code (Claude Opus 5.6) | Đọc đề, phân tích dữ liệu, soạn bảng phân công, dựng repo, viết `scripts/data.mjs` và các tài liệu | _điền_ |
 | 26/12/2026, sáng | Claude Code (Claude Opus 5.6) | Đọc slide giải thích đề; viết `core/`, `tests/test_core.py`, khung bốn thư mục trong `algorithms/`; dọn kết quả Vòng loại; soạn lại phân công | _điền_ |
@@ -24,6 +25,7 @@ Theo Điều 10 của thể lệ. Mỗi thành viên ghi ngay khi dùng. Bản n
 | 26/12/2026, tối | Claude Code (Claude Opus 5.6) | TV3: viết kế hoạch cắt cho giới hạn chặt (`algorithms/tv3_nghia/plan.py`); ghép kế hoạch cắt của nhánh TV2 vào `core/plan.py`, nối cả hai vào `core/jobs.py`; đo trên Modal | _điền_ |
 | 26/12/2026, tối | Claude Code (Claude Opus 5.6) | Đọc và lập kế hoạch cho đơn có cỡ bất kỳ (`core/data.py`, `core/plan.py`), web và app hiện đủ các cỡ, thời gian mặc định 10 phút; bài kiểm tra 5 tới 12 cỡ | _điền_ |
 | 27/12/2026, đêm | Claude Code (Claude Opus 5.6) | Ô Khổ vải nhận khổ hẹp hơn tệp; ghép web của nhánh `web` với bộ giải của nhánh `master`; đưa web lên Modal (`tools/modal/web.py`), đo điểm qua chính trang web (`tools/modal/do_web.py`), sửa `do_modal.py` hỏng trên máy Modal; thời gian mặc định 190 giây | _điền_ |
+| 27/12/2026, đêm | Claude Code (Claude Opus 5.5, Opus 5.6) | Tìm và so các mô hình, bộ dữ liệu công khai cho giác sơ đồ; tải mô hình SAM 2.1 tiny của Meta (Apache-2.0) vào `models/` để thử tìm góc vải; nối SAM vào Căn vải (`core/sam.py`, `core/cloth.py`, web, app); huấn luyện thử mô hình LightGBM chọn tỷ lệ cỡ trên Modal, đo 11 tệp thấy không tăng điểm rõ nên đã gỡ; dùng SAM khoanh vết lỗi vải từ một lần chạm để chọn mảnh cắt bù; viết kiểm thử và README | Nghĩa |
 | 27/12/2026, đêm | Claude Code (Claude Opus 5.6) | Viết Cắt bù mảnh lỗi (`core/recut.py`, `web/src/Recut.tsx`, `mobile/src/app/recut.tsx`); chế độ Cả 3 chế độ và bảng so chỉ tiêu; đưa app ngang với web: chỉ tiêu, so ba chế độ, đánh dấu lỗi vải trên ảnh; khóa ô Khổ vải; soát và sửa các nút trên web | _điền_ |
 | 27/12/2026, đêm | Claude Code (Claude Opus 5.6) | Dùng kế hoạch nhiều sơ đồ nhỏ của TV3 cho mọi đơn tới 4 cỡ trên máy nhiều nhân, thêm bước ghép đuôi hai sơ đồ rồi ép chỗ nối (`algorithms/tv3_nghia/plan.py`); tính tiếp khi máy Modal bị thu hồi (`tools/modal/web.py`); đo trên Modal | _điền_ |
 | 27/12/2026, sáng | Claude Code (Claude Opus 5.6) | Ô trống được đề xuất ngay và tính lại mỗi khi đổi một thông số (`core/plan.py`, `web/src/useAdvice.ts`); nhiều máy Modal cùng tính một chế độ (`tools/modal/web.py`, `algorithms/tv3_nghia/plan.py`) | _điền_ |

@@ -58,6 +58,13 @@ export function gap(v: XY[], [x, y]: XY) {
   }
   return least;
 }
+/** Does a flaw touch a piece? `rim` is the outline of the flaw, or one tapped point. */
+export function touches(v: XY[], rim: XY[], near: number) {
+  return (
+    rim.some((p) => gap(v, p) <= near) ||
+    (rim.length > 2 && v.some(([x, y]) => inside(rim, x, y)))
+  );
+}
 const side = (a: XY, b: XY, c: XY) =>
   (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 /** A quick look while a piece is being dragged. The server decides after the

@@ -1105,6 +1105,13 @@ svg.sheet-drawing.sheet-drawing {
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
 }
+.flaw {
+  fill: #ffd60a;
+  fill-opacity: 0.45;
+  stroke: #ffd60a;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
 .corner {
   cursor: grab;
   outline: none;

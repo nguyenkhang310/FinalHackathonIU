@@ -68,6 +68,7 @@ Theo [bảng đo của nhóm ngày 27/12/2026](docs/DIEM.md), cả 11 tệp × 3
 - Chỉ dùng góc 0°/180°, giữ nguyên rập; kiểm tra đủ bộ, không chồng và nằm trong khổ trước khi xuất.
 - So sánh hiệu suất cùng tám chỉ tiêu; cho phép kéo, khóa, xoay, bỏ mảnh và giác lại phần còn thiếu.
 - Tạo phiếu cắt, QR và theo dõi bàn trải trên web/app; đặt sơ đồ lên ảnh bàn cắt để căn vải.
+- Tìm tấm vải và khoanh vết lỗi trong ảnh bàn cắt bằng [SAM 2.1 Hiera Tiny](models/README.md). Mô hình chỉ gợi ý, người dùng sửa được; nó không giác sơ đồ và không làm tăng hiệu suất. Mới đo trên ảnh dựng, chưa đo trên vải thật.
 - Xuất JSON đúng hợp đồng, chỉ gồm `markers` và `placements`, cùng báo cáo phục vụ vận hành.
 
 ## Yêu cầu môi trường
@@ -216,6 +217,7 @@ Mỗi bộ trong cùng một sơ đồ có `set_id` riêng. Tọa độ được
 | [`baseline/`](baseline/) | Hai bộ giải khóa góc của vòng loại, dùng làm phương án dự phòng |
 | [`web/`](web/) | Giao diện React và mô phỏng 3D |
 | [`mobile/`](mobile/) | Ứng dụng Expo cho tổ cắt |
+| [`models/`](models/) | Trọng số, giấy phép và số đo của SAM 2.1 |
 | [`slides/`](slides/) | Bài trình bày 12 trang chạy trên trình duyệt, xem [slides/README.md](slides/README.md) |
 | [`tests/`](tests/) | Kiểm thử Python, API và luồng giao diện |
 | [`tools/modal/`](tools/modal/) | Công cụ benchmark và triển khai web lên Modal |
@@ -241,7 +243,7 @@ Mục Đội ShipCODE trên thanh bên của web lấy mã số sinh viên từ 
 
 ## Slide
 
-Mở [slide thuyết trình SeamNest](https://seamnest-gioi-thieu.vercel.app/). Theo thể lệ, slide tối đa 12 trang; video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md).
+Mở [slide thuyết trình SeamNest](https://seamnest-gioi-thieu.vercel.app/). Theo thể lệ, slide tối đa 12 trang; video demo tối đa 3 phút và phần thuyết trình tối đa 5 phút. Việc dùng AI, mô hình, thư viện và tài nguyên bên thứ ba được khai báo trong [`AI-USAGE.md`](AI-USAGE.md) và [`models/README.md`](models/README.md).
 
 ## Tài liệu và giấy phép
 

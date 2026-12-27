@@ -145,6 +145,8 @@ export type Look = {
   shift: XY;
   blur: number;
   out: boolean;
+  /** The SAM model has looked at this picture too. */
+  ai?: boolean;
 };
 export type Sheet = Progress & {
   name: string;
@@ -457,6 +459,13 @@ export function gap(v: XY[], [x, y]: XY) {
   }
   return least;
 }
+/** Does a flaw touch a piece? `rim` is the outline of the flaw, or one tapped point. */
+export function touches(v: XY[], rim: XY[], near: number) {
+  return (
+    rim.some((p) => gap(v, p) <= near) ||
+    (rim.length > 2 && v.some(([x, y]) => contains(rim, x, y)))
+  );
+}
 /** A wide place inside an outline, for its label. */
 export function heart(v: XY[]) {
   const b = box(v);
@@ -509,14 +518,22 @@ export function through(m: number[], [x, y]: XY): XY {
   return [(m[0] * x + m[1] * y + m[2]) / z, (m[3] * x + m[4] * y + m[5]) / z];
 }
 /** Pieces under a flaw that was tapped on the picture, and the place on the cloth.
- * The picture is only so sharp: every piece that the flaw may touch counts. */
-export function under(view: View, look: Look, tapped: XY) {
-  const at = through(inverse(look.matrix), tapped),
+ * The picture is only so sharp: every piece that the flaw may touch counts. `outline`
+ * is the whole flaw on the picture, when the AI model has seen it. */
+export function under(
+  view: View,
+  look: Look,
+  tapped: XY,
+  outline: XY[] | null = null,
+) {
+  const back = inverse(look.matrix),
+    at = through(back, tapped),
+    rim = (outline ?? [tapped]).map((p) => through(back, p)),
     near = Math.min(10, Math.max(3, look.blur));
   return {
     at,
     hit: view.items
-      .filter((i) => gap(i.piece.vertices, at) <= near)
+      .filter((i) => touches(i.piece.vertices, rim, near))
       .map((i) => i.index),
   };
 }
