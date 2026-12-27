@@ -66,7 +66,7 @@ if modal.is_local():
         solver = solver.add_local_dir(ROOT / top, f"/app/{top}", copy=True, ignore=skip)
     solver = solver.run_commands(
         *(
-            f"mkdir -p {Path(out).parent} && g++ {OWN.get(out, FLAGS)} {src} -o {out}"
+            f"mkdir -p {Path(out).parent.as_posix()} && g++ {OWN.get(out, FLAGS)} {src} -o {out}"
             for out, src in made.items()
         ),
         # Thiếu một chương trình thì bộ giải vẫn chạy nhưng kém hơn, nên dừng ngay ở đây.
