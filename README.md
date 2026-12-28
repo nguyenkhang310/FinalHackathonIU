@@ -35,10 +35,9 @@
 | **Lê Minh Hoàng** | `24133019` |
 | **Huỳnh Trung Nghĩa** | `24133903` |
 
-## Giải ba
+## Giải ba · Vòng Chung kết IT Hackathon 2026
 
 <p align="center">
-  <strong>Giải ba · Vòng Chung kết IT Hackathon 2026</strong><br />
   <img src="docs/assets/giai.png" alt="Giải ba Vòng Chung kết IT Hackathon 2026" width="820" />
 </p>
 
